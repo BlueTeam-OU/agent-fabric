@@ -71,7 +71,6 @@ import fcntl
 import glob
 import json
 import os
-import re
 import stat
 import sys
 import time
@@ -84,18 +83,13 @@ import roots  # noqa: E402
 import identity  # noqa: E402
 import install_agent_files  # noqa: E402
 import resume_folder  # noqa: E402
+import last_session  # noqa: E402
+from last_session import SESSION_RE, SESSIONS_FILE, alive, as_int, records_process  # noqa: E402
 
 # A test points this at a stub; nothing else sets it.
 LAUNCHER = os.environ.get("AGENT_FABRIC_RESUME_LAUNCHER") or os.path.join(FABRIC, "runtime", "openrouter", "launch")
-# The harness's session id; tools/fabric/control/sessions.py SESSION_ID is the
-# same pattern. Anything else in a binding is no session, never a path.
-# Matched whole (fullmatch): `$` would take a trailing newline, and a
-# session id is a path component (re-review of #132).
-SESSION_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
-
 
 LOCK_FILE = "resume.lock"
-SESSIONS_FILE = "session-state.json"
 # The hook's states (runtime/claude-code/hooks/session-state.py); an entry
 # in any other is not a session, as sessions.mjs's STATES has it.
 STATES = {"working", "blocked", "idle"}
@@ -262,16 +256,6 @@ def provider_args(extra: list[str], binding: identity.BindingRecord | None = Non
     return ["--provider", p] if p else []
 
 
-def as_int(v: object) -> object:
-    """JSON's numbers as sessions.mjs reads them: 12.0 is an integer."""
-    return int(v) if isinstance(v, float) and v.is_integer() else v
-
-
-def records_process(pid: object) -> bool:
-    pid = as_int(pid)
-    return isinstance(pid, int) and not isinstance(pid, bool)
-
-
 def fresh_without_process(since: object, now: float) -> bool:
     """sessions.mjs's freshWithoutProcess(): within NO_PROCESS_FRESH_S of
     `since`; a since that is not a time is not."""
@@ -280,22 +264,6 @@ def fresh_without_process(since: object, now: float) -> bool:
     except ValueError:
         t = None
     return t is not None and now - t <= NO_PROCESS_FRESH_S
-
-
-def alive(pid: object, start: object, proc: str = "/proc") -> bool:
-    """sessions.mjs's alive() for an entry that records a process: alive
-    while /proc has it with the recorded start time (field 22), which tells
-    a reused pid apart."""
-    pid, start = as_int(pid), as_int(start)
-    try:
-        with open(f"{proc}/{pid}/stat", encoding="utf-8", errors="replace") as fh:
-            raw = fh.read()
-    except OSError:
-        return False
-    fields = raw[raw.rfind(")") + 2:].split(" ")
-    if not isinstance(start, int) or isinstance(start, bool):
-        return True
-    return len(fields) > 19 and fields[19] == str(start)
 
 
 def live_sessions(state: str, proc: str = "/proc", now: float | None = None) -> list[str]:
@@ -427,7 +395,9 @@ def refuse_live(state: str) -> None:
 def plan() -> tuple[list[str], str, str]:
     """(launcher argv suffix, directory, the line that says it)."""
     binding = identity.binding_record(identity.current_agent())
-    session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
+    # The session is the one last_session reads, the launcher's too: the two must not name different sessions. Whether it was
+    # interrupted does not matter here: an explicit resume resumes it either way.
+    session = last_session.read(binding.session, identity.agent_state_dir()).session
     transcript = transcript_of(session)
     home = os.path.expanduser("~")
     names = cwds_of(transcript) if transcript else []
