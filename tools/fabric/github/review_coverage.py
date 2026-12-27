@@ -4,10 +4,12 @@ last_checkpoint (below) read them. No reader has a second parser: two readings o
 counts for one tool and not for the next.
 
 THE MARKER, the first line of a posted review:
-    <!-- agent-fabric-review v2 base=<sha40> head=<sha40> card=<sha40> config=<sha256hex> -->
+    <!-- agent-fabric-review v2 base=<sha40> head=<sha40> card=<sha40> config=<sha256hex> engine=<engine> -->
 `base` and `head` are the range the review read, `card` the commit its project card was read at (a re-review reads
 the card at card_base, not at the range's base) and `config` the hash of what produced it (agent file, the card at
-`card`, brief renderer). It is read as the WHOLE first line and nothing else: a marker-like line further down is the report's
+`card`, brief renderer). `engine` is the control plane's commit that rendered the brief, `<sha40>-dirty` when a
+review-machinery path differed from it, or `unknown` (review_brief.engine_state, ADR-065 §5 rule 8); a marker posted
+before that rule has none, and still reads, with Marker.engine None. It is read as the WHOLE first line and nothing else: a marker-like line further down is the report's
 text, never the review's.
 
 THE ADJUDICATION LINE, the second line of a v2 review that post_review accepted on a base that is neither the merge-base
@@ -52,7 +54,8 @@ from typing import Sequence
 
 V2_PREFIX = "<!-- agent-fabric-review v2"
 MARKER_V2 = re.compile(r"<!-- agent-fabric-review v2 base=(?P<base>[0-9a-f]{40}) head=(?P<head>[0-9a-f]{40}) "
-                       r"card=(?P<card>[0-9a-f]{40}) config=(?P<config>[0-9a-f]{64}) -->")
+                       r"card=(?P<card>[0-9a-f]{40}) config=(?P<config>[0-9a-f]{64})"
+                       r"(?: engine=(?P<engine>[0-9a-f]{40}(?:-dirty)?|unknown))? -->")
 ADJUDICATION_LINE = "<!-- agent-fabric-review adjudication: judgements of the findings raised on base, no chain -->"
 BLOCK_INFO = "agent-fabric-coverage v1"
 READ, NOT_READ = "read", "not read"
@@ -87,22 +90,25 @@ class Marker:
     head: str
     card: str
     config: str
+    engine: str | None = None
 
     def line(self) -> str:
-        return format_marker(self.base, self.head, self.card, self.config)
+        return format_marker(self.base, self.head, self.card, self.config, self.engine)
 
 
-def format_marker(base: str, head: str, card: str, config: str) -> str:
-    marker = f"{V2_PREFIX} base={base} head={head} card={card} config={config} -->"
+def format_marker(base: str, head: str, card: str, config: str, engine: str | None = None) -> str:
+    # No engine writes the line as it was before the field: a marker read back from an old review is the same line.
+    marker = f"{V2_PREFIX} base={base} head={head} card={card} config={config}{'' if engine is None else f' engine={engine}'} -->"
     if not MARKER_V2.fullmatch(marker):
-        raise CoverageError("base, head and card must be full 40-hex commit shas and config a 64-hex sha256")
+        raise CoverageError("base, head and card must be full 40-hex commit shas, config a 64-hex sha256 and engine a "
+                            "40-hex commit sha, that sha with -dirty, or unknown")
     return marker
 
 
 def parse_marker(body: str) -> Marker | None:
     """The marker when the whole first line is one, else None."""
     m = MARKER_V2.fullmatch((body or "").split("\n", 1)[0].rstrip("\r"))
-    return Marker(m["base"], m["head"], m["card"], m["config"]) if m else None
+    return Marker(m["base"], m["head"], m["card"], m["config"], m["engine"]) if m else None
 
 
 def is_adjudication(body: str) -> bool:

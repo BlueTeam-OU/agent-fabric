@@ -95,7 +95,7 @@ WHAT COUNTS. Three buckets, reported on their own lines:
       login, and is NOT coverage: the marker is published in every tree,
       and on a public repository anyone can post it;
   self reviews — the author's own thread replies; not coverage.
-A review whose first line is a v2 marker (<!-- agent-fabric-review v2 base=… head=… card=… config=… -->, agent-fabric
+A review whose first line is a v2 marker (<!-- agent-fabric-review v2 base=… head=… card=… config=… [engine=…] -->, agent-fabric
 ADR-065) is a blind review only when its coverage block reads, names every path "read", and its marker's head is the
 commit the review is on. Otherwise it is a PARTIAL review: listed with why (`partial` in --json), counted nowhere,
 and from an account a blind review does not count from it is "marked, other login" as any marked review is. A v1

@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING
 from github.review_status.base import out, jstr, sha8, login_of, review_order
 from github.review_status.probe import Probe, Extras
+from github import review_coverage
 from github.review_status.verdicts import engine_of, unavailable_of, uncounted_v2
 
 if TYPE_CHECKING:
@@ -22,7 +23,10 @@ def render_json(ctx: "Ctx", p: Probe, x: Extras, cause: str, reason: str) -> str
         shape = {"login": lambda r: login_of(r), "state": lambda r: r.get("state"),
                  "association": lambda r: r.get("author_association"),
                  "commit_sha8": lambda r: sha8(r.get("commit_id")), "at": lambda r: r.get("submitted_at"),
-                 "engine": engine_of}
+                 "engine": engine_of,
+                 # The marker's engine= (ADR-065 §5 rule 8), which gate 4d reads; None for a v1 review or a v2 one
+                 # posted before the field.
+                 "engine_commit": lambda r: getattr(review_coverage.parse_marker(r.get("body") or ""), "engine", None)}
         return [{k: shape[k](r) for k in keys} for r in reviews]
 
     try:
@@ -33,7 +37,7 @@ def render_json(ctx: "Ctx", p: Probe, x: Extras, cause: str, reason: str) -> str
         "pr": pr_number, "state": p.state, "merge_state": p.mergest, "head": p.head,
         "head_reviewed": "yes" if p.head_reviewed else "no",
         "independent": {"count": len(b.independent), "rows": rows(b.independent, "login", "state", "commit_sha8", "at")},
-        "blind": {"count": len(b.blind), "rows": rows(b.blind, "login", "commit_sha8", "at", "engine")},
+        "blind": {"count": len(b.blind), "rows": rows(b.blind, "login", "commit_sha8", "at", "engine", "engine_commit")},
         # The marker's own head, in full: the arm counts it only for the exact head it names.
         "unavailable": {"count": len(b.unavailable),
                         "rows": [{**rows([r], "login", "commit_sha8", "at")[0], "engine": u["engine"], "head": u["head"],

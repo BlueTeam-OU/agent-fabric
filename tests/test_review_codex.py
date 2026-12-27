@@ -340,6 +340,8 @@ if a[:1] == ["api"]:
             sys.stdout.write("HTTP/2.0 200 OK\r\n\r\n" + json.dumps(state("reviews.json", []))); sys.exit(0)
         if path.split("?")[0].endswith("/reviews"):
             print(json.dumps([state("reviews.json", [])]))
+        elif path.split("?")[0].endswith("/files"):   # the PR's files, none of them review machinery (ADR-065 §5 rule 8)
+            print(json.dumps([state("files.json", [{"filename": "app.py"}])]))
         else:
             print(json.dumps({"user": {"login": "fleet-account"}}))   # the PR; every session is its author's account
         sys.exit(0)
@@ -834,7 +836,8 @@ def main() -> int:
         b = payload_body()
         lines = b.split("\n")
         check("posted with the v2 review marker and --model codex",
-              re.fullmatch(r"<!-- agent-fabric-review v2 base=[0-9a-f]{40} head=%s card=[0-9a-f]{40} config=[0-9a-f]{64} -->" % head, lines[0])
+              re.fullmatch(r"<!-- agent-fabric-review v2 base=[0-9a-f]{40} head=%s card=[0-9a-f]{40} config=[0-9a-f]{64}"
+                           r" engine=(?:[0-9a-f]{40}(?:-dirty)?|unknown) -->" % head, lines[0])
               is not None and lines[1] == "<!-- model: codex -->", lines[:3])
         rest_v2, block = post_review.v2_report("\n".join(lines[2:]))
         check("…the answer's coverage is the posted block, and the dispatch header is not in the body",

@@ -72,6 +72,8 @@ class JobCopy(tj.Guard):
         ("a repository of another project", "fabric-pr --repo acme/other arm 12", "deny"),
         ("the job's own repository", "fabric-pr --repo acme/proj arm 12", "allow"),
         ("a post-review read from a report", "fabric-pr post-review 5 < r.md", "allow"),
+        ("a dry arm of another project's PR", "fabric-pr arm 12 --dry-run --repo acme/other", "allow"),
+        ("a real arm whose basis reads --dry-run", "fabric-pr arm 12 --basis --dry-run --repo acme/other", "deny"),
     ]
 
     def test_both_spellings_decide_alike(self):
