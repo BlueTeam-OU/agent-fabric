@@ -98,7 +98,9 @@ Options:
                          same): state, merge_state, head,
                          head_reviewed, the three buckets as
                          {count, rows; a blind row also names its
-                         engine, claude or codex}, unavailable {count,
+                         engine, claude or codex, and its marker's
+                         engine_commit, null when it has none},
+                         unavailable {count,
                          rows: an engine's could-not-run marker, with
                          its engine, full head and reason},
                          marked_by_others, not_trusted,
