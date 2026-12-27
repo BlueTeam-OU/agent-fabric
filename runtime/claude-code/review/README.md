@@ -55,6 +55,7 @@ lenses: [protocol]
   "head_sha": "…",
   "card_base": "…",
   "config": "…",
+  "engine_commit": "…",
   "started_at": "2026-10-14T10:00:00Z"
 }
 ```
@@ -201,7 +202,13 @@ makes `post-review` post it as one), `engine`, `evidence_mode`, `base_sha`, `hea
 (the commit the card was read at), `config` (sha256 of the review
 class's agent file, that card and the renderer's versions: what a
 re-review compares before it starts from an earlier head, agent-fabric
-ADR-065 §2 C), `started_at`.
+ADR-065 §2 C), `engine_commit` (the control plane's own commit that
+rendered the brief, `<sha>-dirty` when a review-machinery path of its
+work tree differs from it, `unknown` when git cannot say; `engine` is
+already the engine that ran it, so this is its own key; `post-review`
+writes it into the marker as `engine=`, and for a change to the review
+machinery refuses one that is not a clean commit of the default branch,
+agent-fabric ADR-065 §5 rule 8), `started_at`.
 The request takes `pr` and `job_id` as optional fields (and `review_id`,
 `review_round`, which `review_rounds.py next` fills: the id is kept, else
 `<repository>#<PR>`, and the round is the previous one plus one). A brief

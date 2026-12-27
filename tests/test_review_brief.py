@@ -271,7 +271,7 @@ def test_the_dispatch_header(tmp: str) -> None:
         assert h["base_sha"] == base and h["head_sha"] == head, h
         assert h["pr"] is None and h["review_round"] == 1 and h["evidence_mode"] == "pinned", h
         assert set(h) == {"dispatch_id", "parent_session_id", "job_id", "project", "repository", "pr", "review_id", "review_round",
-                          "purpose", "engine", "evidence_mode", "base_sha", "head_sha", "card_base", "config",
+                          "purpose", "engine", "evidence_mode", "base_sha", "head_sha", "card_base", "config", "engine_commit",
                           "started_at"}, sorted(h)
         # ADR-065 §2 C: the card's commit and the fingerprint the next round compares
         assert h["card_base"] == base and re.fullmatch(r"[0-9a-f]{64}", h["config"]), h
