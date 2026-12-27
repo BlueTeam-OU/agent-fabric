@@ -660,10 +660,21 @@ def main() -> int:
         eg("commit", "-q", "--allow-empty", "-m", "e1")
         e1 = eg("rev-parse", "HEAD")
         machinery = ["tools/fabric/github/arm.py", "docs/a.md"]
+        # The rule judges only the engine's own repository, its root's origin: engine roots whose origin is the
+        # repository the mocks serve (this clone doubles as one), another repository, and none.
+        eg("remote", "add", "origin", "git@github.com:gzapi-org/gzapp.git")
+        engine_roots = {"same": eng}
+        for name, url in (("other", "https://github.com/BlueTeam-OU/agent-fabric.git"), ("no-origin", None)):
+            engine_roots[name] = f"{sandbox}/engine-{name}"
+            subprocess.run(["git", "init", "-q", engine_roots[name]], env=git_env(), check=True, capture_output=True)
+            if url:
+                subprocess.run(["git", "-C", engine_roots[name], "remote", "add", "origin", url], env=git_env(),
+                               check=True, capture_output=True)
 
-        def run4d(*args: str, policy: dict | None = None, clone: str | None = eng) -> tuple[int, str]:
+        def run4d(*args: str, policy: dict | None = None, clone: str | None = eng, engine_root: str = "same") -> tuple[int, str]:
             with mock.patch.dict(os.environ, git_env(), clear=False), \
-                    mock.patch.object(arm.review_coverage, "clone_for", lambda repo, cwd=None: clone):
+                    mock.patch.object(arm.review_coverage, "clone_for", lambda repo, cwd=None: clone), \
+                    mock.patch.object(arm.review_brief, "FABRIC_ROOT", engine_roots[engine_root]):
                 return run(*args, policy=policy)
 
         for label, blind, refused, says in (
@@ -694,7 +705,8 @@ def main() -> int:
               rc == 1 and "gate 4d" in out and "replay" not in calls(), out)
         reset(); set_pr(me, "plain", [*mig, *machinery]); set_gate(9); set_waiver(); set_presence()
         put("blind", f"abcdef01:claude:{e0}-dirty")
-        rc, out = waive()
+        with mock.patch.object(arm.review_brief, "FABRIC_ROOT", eng):
+            rc, out = waive()
         check("…a boundary waiver lifts gate 4 and not 4d: a machinery PR's dirty-engine review is refused",
               rc == 1 and "boundary gate WAIVED" in out and "gate 4d" in out and "was dirty" in out
               and "pr merge" not in calls(), out)
@@ -718,6 +730,17 @@ def main() -> int:
             reset(); set_pr(me, "plain", ["docs/a.md"]); set_gate(9); put("blind", blind)
             rc, out = run4d("7", "--basis", "b")
             check(label, rc == 0 and "ARMED #7" in out and "gate 4d: no review-machinery path changed" in out, out)
+        for label, blind in (("another repository's machinery-path PR, no engine on its review: armed, gate 4d not asked",
+                              "abcdef01"),
+                             ("…a dirty engine: armed the same", f"abcdef01:claude:{e0}-dirty")):
+            reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", blind)
+            rc, out = run4d("7", "--basis", "b", engine_root="other")
+            check(label, rc == 0 and "ARMED #7" in out and "gate 4d: gzapi-org/gzapp is not the engine's repository" in out
+                  and "Gate 4d" not in calls(), out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", "abcdef01")
+        rc, out = run4d("7", "--basis", "b", engine_root="no-origin")
+        check("an engine root whose origin cannot be read: the rule applies, a review with no engine refused",
+              rc == 1 and "gate 4d" in out and "names no engine" in out and "pr merge" not in calls(), out)
 
         print("arm: a direct repository — the waiver lifts the boundary's gate only; the merge is read back as a merge")
         rules = json.load(open(GZAPP_CONFIG))

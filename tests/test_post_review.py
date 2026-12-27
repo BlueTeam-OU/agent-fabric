@@ -355,17 +355,31 @@ def main() -> int:
 
     class Files:
         listed: object = []
+        read: list = []
 
         def __init__(self, repo, pr):
-            pass
+            self.repo = repo
 
         def files(self):
+            Files.read.append(self.repo)
             if isinstance(Files.listed, Exception):
                 raise Files.listed
             return Files.listed
 
-    saved = (post_review.evidence.PrEvidence, review_brief.engine_problem)
+    saved = (post_review.evidence.PrEvidence, review_brief.engine_problem, review_brief.FABRIC_ROOT)
     asked: list = []
+    # The rule judges only the engine's own repository, its root's origin: these cases post to o/r, so the engine
+    # root is one whose origin names o/r, and the cases judge what they judged before the rule had that scope.
+    engines = tempfile.mkdtemp()
+    genv = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for name, url in (("o-r", "git@github.com:o/r.git"), ("other", "https://github.com/BlueTeam-OU/agent-fabric.git"),
+                      ("no-origin", None)):
+        subprocess.run(["git", "init", "-q", os.path.join(engines, name)], check=True, capture_output=True, env=genv,
+                       timeout=30)
+        if url:
+            subprocess.run(["git", "-C", os.path.join(engines, name), "remote", "add", "origin", url], check=True,
+                           capture_output=True, env=genv, timeout=30)
+    review_brief.FABRIC_ROOT = os.path.join(engines, "o-r")
     post_review.evidence.PrEvidence = Files
     review_brief.engine_problem = lambda clone, engine: asked.append(engine) or ("" if engine == E else f"bad {engine}")
     try:
@@ -404,8 +418,35 @@ def main() -> int:
         asked[:] = []
         post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
         check("outside the set the engine is not even read", asked == [])
+
+        print("machinery_refusal: only a PR of the engine's own repository is judged")
+        machinery_pr = [{"filename": "tools/fabric/github/arm.py"}]
+        check("the engine root's origin is matched case-blind: O/R is o/r", review_brief.machinery_applies("O/R"))
+        review_brief.FABRIC_ROOT = os.path.join(engines, "other")
+        for label, listed, engine in (
+            ("another repository's machinery-path PR, no engine: posts", machinery_pr, None),
+            ("…a dirty engine: posts", machinery_pr, E + review_brief.DIRTY),
+            ("…its file list failing at GitHub: posts", gh.GhError("gh api", "HTTP 502"), None),
+        ):
+            Files.listed, Files.read[:], asked[:] = listed, [], []
+            refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, engine))
+            check(f"{label}, its files never asked for nor its engine read",
+                  refusal == "" and Files.read == [] and asked == [])
+        review_brief.FABRIC_ROOT = os.path.join(engines, "no-origin")
+        Files.listed, Files.read[:] = machinery_pr, []
+        refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
+        check("an engine root whose origin cannot be read: the rule applies, the files asked for, no engine refused",
+              post_review.MACHINERY_RULE in refusal and Files.read == ["o/r"])
+        review_brief.FABRIC_ROOT = os.path.join(engines, "absent")
+        check("…an engine root that is no directory: it applies too", review_brief.machinery_applies("o/r"))
+        review_brief.FABRIC_ROOT = os.path.join(engines, "o-r")
+        Files.listed, Files.read[:] = machinery_pr, []
+        post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
+        check("…and the engine's own repository's files are asked for (the control of the cases that ask nothing)",
+              Files.read == ["o/r"])
     finally:
-        post_review.evidence.PrEvidence, review_brief.engine_problem = saved
+        post_review.evidence.PrEvidence, review_brief.engine_problem, review_brief.FABRIC_ROOT = saved
+        shutil.rmtree(engines, ignore_errors=True)
     # j837: post-review takes the adjudication path by the header's purpose alone, so the second engine's purpose
     # (review_codex passes second-engine-review for every mode) must not replace an adjudication's.
     def purpose_of(mode: str, passed: str | None) -> tuple:

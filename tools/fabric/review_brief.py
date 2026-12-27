@@ -159,6 +159,18 @@ def touches_machinery(paths) -> bool:
                for p in paths)
 
 
+def machinery_applies(repo: str, root: str | None = None) -> bool:
+    """Whether ADR-065 §5 rule 8 judges a PR of `repo`: only the engine's own repository, the one the engine root's
+    origin names (`root`, else FABRIC_ROOT), since REVIEW_MACHINERY's paths are agent-fabric's and in another
+    repository name nothing that reviews. An origin that cannot be read answers True: where the rule cannot tell, it
+    judges, and a clean engine on main still passes."""
+    # Imported here, as in earlier_reviews: a module importing this one to render, the review server's sandbox
+    # among them, does not take gh's closure with it.
+    import gh  # noqa: PLC0415
+    origin = gh.origin_repo(root or FABRIC_ROOT)
+    return origin is None or repo.lower() == origin.lower()
+
+
 # What the brief writes for the engine root when its commit cannot be read: never a guess at one.
 ENGINE_UNKNOWN = "unknown"
 DIRTY = "-dirty"

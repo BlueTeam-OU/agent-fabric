@@ -159,7 +159,8 @@ ACCEPTED_EDGES = {
         "checkpoint() and earlier_reviews() read a PR's reviews through devex-tooling's entry; fencing the "
         "package takes that entry whole, the owner's decision (j1660)",
     ("tools/fabric/review_brief.py", "tools/fabric/gh.py"):
-        "earlier_reviews() asks GitHub for the PR's author; follows github/ (j1660)",
+        "earlier_reviews() asks GitHub for the PR's author, and machinery_applies() reads the engine root's origin "
+        "as gh parses it (agent-fabric ADR-065 §5 rule 8); follows github/ (j1660)",
     ("tools/fabric/review_mcp/runner.py", "tools/fabric/process.py"):
         "the one owner of process lifetime, which every spawning module calls; follows github/ (j1660)",
     ("tools/fabric/review_mcp/sandbox.py", "tools/fabric/python_pin.py"):

@@ -57,7 +57,8 @@ headers' engine_commit (the control plane's commit that rendered the brief, revi
 marker as engine=, and every header names the same one or none. For a PR whose changed paths, from GitHub's file
 list, meet review_brief.REVIEW_MACHINERY (a list not read whole counts as meeting it), a report whose engine is
 missing, unknown, dirty or not an ancestor of the default branch on origin in this clone is refused, an adjudication
-too: render the brief again from a clean control plane at main.
+too: render the brief again from a clean control plane at main. Only a PR of the engine's own repository, the one the
+engine root's origin names, is judged (review_brief.machinery_applies; an origin that cannot be read judges every one).
 
 THE FINDING LABELS OF ONE PR NEVER COLLIDE (REQUEST 01a25f46): arm's gate tells findings with one label apart only by order,
 and `--defer <head>:F<n>` lifts every twin at once, so a report whose `Finding:` lines raise a label that a review already
@@ -207,7 +208,8 @@ refused. An adjudication posts with a second line that marks it, and `fabric-pr 
 applies its judgements to the findings raised on its base and nowhere else; it is never a checkpoint.
 A PR that changes the review machinery (review_brief.REVIEW_MACHINERY; a file list not read whole counts as one) is
 posted only from a brief whose engine_commit is a clean commit the default branch on origin contains, an adjudication
-too (agent-fabric ADR-065 §5 rule 8): otherwise render the brief again from a clean control plane at main.
+too (agent-fabric ADR-065 §5 rule 8): otherwise render the brief again from a clean control plane at main. Only a
+PR of the engine's own repository, the one its root's origin names, is held to it.
 
 Exit codes:
   0  posted
@@ -544,7 +546,11 @@ def machinery_refusal(root: str, repo: str, pr: str, marker: review_coverage.Mar
     PR whose changed paths, a rename's old name included, meet review_brief.REVIEW_MACHINERY, the engine must be a
     clean commit of the default branch on origin, as review_brief.engine_problem reads it in `root`. A change to the
     review machinery reviewed by its own code would otherwise count. An adjudication is held to it as any review.
-    FAILS CLOSED: a file list not read whole is judged as touching the set, which a clean engine on main still passes."""
+    FAILS CLOSED: a file list not read whole is judged as touching the set, which a clean engine on main still passes.
+    A PR of another repository than the engine's (review_brief.machinery_applies) is not judged, and its file list is
+    never asked for: there the set's paths name nothing that reviews, and GitHub failing must not refuse its posts."""
+    if not review_brief.machinery_applies(repo):
+        return ""
     try:
         listed = evidence.PrEvidence(repo, pr).files()
     except gh.GhError:

@@ -306,7 +306,9 @@ What it refuses, in order, and why:
      not on that branch, and a marker with no engine (posted before the rule)
      do not count. Only the owner's word in the --basis arms past it, and the
      comment says so; no waiver and no --authorization stand in. A PR that
-     changes no such path is said and not asked; a record PR is not asked.
+     changes no such path is said and not asked; a record PR is not asked,
+     nor a PR of another repository than the one the engine root's origin
+     names (an origin that cannot be read asks every one).
   4c. a finding left open in ANY review chain, not only the latest: every
      review object whose first line is the v2 marker, from an account the
      blind review counts from (the PR's author, AGENT_FABRIC_REVIEW_POSTERS,
@@ -878,7 +880,12 @@ def check_review_machinery(repo: str, num: str, head: str, files: list[str], eng
     branch on origin (review_brief.engine_problem, the reading post-review applies). A marker with no engine, posted
     before the rule, is missing. Only the owner's word in the basis arms past it, as gate 5 reads that word: no
     waiver and no authorization stand in, since what is in doubt is the review that would judge them. Returns what
-    the comment records of an arming on that word, or ""."""
+    the comment records of an arming on that word, or "". Only a PR of the engine's own repository is judged
+    (review_brief.machinery_applies): elsewhere the set's paths name nothing that reviews."""
+    if not review_brief.machinery_applies(repo):
+        say(f"gate 4d: {repo} is not the engine's repository (its root's origin), so agent-fabric ADR-065 §5 rule 8"
+            " is not asked")
+        return ""
     if not review_brief.touches_machinery(files):
         say("gate 4d: no review-machinery path changed, so the engine that rendered the review is not asked")
         return ""
