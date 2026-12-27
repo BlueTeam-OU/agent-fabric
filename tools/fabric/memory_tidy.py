@@ -15,8 +15,7 @@ CONTRACT
              correction  the memory names a `merge_target`, a report's `applied_corrections` row names it (agent, host,
                          memory name), the slice holds the section that row applied, and the file is no newer than the
                          report's watermark (an edit after the drain is a text no drain has read).
-           Never on age. An ordinary memory (no merge_target, no report row) is never touched; the 14-day drain bound
-           (memory/README.md) stays the backstop.
+           Never on age. An ordinary memory (no merge_target, no report row) is never touched.
   Unknown  a report, a slice or a ref git cannot read keeps the file and says so (exit 1): absent is not "gone".
   Default  a dry run: one line per file, why, report path and slice#heading. --apply deletes; the file's MEMORY.md index
            line goes first, so an interruption leaves a file the next run finds again, never a dangling index line.

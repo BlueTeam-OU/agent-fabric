@@ -128,7 +128,7 @@ class SettingsFile(cli.Base):
         perm = self.write()
         allow = perm["allow"]
         for want in ("Bash(fabric)", "Bash(fabric help)", "Bash(fabric jobs *)", "Bash(fabric gzcoord inbox *)",
-                     "Bash(fabric memory check *)", "Bash(fabric reflect *)", "Bash(fabric repo settings *)"):
+                     "Bash(fabric memory *)", "Bash(fabric reflect *)", "Bash(fabric repo settings *)"):
             self.assertIn(want, allow)
         self.assertNotIn("Bash(fabric *)", allow)
         for refused in ("lease", "host", "secret-run", "genimage", "resume", "watch", "sign"):
