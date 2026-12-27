@@ -59,7 +59,7 @@ def main() -> int:
 
         put("session-state.json", {"sessions": {}})
         r = ls.read(SID, state)
-        check("no entry: a clean exit, not interrupted", not r.interrupted and r.session == SID and "ended cleanly" in r.why, r)
+        check("no entry: a clean exit, not interrupted, and not unknown", not r.interrupted and not r.unknown and r.session == SID and "ended cleanly" in r.why, r)
         put("session-state.json", {"sessions": {"aaaabbbb-1111-4222-8333-444455556666": dead}})
         check("…an entry of another session is not the last session's", not ls.read(SID, state).interrupted)
         drop("session-state.json")
@@ -84,12 +84,12 @@ def main() -> int:
                              ("a boolean pid", {**dead, "pid": True}), ("not an object", "idle")):
             sessions(entry)
             r = ls.read(SID, state)
-            check(f"an entry with {label}: unknown, never interrupted", not r.interrupted and "unknown" in r.why, r)
+            check(f"an entry with {label}: unknown, never interrupted", not r.interrupted and r.unknown and "unknown" in r.why, r)
 
         for label, body in (("not JSON", "{nope"), ("an array", "[]"), ("sessions an array", '{"sessions": []}'), ("empty", "")):
             put("session-state.json", body)
             r = ls.read(SID, state)
-            check(f"a session-state file that is {label}: unknown, never interrupted", not r.interrupted and "unknown" in r.why, r)
+            check(f"a session-state file that is {label}: unknown, never interrupted", not r.interrupted and r.unknown and "unknown" in r.why, r)
 
         sessions(dead)
         put("restart.json", {"requested_at": "2020-01-01T00:00:00Z", "fresh": True})

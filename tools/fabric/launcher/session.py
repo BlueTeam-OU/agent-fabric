@@ -862,6 +862,8 @@ def interrupted_resume(args: list[str], session: object, state_dir: str, home: s
     if resumes(args) or asks_help(args) or not wants_opening(args):
         return [], ""
     last = last_session.read(session, state_dir)
+    if last.unknown:
+        return [], f"{last.why}; starting fresh"
     if not last.interrupted:
         return [], ""
     if not transcript_cwds(home, last.session, config_dir):

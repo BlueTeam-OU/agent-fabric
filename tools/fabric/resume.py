@@ -13,7 +13,7 @@ transcript record, the launcher's own reading) that is under ~/projects or in
 a git working copy, under no scratch root, and this account's (ADR-009 rule 4,
 A 2026-12-15; tools/fabric/resume_folder.py, the launcher's too). When the transcript names folders and the rule refuses them
 all, it still resumes the session, from the binding's working copy, else ~/projects. With no binding session, no transcript or
-no directory left (a gone one), it starts a fresh session in the binding's working copy,
+no directory left (a gone one), it starts a fresh session (passing the launcher --fresh, which would otherwise resume an interrupted session it has just said it leaves) in the binding's working copy,
 else ~/projects, else home, each only if this account owns it (it never creates ~/projects; the launcher does, when it moves a start there), and says so: a resume that
 cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
@@ -84,7 +84,7 @@ import identity  # noqa: E402
 import install_agent_files  # noqa: E402
 import resume_folder  # noqa: E402
 import last_session  # noqa: E402
-from last_session import SESSION_RE, SESSIONS_FILE, alive, as_int, records_process  # noqa: E402
+from last_session import SESSION_RE, SESSIONS_FILE, alive, records_process  # noqa: E402
 
 # A test points this at a stub; nothing else sets it.
 LAUNCHER = os.environ.get("AGENT_FABRIC_RESUME_LAUNCHER") or os.path.join(FABRIC, "runtime", "openrouter", "launch")
@@ -427,7 +427,9 @@ def plan() -> tuple[list[str], str, str]:
     if start is None:
         raise Refused(f"{why}; none of {', '.join(candidates)} is a directory this "
                       "account owns, so there is nowhere to start")
-    return [], start, f"{why}; starting fresh in {start}"
+    # --fresh when the session has a transcript: the launcher resumes an interrupted session on a plain launch (last_session),
+    # and one whose folders are all gone is one it could resume by its own fallback; this line has said a fresh start.
+    return (["--fresh"] if transcript else []), start, f"{why}; starting fresh in {start}"
 
 
 def main(argv: list[str]) -> int:

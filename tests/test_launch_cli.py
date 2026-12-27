@@ -1790,7 +1790,11 @@ print("a" * 40, "b" * 40)
             ended(dead)
             put(states, "{not json")
             got, out = where("--provider", "openrouter")
-            check("a session-state file that cannot be read: unknown is not interrupted, fresh", "--resume" not in out, out)
+            check("a session-state file that cannot be read: unknown is not interrupted, fresh, and the launch says why",
+                  "--resume" not in out and "session-state.json cannot be read" in out and "so how session sess-123 ended is unknown; starting fresh" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("…a clean exit says nothing of it (control: the line is for the unknown)", "is unknown" not in out and "--resume" not in out, out)
             ended(dead)
             for own in (("--model", "x"), ("-p", "hello"), ("hello",), ("--resume", "other-id"), ("--help",)):
                 got, out = where("--provider", "openrouter", *own)

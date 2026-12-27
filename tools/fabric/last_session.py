@@ -66,10 +66,12 @@ def alive(pid: object, start: object, proc: str = "/proc") -> bool:
 # under `from __future__ import annotations` fails resolving its own module.
 class Last(NamedTuple):
     """`session` is the binding's session id, "" when it names none; `interrupted` says it ended without a clean exit; `why`
-    is the clause that tells a person what was read."""
+    is the clause that tells a person what was read; `unknown` says the record could not tell (an unreadable or misshapen
+    file, an entry that names no process), which a launch says and a clean exit, which it does not, is not."""
     session: str
     interrupted: bool
     why: str
+    unknown: bool = False
 
 
 def _json(path: str) -> tuple[object, str]:
@@ -91,18 +93,18 @@ def read(session: object, state_dir: str, proc: str = "/proc") -> Last:
         return Last("", False, "the binding records no session")
     sessions, broken = _json(os.path.join(state_dir, SESSIONS_FILE))
     if broken:
-        return Last(session, False, f"{SESSIONS_FILE} cannot be read ({broken}), so how session {session} ended is unknown")
+        return Last(session, False, f"{SESSIONS_FILE} cannot be read ({broken}), so how session {session} ended is unknown", True)
     if sessions is None:
         return Last(session, False, f"no {SESSIONS_FILE}: session {session} ended cleanly or was never recorded")
     entries = sessions.get("sessions") if isinstance(sessions, dict) else None
     if not isinstance(entries, dict):
         # The hook writes {"sessions": {…}} and nothing else: another shape is unknown, never "no entry".
-        return Last(session, False, f"{SESSIONS_FILE} is not the session-state hook's shape, so how session {session} ended is unknown")
+        return Last(session, False, f"{SESSIONS_FILE} is not the session-state hook's shape, so how session {session} ended is unknown", True)
     entry = entries.get(session)
     if entry is None:
         return Last(session, False, f"session {session} has no entry in {SESSIONS_FILE}: it ended cleanly")
     if not isinstance(entry, dict) or not records_process(entry.get("pid")):
-        return Last(session, False, f"session {session}'s entry names no process, so whether it ended is unknown")
+        return Last(session, False, f"session {session}'s entry names no process, so whether it ended is unknown", True)
     if alive(entry.get("pid"), entry.get("start"), proc):
         return Last(session, False, f"session {session} is still running (process {as_int(entry['pid'])})")
     marker, _ = _json(os.path.join(state_dir, RESTART_FILE))
