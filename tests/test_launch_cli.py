@@ -1767,6 +1767,12 @@ print("a" * 40, "b" * 40)
                   "--resume" not in out and "--fresh" not in out, out)
             got, out = where("--fresh", "--provider=openrouter")
             check("…in any position", "--resume" not in out and "--fresh" not in out, out)
+            ended(dead)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="", AGENT_FABRIC_RESTARTING="fresh:j1")
+            check("a restart's own relaunch (fabric-fresh's, RESTARTING set) decides for itself: not resumed",
+                  "--resume" not in out and "ended without a clean exit" not in out, out)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="")
+            check("…control: the same launch without RESTARTING resumes", "--resume sess-123" in out, out)
             sleeper = subprocess.Popen(["sleep", "300"])
             try:
                 with open(f"/proc/{sleeper.pid}/stat") as fh:
