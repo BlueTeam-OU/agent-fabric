@@ -150,6 +150,8 @@ REVIEW_MACHINERY = (
     "tools/fabric/github/pr_review_status.py",
     "tools/fabric/github/review_status/",
     "tools/fabric/errors.py",
+    # origin_repo decides machinery_applies: a change to it could switch the rule off for agent-fabric itself.
+    "tools/fabric/gh.py",
 )
 
 
