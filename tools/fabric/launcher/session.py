@@ -854,8 +854,9 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
 def interrupted_resume(args: list[str], session: object, state_dir: str, home: str, config_dir: str = "") -> tuple[list[str], str]:
     """(the arguments to add, the line to say): `--resume <id>` and why, when the account's last session ended without a clean exit
     (last_session.read) and its transcript is there to resume; ([], the reason) when it is interrupted but cannot be
-    resumed; ([], "") otherwise, which is every launch that is not a plain one: a caller's resume flag, its own prompt or -p, a
-    help or version request. The caller has already refused --fresh and a restart's relaunch, which decide for themselves.
+    resumed, or when the record cannot tell (last_session's `unknown`: the launch starts fresh and says so); ([], "") otherwise,
+    which is a clean exit, a session still running, and every launch that is not a plain one: a caller's resume flag, its own
+    prompt or -p, a help or version request. The caller has already refused --fresh and a restart's relaunch, which decide for themselves.
     The decision is made here, before the session starts: its SessionStart hook rewrites the record this reads (ADR-009 §5 rule 4,
     A 2026-12-27)."""
     from fabric_launcher.argv import asks_help, resumes, wants_opening
