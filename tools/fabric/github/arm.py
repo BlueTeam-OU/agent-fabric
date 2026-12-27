@@ -302,7 +302,8 @@ What it refuses, in order, and why:
      engine gate 4b required (reviews, and boundary_reviews for a boundary not
      waived; never an additional one), a review of the CURRENT head among the
      ones 4b counts whose marker's engine= is a clean commit that the default
-     branch on origin contains, in this clone. A dirty or unknown engine, one
+     branch on origin contains, in the engine root (in this clone only where
+     the engine root's default branch cannot be found). A dirty or unknown engine, one
      not on that branch, and a marker with no engine (posted before the rule)
      do not count. Only the owner's word in the --basis arms past it, and the
      comment says so; no waiver and no --authorization stand in. A PR that
@@ -877,7 +878,8 @@ def check_review_machinery(repo: str, num: str, head: str, files: list[str], eng
     """Gate 4d (agent-fabric ADR-065 §5 rule 8): a PR whose changed files meet review_brief.REVIEW_MACHINERY needs, for
     each engine in `engines` (gate 4b's required ones; an additional engine is never required), a review of `head`
     among pr-review-status's blind rows, the ones 4b counts, whose marker's engine is a clean commit of the default
-    branch on origin (review_brief.engine_problem, the reading post-review applies). A marker with no engine, posted
+    branch on origin as the engine root holds it, the PR's clone answering only where the engine root's cannot be
+    found (review_brief.engine_problem, the reading post-review applies). A marker with no engine, posted
     before the rule, is missing. Only the owner's word in the basis arms past it, as gate 5 reads that word: no
     waiver and no authorization stand in, since what is in doubt is the review that would judge them. Returns what
     the comment records of an arming on that word, or "". Only a PR of the engine's own repository is judged
@@ -898,7 +900,7 @@ def check_review_machinery(repo: str, num: str, head: str, files: list[str], eng
     for engine in engines:
         on_head = [r for r in rows if isinstance(r, dict) and r.get("commit_sha8") == head[:8]
                    and r.get("engine", "claude") == engine]
-        problems = [review_brief.engine_problem(clone, r.get("engine_commit")) for r in on_head]
+        problems = [review_brief.engine_problem(r.get("engine_commit"), fallback=clone) for r in on_head]
         if not on_head or all(problems):
             short.append(f"{engine}: " + (problems[-1] if problems else f"no review of {head[:8]}"))
     if not short:

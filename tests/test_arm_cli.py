@@ -664,7 +664,9 @@ def main() -> int:
         # repository the mocks serve (this clone doubles as one), another repository, and none.
         eg("remote", "add", "origin", "git@github.com:gzapi-org/gzapp.git")
         engine_roots = {"same": eng}
-        for name, url in (("other", "https://github.com/BlueTeam-OU/agent-fabric.git"), ("no-origin", None)):
+        # "unfetched": the engine's repository as origin, but no origin/main to read the engine against.
+        for name, url in (("other", "https://github.com/BlueTeam-OU/agent-fabric.git"), ("no-origin", None),
+                          ("unfetched", "git@github.com:gzapi-org/gzapp.git")):
             engine_roots[name] = f"{sandbox}/engine-{name}"
             subprocess.run(["git", "init", "-q", engine_roots[name]], env=git_env(), check=True, capture_output=True)
             if url:
@@ -712,8 +714,25 @@ def main() -> int:
               and "pr merge" not in calls(), out)
         reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0}")
         rc, out = run4d("7", "--basis", "b", clone=None)
-        check("…no clone of the PR's repository at hand: the engine is unknown, refused",
-              rc == 1 and "gate 4d" in out and "no clone" in out, out)
+        check("…no clone of the PR's repository at hand: the engine root answers, armed",
+              rc == 0 and "ARMED #7" in out, out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0}")
+        rc, out = run4d("7", "--basis", "b", clone=engine_roots["no-origin"])
+        check("…a PR clone that lacks the engine's commit: the engine root answers, armed",
+              rc == 0 and "ARMED #7" in out, out)
+        for label, blind, clone, refused, says in (
+            ("an engine root with no origin/main: the PR's clone answers, a clean engine on its main armed",
+             f"abcdef01:claude:{e0}", eng, False, "gate 4d: the review-machinery change"),
+            ("…an engine off its main: refused, naming the clone that answered", f"abcdef01:claude:{e1}", eng, True,
+             f"is not an ancestor of origin/main in {eng}"),
+            ("…and no clone at hand either: the engine cannot be checked, refused", f"abcdef01:claude:{e0}", None, True,
+             "cannot be found in the engine root"),
+        ):
+            reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", blind)
+            rc, out = run4d("7", "--basis", "b", clone=clone, engine_root="unfetched")
+            check(label, (rc == 1 and "gate 4d" in out and "pr merge" not in calls()) if refused
+                  else (rc == 0 and "ARMED #7" in out), out)
+            check(f"{label}: says {says!r}", says in out, out)
         reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0} abcdef01:codex:{e0}-dirty")
         rc, out = run4d("7", "--basis", "b", policy=both)
         check("claude and codex required, codex's review rendered dirty: refused, naming codex",

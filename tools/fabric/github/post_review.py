@@ -56,9 +56,10 @@ A CHANGE TO THE REVIEW MACHINERY IS REVIEWED BY MAIN'S (machinery_refusal, agent
 headers' engine_commit (the control plane's commit that rendered the brief, review_brief.engine_state) goes into the
 marker as engine=, and every header names the same one or none. For a PR whose changed paths, from GitHub's file
 list, meet review_brief.REVIEW_MACHINERY (a list not read whole counts as meeting it), a report whose engine is
-missing, unknown, dirty or not an ancestor of the default branch on origin in this clone is refused, an adjudication
-too: render the brief again from a clean control plane at main. Only a PR of the engine's own repository, the one the
-engine root's origin names, is judged (review_brief.machinery_applies; an origin that cannot be read judges every one).
+missing, unknown, dirty or not an ancestor of the default branch on origin, as the engine root holds it (this clone
+only where the engine root's cannot be found), is refused, an adjudication too: render the brief again from a clean
+control plane at main. Only a PR of the engine's own repository, the one the engine root's origin names, is judged
+(review_brief.machinery_applies; an origin that cannot be read judges every one).
 
 THE FINDING LABELS OF ONE PR NEVER COLLIDE (REQUEST 01a25f46): arm's gate tells findings with one label apart only by order,
 and `--defer <head>:F<n>` lifts every twin at once, so a report whose `Finding:` lines raise a label that a review already
@@ -544,7 +545,8 @@ MACHINERY_RULE = "agent-fabric ADR-065 §5 rule 8"
 def machinery_refusal(root: str, repo: str, pr: str, marker: review_coverage.Marker) -> str:
     """Why a review of this PR may not be posted with the engine its marker names, or "" (ADR-065 §5 rule 8): for a
     PR whose changed paths, a rename's old name included, meet review_brief.REVIEW_MACHINERY, the engine must be a
-    clean commit of the default branch on origin, as review_brief.engine_problem reads it in `root`. A change to the
+    clean commit of the default branch on origin, as review_brief.engine_problem reads it in the engine root, `root`
+    (the PR's clone) answering only where the engine root's default branch cannot be found. A change to the
     review machinery reviewed by its own code would otherwise count. An adjudication is held to it as any review.
     FAILS CLOSED: a file list not read whole is judged as touching the set, which a clean engine on main still passes.
     A PR of another repository than the engine's (review_brief.machinery_applies) is not judged, and its file list is
@@ -565,7 +567,7 @@ def machinery_refusal(root: str, repo: str, pr: str, marker: review_coverage.Mar
         why = "changes the review machinery"
     else:
         why = "may change the review machinery (its file list could not be read whole)"
-    problem = review_brief.engine_problem(root, marker.engine)
+    problem = review_brief.engine_problem(marker.engine, fallback=root)
     if not problem:
         return ""
     # A list GitHub failed to give may touch nothing of the set, and a retry may read it; one cut at GitHub's cap

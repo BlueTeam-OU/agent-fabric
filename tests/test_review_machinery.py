@@ -192,28 +192,40 @@ def main() -> int:
         check("a directory inside a checkout, not its top: unknown",
               state(os.path.join(root, "tools")) == rb.ENGINE_UNKNOWN)
 
-        print("engine_problem: a clean commit that origin's default branch contains, and nothing else")
-        check("the commit on origin/main: no problem", rb.engine_problem(root, c0) == "", rb.engine_problem(root, c0))
+        print("engine_problem: a clean commit that the engine root's origin default branch contains, and nothing else")
+        check("the commit on origin/main: no problem", rb.engine_problem(c0, root=root) == "",
+              rb.engine_problem(c0, root=root))
         git(root, "commit", "-q", "-am", "local")
         c1 = git(root, "rev-parse", "HEAD")
-        p = rb.engine_problem(root, c1)
-        check("a commit on a local main that origin has not: not an ancestor of origin/main",
-              "not an ancestor of origin/main" in p, p)
+        p = rb.engine_problem(c1, root=root)
+        check("a commit on a local main that origin has not: not an ancestor of origin/main, naming the engine root",
+              f"not an ancestor of origin/main in {root}" in p, p)
         for label, value, says in (("no engine", None, "names no engine"), ("unknown", rb.ENGINE_UNKNOWN, "unknown"),
                                    ("dirty", c0 + rb.DIRTY, "dirty"), ("not a sha", "main", "not a commit"),
                                    ("a sha this clone lacks", "f" * 40, "not an ancestor")):
-            p = rb.engine_problem(root, value)
+            p = rb.engine_problem(value, root=root)
             check(f"{label}: refused, saying {says!r}", says in p, p)
-        p = rb.engine_problem(None, c0)
-        check("no clone at hand: unknown, never passed", "no clone" in p, p)
         lone = os.path.join(tmp, "lone")
         os.makedirs(lone)
         git(lone, "init", "-q", "-b", "main")
         write(lone, "a", "a\n")
         git(lone, "add", "-A")
         git(lone, "commit", "-q", "-m", "a")
-        p = rb.engine_problem(lone, git(lone, "rev-parse", "HEAD"))
-        check("a clone with no origin: its local main does not stand in", "cannot be found" in p, p)
+        p = rb.engine_problem(git(lone, "rev-parse", "HEAD"), root=lone)
+        check("an engine root with no origin, no fallback: its local main does not stand in", "cannot be found" in p, p)
+        check("…the engine's commit, checked in the engine root whatever the PR's clone (another repository's)",
+              rb.engine_problem(c0, fallback=lone, root=root) == "", rb.engine_problem(c0, fallback=lone, root=root))
+        check("…a refusal the engine root gives names the engine root, not the PR's clone",
+              f"in {root}" in rb.engine_problem(c1, fallback=lone, root=root))
+        check("an engine root whose default branch cannot be found: the PR's clone answers",
+              rb.engine_problem(c0, fallback=root, root=lone) == "", rb.engine_problem(c0, fallback=root, root=lone))
+        p = rb.engine_problem(c1, fallback=root, root=lone)
+        check("…and a refusal names that clone", f"not an ancestor of origin/main in {root}" in p, p)
+        p = rb.engine_problem(c0, fallback=lone, root=lone)
+        check("neither has it: unknown, never passed, naming both", "cannot be found in the engine root" in p
+              and f"nor in the PR's clone {lone}" in p, p)
+        p = rb.engine_problem(c0, root=os.path.join(tmp, "nowhere"))
+        check("an engine root that is no directory, no fallback: unknown, never passed", "cannot be found" in p, p)
 
     print("FAILED" if fails else "all ok")
     return 1 if fails else 0

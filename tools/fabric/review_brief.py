@@ -212,9 +212,12 @@ def engine_state(root: str | None = None, code_root: str | None = None) -> str:
         return ENGINE_UNKNOWN
 
 
-def engine_problem(clone: str | None, engine: str | None) -> str:
-    """Why a review whose marker names `engine` was not rendered by a clean commit of the default branch on origin, as
-    `clone` holds it, or "" when it was (ADR-065 §5 rule 8). The one reading post-review and gate 4d both apply."""
+def engine_problem(engine: str | None, fallback: str | None = None, root: str | None = None) -> str:
+    """Why a review whose marker names `engine` was not rendered by a clean commit of the default branch on origin, or
+    "" when it was (ADR-065 §5 rule 8). The one reading post-review and gate 4d both apply. The engine is the engine
+    root's commit, so its ancestry is read in that root (`root`, else FABRIC_ROOT), whatever repository the PR is of;
+    `fallback`, the PR's clone, answers only where the engine root's origin default branch cannot be found, and a
+    refusal names the clone that answered."""
     if engine is None:
         return "it names no engine (a review rendered before agent-fabric ADR-065 §5 rule 8, or by hand)"
     if engine == ENGINE_UNKNOWN:
@@ -225,18 +228,20 @@ def engine_problem(clone: str | None, engine: str | None) -> str:
                 "differed from that commit")
     if not SHA_RE.fullmatch(engine):
         return f"its engine {engine[:40]!r} is not a commit"
-    if not clone:
-        return "no clone of the repository is at hand, so whether its engine is on the default branch is unknown"
-    ref = origin_default_ref(clone)
+    root = root or FABRIC_ROOT
+    clone, ref = root, origin_default_ref(root)
+    if ref is None and fallback:
+        clone, ref = fallback, origin_default_ref(fallback)
     if ref is None:
-        return f"the default branch on origin cannot be found in {clone}, so its engine cannot be checked against it"
+        tried = f"the engine root {root}" + (f" nor in the PR's clone {fallback}" if fallback else "")
+        return f"the default branch on origin cannot be found in {tried}, so its engine cannot be checked against it"
     try:
         r = _git(clone, "merge-base", "--is-ancestor", engine, ref)
     except (OSError, subprocess.SubprocessError):
-        return f"git could not say whether its engine {engine[:12]} is on {ref}"
+        return f"git could not say in {clone} whether its engine {engine[:12]} is on {ref}"
     if r.returncode != 0:
-        return (f"its engine {engine[:12]} is not an ancestor of {ref} (a control plane on a branch or a job copy "
-                "rendered it; if it merged since, git fetch origin)")
+        return (f"its engine {engine[:12]} is not an ancestor of {ref} in {clone} (a control plane on a branch or a "
+                "job copy rendered it; if it merged since, git fetch origin there)")
     return ""
 
 

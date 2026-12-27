@@ -381,7 +381,9 @@ def main() -> int:
                            capture_output=True, env=genv, timeout=30)
     review_brief.FABRIC_ROOT = os.path.join(engines, "o-r")
     post_review.evidence.PrEvidence = Files
-    review_brief.engine_problem = lambda clone, engine: asked.append(engine) or ("" if engine == E else f"bad {engine}")
+    fallbacks: list = []
+    review_brief.engine_problem = lambda engine, fallback=None, root=None: (
+        asked.append(engine) or fallbacks.append((fallback, root)) or ("" if engine == E else f"bad {engine}"))
     try:
         for label, listed, engine, refused in (
             ("a machinery PR, a clean engine on main: posts", [{"filename": "tools/fabric/github/arm.py"}], E, False),
@@ -414,6 +416,10 @@ def main() -> int:
         Files.listed = cut("tools/fabric/review_lines.py")
         check("…a cut list that meets the set, a clean engine on main: posts",
               post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, E)) == "")
+        Files.listed, fallbacks[:] = [{"filename": "tools/fabric/github/arm.py"}], []
+        post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, E))
+        check("the engine is read in the engine root, the PR's clone only its fallback",
+              fallbacks == [("/clone", None)])
         Files.listed = [{"filename": "docs/x.md"}]
         asked[:] = []
         post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
