@@ -137,6 +137,8 @@ def plan(ctx, root, read=None):
     import corrections
     from assembler import core, slices
     read = read or main_reader()
+    if ctx["working_copy"] and ctx["project"]:
+        core.layout.set_working_copy(ctx["project"], ctx["working_copy"])   # else the layout guesses from a binding, perhaps another checkout
     harvest = status.load("fabric_harvest", os.path.join(root, "tools", "fabric", "harvest_memory.py"))
     # Silence would read as "nothing to tidy": a session with no working copy or project has no memory directory to speak of.
     for missing in ("working_copy", "project"):
@@ -163,13 +165,20 @@ def plan(ctx, root, read=None):
     # rows of the readable ones and name no culprit.
     retired: list[dict] = []
     for report_path in status.drain_reports(ctx, root, harvest):
-        def only_this(path, _own=report_path):
+        why: list[Exception] = []   # obsolete_memories folds every failure into None; the reader keeps the cause
+
+        def only_this(path, _own=report_path, _why=why):
             if os.path.realpath(path) != _own:
                 raise FileNotFoundError(path)
-            return read(path)
+            try:
+                return read(path)
+            except OSError as exc:
+                _why.append(exc)
+                raise
         rows = status.obsolete_memories(ctx, root, read_report=only_this)
         if rows is None:
-            unknown.append(f"{report_path} on {MAIN_REF} could not be read for obsolete memories")
+            unknown.append(f"{report_path} on {MAIN_REF} could not be read for obsolete memories"
+                           + (f": {why[0]}" if why else " (not valid JSON, or not a report)"))
         retired += rows or []
     for row in retired:
         rec = files.get(row["file"])
@@ -177,8 +186,8 @@ def plan(ctx, root, read=None):
             continue
         try:
             texts = topic_texts_on_main(ctx["project"], row["slice"], read, core, slices)
-        except OSError as exc:
-            unknown.append(f"{row['memory']}: slice {row['slice']} unreadable on {MAIN_REF}: {exc}")
+        except (OSError, LookupError, ValueError) as exc:   # LookupError covers KeyError and a layout that cannot place the slice
+            unknown.append(f"{row['memory']}: slice {row['slice']} unreadable on {MAIN_REF}: {exc!r}")
             continue
         if texts is None:
             unknown.append(f"{row['memory']}: slice {row['slice']} is not on {MAIN_REF}")

@@ -139,7 +139,14 @@ def test_applied_but_not_on_main_is_kept(tmp: str) -> None:
 
 
 def test_a_slice_on_main_without_the_applied_text_keeps_the_memory(tmp: str) -> None:
-    ctx, mem, root, home, path = correction_world(tmp, slice_sections={HEADING: "Someone wrote other words since."})
+    # The memory's text IS the applied one (key from CORRECTION_BODY), only main's section has moved on: the slice comparison decides.
+    ctx, mem, root, home, path = correction_world(tmp, slice_sections={HEADING: "Someone wrote other words since."},
+                                                  applied_key=corrections.memory_key(CORRECTION_BODY))
+    assert planned(ctx, root, home)[0] == []
+
+
+def test_a_memory_whose_text_is_not_the_applied_one_is_kept_though_main_holds_the_applied_text(tmp: str) -> None:
+    ctx, mem, root, home, path = correction_world(tmp, applied_key="a-key-of-some-other-text")
     assert planned(ctx, root, home)[0] == []
 
 
@@ -307,6 +314,30 @@ def test_apply_refuses_a_file_outside_the_memory_dir_it_is_given(tmp: str) -> No
         assert os.path.exists(path)
     else:
         raise AssertionError("deleted outside the directory it was given")
+
+
+def test_a_row_the_layout_cannot_place_is_unknown_not_a_traceback(tmp: str) -> None:
+    ctx, mem, root, home, path = retired_world(tmp, {HEADING: NEW_TEXT})
+    wc = ctx["working_copy"]
+    if not os.path.isdir(os.path.join(root, ".git")):
+        empty_main(root)
+    from assembler import core
+    with mock.patch.dict(os.environ, {"HOME": home}), mock.patch.object(core.layout, "class_home", side_effect=LookupError("no working copy known")), \
+            mock.patch("assembler.core.report_files", lambda project, rel: [os.path.join(wc, rel)]):
+        rows, unknown = tidy.plan(ctx, root)
+    assert rows == [] and len(unknown) == 1 and "t" in unknown[0] and "LookupError" in unknown[0], (rows, unknown)
+
+
+def test_text_still_standing_in_the_roles_flat_class_file_keeps_the_memory(tmp: str) -> None:
+    ctx, mem, root, home, path = retired_world(tmp, {HEADING: NEW_TEXT})
+    wc = ctx["working_copy"]
+    flat = os.path.join(wc, ".agent-fabric", "memory", "alpha", "solution.md")   # next to the topic dir the patched stem names
+    with open(path, encoding="utf-8") as fh:
+        old_body = tidy_body(fh.read())
+    with open(flat, "w", encoding="utf-8") as fh:
+        fh.write(slice_text({"Status v1 of the thing": old_body}))
+    commit_as_main(wc)
+    assert planned(ctx, root, home) == ([], [])
 
 
 def main() -> int:
