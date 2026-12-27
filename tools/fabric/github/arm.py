@@ -221,6 +221,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import gh  # noqa: E402
 import git  # noqa: E402
+import review_brief  # noqa: E402
 import roots  # noqa: E402
 from github import arm_findings, arm_policy, common, evidence, landed, pr_gate, repo_policy, review_coverage, review_posters as posters_of  # noqa: E402
 # The rules' names stay importable from here, where the oracle and callers
@@ -296,6 +297,16 @@ What it refuses, in order, and why:
      reviews ("codex: absent, no review or marker on <head>" in the output
      and the basis). Its open P1 or P2 still blocks. The marker counts only as the first line of a review
      object on the head, from the account a blind review counts from.
+  4d. a change to the review machinery (agent-fabric ADR-065 §5 rule 8): a PR
+     whose changed files meet review_brief.REVIEW_MACHINERY needs, for each
+     engine gate 4b required (reviews, and boundary_reviews for a boundary not
+     waived; never an additional one), a review of the CURRENT head among the
+     ones 4b counts whose marker's engine= is a clean commit that the default
+     branch on origin contains, in this clone. A dirty or unknown engine, one
+     not on that branch, and a marker with no engine (posted before the rule)
+     do not count. Only the owner's word in the --basis arms past it, and the
+     comment says so; no waiver and no --authorization stand in. A PR that
+     changes no such path is said and not asked; a record PR is not asked.
   4c. a finding left open in ANY review chain, not only the latest: every
      review object whose first line is the v2 marker, from an account the
      blind review counts from (the PR's author, AGENT_FABRIC_REVIEW_POSTERS,
@@ -859,6 +870,44 @@ def check_engines(num: str, head: str, engines: list[str], refuse, additional: l
                        for e in absent)])
 
 
+def check_review_machinery(repo: str, num: str, head: str, files: list[str], engines: list[str], basis: str,
+                           refuse) -> str:
+    """Gate 4d (agent-fabric ADR-065 §5 rule 8): a PR whose changed files meet review_brief.REVIEW_MACHINERY needs, for
+    each engine in `engines` (gate 4b's required ones; an additional engine is never required), a review of `head`
+    among pr-review-status's blind rows, the ones 4b counts, whose marker's engine is a clean commit of the default
+    branch on origin (review_brief.engine_problem, the reading post-review applies). A marker with no engine, posted
+    before the rule, is missing. Only the owner's word in the basis arms past it, as gate 5 reads that word: no
+    waiver and no authorization stand in, since what is in doubt is the review that would judge them. Returns what
+    the comment records of an arming on that word, or ""."""
+    if not review_brief.touches_machinery(files):
+        say("gate 4d: no review-machinery path changed, so the engine that rendered the review is not asked")
+        return ""
+    rs = review_status(num)
+    rows = rs.get("blind", {}).get("rows") if isinstance(rs, dict) and isinstance(rs.get("blind"), dict) else None
+    if not isinstance(rows, list):
+        raise Unanswered(f"pr-review-status --json carried no blind.rows for #{num} — cannot judge gate 4d")
+    clone = review_coverage.clone_for(repo)
+    short: list[str] = []
+    for engine in engines:
+        on_head = [r for r in rows if isinstance(r, dict) and r.get("commit_sha8") == head[:8]
+                   and r.get("engine", "claude") == engine]
+        problems = [review_brief.engine_problem(clone, r.get("engine_commit")) for r in on_head]
+        if not on_head or all(problems):
+            short.append(f"{engine}: " + (problems[-1] if problems else f"no review of {head[:8]}"))
+    if not short:
+        say(f"gate 4d: the review-machinery change has each engine's review ({', '.join(engines)}) of {head[:8]}"
+            " rendered by a clean commit of the default branch")
+        return ""
+    if has_owner_word(basis):
+        say(f"gate 4d: NOT MET ({'; '.join(short)}): arming on the owner's word in the basis")
+        return (f"Gate 4d (agent-fabric ADR-065 §5 rule 8) armed on the owner's word: no review of head {head[:8]}"
+                f" rendered by a clean commit of the default branch ({'; '.join(short)}).")
+    raise refuse(f"gate 4d: #{num} changes the review machinery ({head_lines([f for f in files if review_brief.touches_machinery([f])])}),"
+                 f" and its review of {head[:8]} does not count under agent-fabric ADR-065 §5 rule 8 — {'; '.join(short)}:"
+                 f" render the brief again from a clean control plane at main, review, post it, then arm; only the owner's"
+                 f" word in --basis arms past it")
+
+
 def review_posters() -> set[str]:
     """AGENT_FABRIC_REVIEW_POSTERS as pr-review-status binds it. Unreadable is exit 2 here, never none: fewer
     trusted accounts is fewer reviews read, and a finding in an unread review would arm."""
@@ -1258,6 +1307,14 @@ def arm(argv: list[str]) -> int:
         engines = arm_policy.required_engines(policy, is_boundary and not waiver)
         engines_out = check_engines(num, head, engines, refuse, arm_policy.additional_engines(policy, is_boundary and not waiver))
 
+    # 4d. a change to the review machinery is reviewed by main's (agent-fabric ADR-065 §5 rule 8): the engines 4b
+    # required, each with a review of the head that a clean commit of the default branch rendered.
+    if record:
+        machinery_out = ""
+        say("record path: gate 4d is not asked (no review-class review is)")
+    else:
+        machinery_out = check_review_machinery(repo, num, head, files, engines, basis, refuse)
+
     # 4c. a finding left open in any review chain, not only the latest (REQUEST 01a18fe0: #425 merged with F5 open)
     deferred = check_open_findings(repo, num, pr, defers, refuse)
     # …and a job of this login on the PR's branch that is blocked: the work it waits on is not in the head
@@ -1486,6 +1543,8 @@ def arm(argv: list[str]) -> int:
         comment += f" {RECORD_NOTE}."
     if engines_out:
         comment += f" {engines_out}"
+    if machinery_out:
+        comment += f" {machinery_out}"
     if deferred:
         comment += f" {deferred}"
     if deferred_jobs:

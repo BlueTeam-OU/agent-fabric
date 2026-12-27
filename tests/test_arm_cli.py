@@ -647,6 +647,72 @@ def main() -> int:
         rc, out = run("7", "--basis", "b")
         check("…while the review class's own review of the head, beside a codex one, still arms", rc == 0 and "ARMED #7" in out, out)
 
+        print("arm: gate 4d — a change to the review machinery is reviewed by main's (agent-fabric ADR-065 §5 rule 8)")
+        # The clone the engine is checked in: e0 on origin's main, e1 a local commit origin does not have.
+        eng = f"{sandbox}/engine-clone"
+        eg = lambda *a: subprocess.run(["git", "-C", eng, *a], env=git_env(), check=True, capture_output=True,
+                                       text=True).stdout.strip()
+        os.makedirs(eng)
+        eg("init", "-q", "-b", "main")
+        eg("commit", "-q", "--allow-empty", "-m", "e0")
+        e0 = eg("rev-parse", "HEAD")
+        eg("update-ref", "refs/remotes/origin/main", e0)
+        eg("commit", "-q", "--allow-empty", "-m", "e1")
+        e1 = eg("rev-parse", "HEAD")
+        machinery = ["tools/fabric/github/arm.py", "docs/a.md"]
+
+        def run4d(*args: str, policy: dict | None = None, clone: str | None = eng) -> tuple[int, str]:
+            with mock.patch.dict(os.environ, git_env(), clear=False), \
+                    mock.patch.object(arm.review_coverage, "clone_for", lambda repo, cwd=None: clone):
+                return run(*args, policy=policy)
+
+        for label, blind, refused, says in (
+            ("a machinery PR whose review's engine is a clean commit on origin/main: armed, gate 4d passed",
+             f"abcdef01:claude:{e0}", False, "gate 4d: the review-machinery change has each engine's review (claude)"),
+            ("a dirty engine: not counted, refused", f"abcdef01:claude:{e0}-dirty", True, "was dirty"),
+            ("an engine not on origin/main: refused", f"abcdef01:claude:{e1}", True, "is not an ancestor of origin/main"),
+            ("an unknown engine: refused", "abcdef01:claude:unknown", True, "engine is unknown"),
+            ("a review with no engine (a marker from before the rule): refused", "abcdef01", True, "names no engine"),
+            ("a clean engine on an older head's review only: refused", f"12345678:claude:{e0} abcdef01", True,
+             "names no engine"),
+        ):
+            reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", blind)
+            rc, out = run4d("7", "--basis", "b")
+            if refused:
+                check(label, rc == 1 and "gate 4d" in out and says in out and "ADR-065 §5 rule 8" in out
+                      and "tools/fabric/github/arm.py" in out and "pr merge" not in calls(), out)
+            else:
+                check(label, rc == 0 and "ARMED #7" in out and says in out, out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", "abcdef01")
+        rc, out = run4d("7", "--basis", owner)
+        check("…the review with no engine, the owner's word in the basis: armed, said, and the comment records it",
+              rc == 0 and "ARMED #7" in out and "gate 4d: NOT MET" in out and "arming on the owner's word" in out
+              and "Gate 4d (agent-fabric ADR-065 §5 rule 8) armed on the owner's word" in calls(), out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0}-dirty")
+        rc, out = run4d("7", "--basis", "b", "--authorization", "01a2")
+        check("…an --authorization is no owner's word: refused at gate 4d before it is read",
+              rc == 1 and "gate 4d" in out and "replay" not in calls(), out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0}")
+        rc, out = run4d("7", "--basis", "b", clone=None)
+        check("…no clone of the PR's repository at hand: the engine is unknown, refused",
+              rc == 1 and "gate 4d" in out and "no clone" in out, out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0} abcdef01:codex:{e0}-dirty")
+        rc, out = run4d("7", "--basis", "b", policy=both)
+        check("claude and codex required, codex's review rendered dirty: refused, naming codex",
+              rc == 1 and "gate 4d" in out and "codex: its engine" in out and "claude:" not in out.split("gate 4d", 1)[1], out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0} abcdef01:codex:{e0}")
+        rc, out = run4d("7", "--basis", "b", policy=both)
+        check("…both engines clean on main: armed", rc == 0 and "ARMED #7" in out and "(claude, codex)" in out, out)
+        reset(); set_pr(me, "plain", machinery); set_gate(9); put("blind", f"abcdef01:claude:{e0} abcdef01:codex:{e0}-dirty")
+        rc, out = run4d("7", "--basis", "b", policy=dict(claude_only, additional_reviews=["codex"]))
+        check("…an additional engine's dirty review is never required: armed on claude's",
+              rc == 0 and "ARMED #7" in out, out)
+        for label, blind in (("a PR outside the set, no engine on its review: armed, gate 4d not asked", "abcdef01"),
+                             ("…a dirty engine: armed the same", f"abcdef01:claude:{e0}-dirty")):
+            reset(); set_pr(me, "plain", ["docs/a.md"]); set_gate(9); put("blind", blind)
+            rc, out = run4d("7", "--basis", "b")
+            check(label, rc == 0 and "ARMED #7" in out and "gate 4d: no review-machinery path changed" in out, out)
+
         print("arm: a direct repository — the waiver lifts the boundary's gate only; the merge is read back as a merge")
         rules = json.load(open(GZAPP_CONFIG))
         rules["waiver_role"] = "architect-cto"
