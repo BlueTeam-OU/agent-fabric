@@ -65,6 +65,27 @@ def main() -> int:
         check("a GH_REPO that is not <owner>/<repo>: refused", resolved().startswith("ERROR "), resolved())
         os.environ.pop("GH_REPO")
 
+        print("origin_repo: which repository a checkout is, never raising (agent-fabric ADR-065 §5 rule 8)")
+        for url, want in (("git@github.com:BlueTeam-OU/agent-fabric.git", "BlueTeam-OU/agent-fabric"),
+                          ("git@github.com:BlueTeam-OU/agent-fabric", "BlueTeam-OU/agent-fabric"),
+                          ("https://github.com/BlueTeam-OU/agent-fabric", "BlueTeam-OU/agent-fabric"),
+                          ("https://github.com/BlueTeam-OU/agent-fabric.git", "BlueTeam-OU/agent-fabric"),
+                          ("ssh://git@github.com/BlueTeam-OU/agent-fabric.git", "BlueTeam-OU/agent-fabric"),
+                          ("https://gitlab.com/BlueTeam-OU/agent-fabric.git", None),
+                          ("git@example.com:BlueTeam-OU/agent-fabric.git", None)):
+            remote("origin", url)
+            check(f"origin {url}: {want}", gh.origin_repo(wc) == want, repr(gh.origin_repo(wc)))
+        remote("origin", "git@github.com:gzapi-org/herdr.git")
+        os.environ["GH_REPO"] = "gzapi-org/other"
+        check("GH_REPO set: origin's repository all the same", gh.origin_repo(wc) == "gzapi-org/herdr", repr(gh.origin_repo(wc)))
+        os.environ.pop("GH_REPO")
+        subprocess.run(["git", "-C", wc, "remote", "remove", "origin"], env=GIT_ENV, check=True, timeout=30)
+        check("no origin: None", gh.origin_repo(wc) is None)
+        check("not a git checkout: None", gh.origin_repo(tmp) is None)
+        check("a directory that does not exist: None, not raised", gh.origin_repo(os.path.join(tmp, "absent")) is None)
+        check("a NUL in the path: None, not raised", gh.origin_repo(wc + "\0") is None)
+        remote("origin", "git@github.com:gzapi-org/herdr.git")
+
         print("every gh call carries GH_REPO=this_repo()")
         fake = os.path.join(tmp, "bin")
         os.makedirs(fake)

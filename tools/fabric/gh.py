@@ -118,16 +118,32 @@ def this_repo(cwd: str | None = None) -> str:
             raise GhError("this repository", f"GH_REPO is not <owner>/<repo>: {env!r}")
         return env
     try:
-        r = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=30,
-                           cwd=cwd, stdin=subprocess.DEVNULL)
+        repo = _origin_match(cwd)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise GhError("this repository", f"git remote get-url origin: {e.__class__.__name__}") from None
-    m = _ORIGIN.fullmatch(r.stdout.strip()) if r.returncode == 0 else None
-    if not m:
+    if repo is None:
         # The URL itself is never echoed: it can carry a credential.
         raise GhError("this repository", "origin is not a github.com repository here (set GH_REPO=<owner>/<repo> "
                       "to name one); gh's default repository is never used")
-    return m.group("repo")
+    return repo
+
+
+def _origin_match(cwd: str | None) -> str | None:
+    """origin's <owner>/<repo> on github.com at `cwd`, or None; git failing to run raises, so this_repo can say so."""
+    r = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=30,
+                       cwd=cwd, stdin=subprocess.DEVNULL)
+    m = _ORIGIN.fullmatch(r.stdout.strip()) if r.returncode == 0 else None
+    return m.group("repo") if m else None
+
+
+def origin_repo(cwd: str | None = None) -> str | None:
+    """The <owner>/<repo> origin names on github.com at `cwd`, or None when it names none or git cannot say. Never
+    GH_REPO: a caller asking which repository a checkout IS (the engine root's, agent-fabric ADR-065 §5 rule 8) must
+    not be told the one a session pinned for its gh calls. Never raises, so such a caller decides what None means."""
+    try:
+        return _origin_match(cwd)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 # gh's subcommands that act on one repository, guessed from the git
