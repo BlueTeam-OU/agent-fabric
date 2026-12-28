@@ -590,7 +590,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
-- A 2026-12-28 — scheduled-red counts a job open in any state but done or dropped; a red after a drop or a done files a new job (§6).
+- A 2026-12-28 — §6 states scheduled-red: one job per failed job of a red scheduled run, covering that red in any state but done or dropped; a red after a drop or a done files a new job.
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
