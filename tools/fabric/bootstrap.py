@@ -191,6 +191,11 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                "restart left to the caller"; the control agent's `clone`
                (tools/fabric/control/clone.py): exit status, the last line
                on failure, and the same "restart left to the caller" line;
+               the control agent's `drift` op (tools/fabric/control/ops/account_drift.py,
+               through tools/fabric/account_drift.py would_change), which runs
+               `--dry-run`: exit status, the last line of stderr on failure, and
+               the stdout lines "  +  <path> (would write)" and
+               "  +  <path> (would link)" (_WOULD);
                moveto's enter: exit status
                only, output discarded, 30 s.
 
