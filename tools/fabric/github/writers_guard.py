@@ -8,6 +8,7 @@ boundary by the word `guard` in its name (arm.json's last alternative), and its 
 """
 from __future__ import annotations
 
+import json
 import re
 
 # corpus_place: where a project's registry entry says its memory corpus is.
@@ -37,6 +38,19 @@ def registry_form(entry: object, project: str) -> str:
     raise Misdeclared(f"project {project!r}: registry `memory` is {value!r}")
 
 
+def decode_scalar(text: str) -> str:
+    """assembler.slices.decode_scalar. The walk below must decode as parse_slice does: `origin: ""` is an empty value there (falsy,
+    so an indented line after it continues nothing), and read raw it is the two characters `""`, truthy, and the walk refused a
+    file the assembler reads."""
+    text = text.strip()
+    if text.startswith('"'):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return text.strip('"')
+    return text
+
+
 class SliceUnreadable(ValueError):
     """The slice's frontmatter is a shape assembler.slices.parse_slice cannot take (it raises there): the file is no slice."""
 
@@ -58,16 +72,17 @@ def section_headings(text: str) -> set[str]:
                     item = line[4:].strip()
                     if current == "origin" and ":" in item:
                         k, _, v = item.partition(":")
-                        meta.setdefault("origin", []).append({k.strip(): v})
+                        meta.setdefault("origin", []).append({k.strip(): decode_scalar(v)})
                     else:
-                        meta.setdefault(current, []).append(item)
+                        meta.setdefault(current, []).append(decode_scalar(item))
                 elif current == "origin" and line.startswith("    ") and ":" in stripped and meta.get("origin"):
                     k, _, v = stripped.partition(":")
-                    meta["origin"][-1][k.strip()] = v
+                    meta["origin"][-1][k.strip()] = decode_scalar(v)
                 elif ":" in line and not line.startswith(" "):
                     key, _, value = line.partition(":")
                     current = key.strip()
-                    meta[current] = [] if value.strip() == "" else value.strip()
+                    value = value.strip()
+                    meta[current] = [] if value == "" else decode_scalar(value)
         except (AttributeError, TypeError):
             raise SliceUnreadable("the frontmatter is not a shape the assembler reads") from None
     return {part.partition("\n")[0].strip() for part in re.split(r"^## ", body, flags=re.M)[1:]}
