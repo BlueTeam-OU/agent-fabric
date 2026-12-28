@@ -77,7 +77,7 @@ STRIPPED_RED = {
     **DELIBERATE,
     **THROUGH_ROOTS,
     # Reads what the committed authority.json grants devex-tooling through roots.policy, which the source scan follows to no live
-    # path: not an allowance, but a stripped copy has no policy, so it is red there on purpose.
+    # path: not an allowance. A stripped copy has no policy, so its j574 case skips there (OperatorAbsent, via live()) and the file passes.
     "tests/test_contributors.py": "one case reads what the committed authority.json grants devex-tooling (j574): the operator's own policy; skipped on a stripped copy",
     "tests/test_workingcopy.py": "the moved BlueTeam projects resolve under both organizations: a fact of the operator's registry",
 }
