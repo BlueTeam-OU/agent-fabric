@@ -21,7 +21,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | fabric-ref; a project's CI red from a fabric push; landing a drain | ADR-011 |
 | secrets, keys, tokens; Doppler; reporting a leaked secret | ADR-012 |
 | where knowledge lives; memory classes; the drain; INDEX.md; hygiene | ADR-013 |
-| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice | ADR-014 |
+| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice; deleting a memory the drain applied | ADR-014 |
 | what a comment is for; stale comments; the stronger executable form | ADR-015 |
 | writing a SKILL.md; dates and PR numbers in skills; skill-creator | ADR-016 |
 | live checks; read-back; evidence; a prompt change before pushing | ADR-017 |
@@ -461,10 +461,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — a section named in prose ("the section X in [[Z]]", "in
   this file") is checked against Z's `###` headings and reported like a
   dead link, never rewritten (rule 11, #799).
+- A 2026-12-27 — `fabric-memory tidy` deletes a login's own applied
+  correction or retired memory once origin/main has the drain report row
+  and the slice; never on age, unreadable keeps (rule 12, #952).
 - Keywords: collision, SUPERSEDING, supersede, keep-both, drop,
   --collision-decisions, same-agent, retitle, merge_target, correction,
   observed, idempotent, budget part, dead link, unresolved_links,
-  unresolved_sections, section reference, References, citation.
+  unresolved_sections, section reference, References, citation,
+  fabric-memory tidy, obsolete, delete an applied memory.
 
 ### ADR-015 — Code is memory (Accepted)
 

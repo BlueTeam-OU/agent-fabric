@@ -276,7 +276,19 @@ def undrained_memories(ctx, root):
     return None
 
 
-def obsolete_memories(ctx, root):
+def read_report_file(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def drain_reports(ctx, root, harvest):
+    """The committed drain reports that can name this agent's memories, sorted: each project's in its corpus, wherever
+    the registry keeps it (ADR-075); a corpus with no place said has none."""
+    return sorted({os.path.realpath(p) for p in (harvest.drain_report_of(ctx["working_copy"], ctx["project"]),
+                                                 harvest.drain_report_of(root, harvest.layout.FABRIC_PROJECT_ID)) if p})
+
+
+def obsolete_memories(ctx, root, read_report=read_report_file):
     """This agent's own memory files that a committed drain report names as obsolete, or None when it cannot be said.
 
     A drain leaves a memory unwritten when a correction replaced its text, and names it in the report's
@@ -284,20 +296,18 @@ def obsolete_memories(ctx, root):
     harvest's own content hash (name + body), so a file changed since the drain is a different text and is not listed,
     and a row names this login on this host or it is not read at all: nobody's memory but the caller's. Both reports a
     drain writes are read, the working copy's and the control plane's (a re-homed claim's row is in the drained project's report; the control plane's holds those of its own drains), because each
-    holds only its last drain. Read only: this never touches the files it lists."""
+    holds only its last drain. Read only: this never touches the files it lists. `read_report(path)` returns a report's text
+    (FileNotFoundError: none written there); `fabric-memory tidy` passes the reader of origin/main, so the one reading of
+    what a report names serves both."""
     if not (ctx["working_copy"] and ctx["project"]):
         return None
     try:
         harvest = load("fabric_harvest", os.path.join(root, "tools", "fabric", "harvest_memory.py"))
         mem_dir = harvest.default_memory_dir(ctx["working_copy"])
-        # Each project's report in its corpus, wherever the registry keeps it (ADR-075); a corpus with no place said has none.
-        reports = {os.path.realpath(p) for p in (harvest.drain_report_of(ctx["working_copy"], ctx["project"]),
-                                                 harvest.drain_report_of(root, harvest.layout.FABRIC_PROJECT_ID)) if p}
         rows = {}
-        for path in sorted(reports):
+        for path in drain_reports(ctx, root, harvest):
             try:
-                with open(path, encoding="utf-8") as fh:
-                    listed = json.load(fh).get("obsolete_memories")
+                listed = json.loads(read_report(path)).get("obsolete_memories")
             except (FileNotFoundError, NotADirectoryError):
                 continue    # no drain has written this report (or a pointer file stands where a corpus was): nothing named there
             if listed is not None and not isinstance(listed, list):
