@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from instance_fixtures import OperatorAbsent, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -290,12 +290,8 @@ def test_committed_indexes_carry_the_banner_the_assembler_emits(tmp: str) -> Non
     # tree holds only the pointer to it, agent-fabric ADR-075), which is live operator data (ADR-045 rule 3). A managed
     # project's are checked in that project by lint.
     import roots
-    from instance_fixtures import OPERATOR, OperatorAbsent, live, skip_line
-    try:
-        roles_dir = live(roots.project_memory("agent-fabric", root=OPERATOR))
-    except OperatorAbsent as exc:
-        print(skip_line("the committed indexes' banner", exc))
-        return
+    from instance_fixtures import OPERATOR, live
+    roles_dir = live(roots.project_memory("agent-fabric", root=OPERATOR))   # OperatorAbsent: main() counts it skipped
     committed = sorted(
         os.path.join(roles_dir, d, "INDEX.md") for d in os.listdir(roles_dir)
         if os.path.isfile(os.path.join(roles_dir, d, "INDEX.md")))
@@ -5290,16 +5286,19 @@ def main() -> int:
         print(f"  FAIL registry: defined but never run: {missing}")
         return 1
 
-    failures = 0
+    failures = skipped = 0
     for case in cases:
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 case(tmp)
                 print(f"  ok   {case.__name__}")
+            except OperatorAbsent as exc:   # before AssertionError's clause: a skip is neither a pass nor a failure
+                skipped += 1
+                print(skip_line(case.__name__, exc))
             except AssertionError as exc:
                 failures += 1
                 print(f"  FAIL {case.__name__}: {exc}")
-    print(f"\n{len(cases) - failures}/{len(cases)} passed")
+    print(f"\n{len(cases) - failures - skipped}/{len(cases)} passed" + (f", {skipped} skipped" if skipped else ""))
     return 1 if failures else 0
 
 

@@ -353,6 +353,15 @@ def main() -> int:
             os.remove(mark)
         os.rmdir(marks)
         os.rmdir(sig_tmp)
+        # j1636 item 3: test_assemble's summary counts the case live() skipped as skipped, never as passed (the ci_env marker, no tree).
+        env_skip = {"PATH": os.environ.get("PATH", ""), "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1",
+                    "AGENT_FABRIC_OPERATOR": os.path.join(private, "no-operator"), "TMPDIR": private}
+        r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "test_assemble.py")], cwd=private, env=env_skip,
+                           capture_output=True, text=True, timeout=600)
+        last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+        check("test_assemble.py counts the skipped banner case as skipped, not passed",
+              r.returncode == 0 and last.endswith(", 1 skipped") and "  SKIP test_committed_indexes_carry_the_banner" in r.stdout,
+              (r.returncode, last, r.stderr[-200:]))
         left = os.listdir(private)
         check("the run leaves nothing behind, a file a test left in its TMPDIR included", left == [], left)
     finally:

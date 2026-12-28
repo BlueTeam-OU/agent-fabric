@@ -23,6 +23,8 @@ from fabric_launcher.base import _load, HERE, INSTALL_TIMEOUT_S, RESTART_WAIT_S,
 _record = _load("fabric_launch_provider_record", os.path.join(HERE, "launch_provider_record.py"))
 # The one reading of where a resume starts, shared with fabric-resume (tools/fabric/resume.py plan), which must not disagree.
 resume_folder = _load("fabric_resume_folder", os.path.join(HERE, "resume_folder.py"))
+# The one reading of whether the account's last session was interrupted, shared the same way (resume.py plan reads its session id).
+last_session = _load("fabric_last_session", os.path.join(HERE, "last_session.py"))
 
 
 def _install_agent_files():
@@ -847,3 +849,26 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
     if same(folder, home):
         folder, why = projects, "a session is never started in the home directory; the projects folder"
     return folder, why
+
+
+def interrupted_resume(args: list[str], session: object, state_dir: str, home: str, config_dir: str = "") -> tuple[list[str], str]:
+    """(the arguments to add, the line to say): `--resume <id>` and why, when the account's last session ended without a clean exit
+    (last_session.read) and its transcript is there to resume; ([], the reason) when it is interrupted but cannot be
+    resumed, or when the record cannot tell (last_session's `unknown`: the launch starts fresh and says so); ([], "") otherwise,
+    which is a clean exit, a session still running, and every launch that is not a plain one: a caller's resume flag, its own
+    prompt or -p, a help or version request. The caller has already refused --fresh and a restart's relaunch, which decide for themselves.
+    The decision is made here, before the session starts: its SessionStart hook rewrites the record this reads (ADR-009 §5 rule 4,
+    A 2026-12-27)."""
+    from fabric_launcher.argv import asks_help, resumes, wants_opening
+    if resumes(args) or asks_help(args) or not wants_opening(args):
+        return [], ""
+    last = last_session.read(session, state_dir)
+    if last.unknown:
+        return [], f"{last.why}; starting fresh"
+    if not last.interrupted:
+        return [], ""
+    if not transcript_cwds(home, last.session, config_dir):
+        # --resume names a session claude must find; one it cannot find is refused ("an unknown id from the same folder is
+        # refused", transcript_cwds), and a refused launch is worse than a fresh one the line explains.
+        return [], f"{last.why}; no transcript of it is left to resume, so starting fresh"
+    return ["--resume", last.session], f"{last.why}; resuming it (--fresh starts a new session)"

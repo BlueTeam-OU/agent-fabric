@@ -122,7 +122,19 @@ revertable one-line change.
    linked worktree of one, as bootstrap does for the copies it finds,
    so a job copy made after bootstrap ran never waits at the prompt;
    a folder no registry entry names keeps the trust it has
-   (A 2026-12-19).
+   (A 2026-12-19). A plain launch (no resume flag, no prompt of its
+   own, no `-p`, no `--help`, not a restart's relaunch) resumes the
+   account's last session, `binding.session`, when it was
+   interrupted: its session-state entry is there with its process
+   gone and restart.json has no `fresh` marker. A SessionEnd whose
+   reason is not a clean exit keeps the entry, marked `ended`, since
+   a shutdown's SIGTERM sends SessionEnd with reason `other` as a
+   terminal's close does (`ENDED_CLEAN` in the session-state hook).
+   A reading that is unknown never resumes, a session with no
+   transcript starts fresh and says so, and `--fresh` starts a new
+   one. The launcher decides before the new session's SessionStart
+   rewrites the record, and `fabric-resume` takes the same reading
+   (`tools/fabric/last_session.py`) (A 2026-12-27).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -200,3 +212,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-12-15 | A resume never starts in a scratchpad | §5 rule 4: a transcript folder counts only under `~/projects` or in a git working copy, under no scratch root; else the working copy, else `~/projects` |
 | 2026-12-19 | A launch into a project's copy trusts it first | §5 rule 4: a registered project's working copy or job worktree, and its main checkout, are trusted before Claude Code starts |
 | 2026-12-20 | The coordinator signs beside the operators | §5 rule 10: a registry `coordinator` entry; its key accepted for all `ACTION_OPS`; account switch, Codex sign-in, pool and queued REQUESTs follow it, the host follows its operator |
+| 2026-12-27 | A plain launch resumes an interrupted session | §5 rule 4: no resume flag and the last session interrupted (entry kept, process gone, no `fresh` marker) resumes it; an unclean SessionEnd keeps the entry; unknown never resumes; `--fresh` |
