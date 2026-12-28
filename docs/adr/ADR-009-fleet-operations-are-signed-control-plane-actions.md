@@ -137,7 +137,7 @@ revertable one-line change.
    transcript starts fresh and says so, and `--fresh` starts a new
    one. The launcher decides before the new session's SessionStart
    rewrites the record, and `fabric-resume` takes the same reading
-   (`tools/fabric/last_session.py`) (A 2026-12-27).
+   (`tools/fabric/last_session.py`) (A 2026-12-27) (A 2026-12-28).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -216,3 +216,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-12-19 | A launch into a project's copy trusts it first | §5 rule 4: a registered project's working copy or job worktree, and its main checkout, are trusted before Claude Code starts |
 | 2026-12-20 | The coordinator signs beside the operators | §5 rule 10: a registry `coordinator` entry; its key accepted for all `ACTION_OPS`; account switch, Codex sign-in, pool and queued REQUESTs follow it, the host follows its operator |
 | 2026-12-27 | A plain launch resumes an interrupted session | §5 rule 4: no resume flag and the last session interrupted (entry kept, process gone, no `fresh` marker) resumes it; an unclean SessionEnd keeps the entry; unknown never resumes; `--fresh` |
+| 2026-12-28 | A kept entry is readable only until another session writes | §5 rule 4: an unclean SessionEnd keeps the entry only when it names a pid, and the next write by any session prunes it; with no pid it is removed, so the next launch reads a clean end |

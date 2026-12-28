@@ -211,14 +211,6 @@ keeps the entry, marked `ended: <reason>`, for any reason outside
 session wrongly kept is resumed once and `--fresh` is the way out, where
 one wrongly dropped is lost.
 
-The limit: a kept entry's process is dead, which is what makes it read
-as interrupted, so the next write to `session-state.json` by any session
-of the account prunes it as dead (`alive()` is false). The entry is
-readable only until another session writes, so a plain launch resumes
-only while no other session has started or changed state since the
-interruption. It is kept only when its pid is an int (6e7e19155): an
-entry naming no process would read as alive for ever.
-
 Not decided here, and not read back: a headless `claude -p` on the
 account (`tools/fabric/memory_hint.py` runs one) ends with reason
 `other`. If its SessionStart also rewrites `binding.session`, the next
@@ -228,4 +220,26 @@ reboot has not been run.
 
 Built by python-dev (python-dev-01's j346, BlueTeam-OU/agent-fabric#950,
 the hook hunk folded from its `for/` branch); recorded by
+fabric-coordinator, job j1680.
+
+### Amendment 2026-12-28 — A kept entry is readable only until another session writes
+
+The 2026-12-27 amendment keeps a SessionEnd entry whose reason is not a
+clean exit. Two limits of it, both in the hook
+(`runtime/claude-code/hooks/session-state.py`), are stated in rule 4.
+
+The entry is kept only when it names a pid (6e7e19155). `alive()` keeps
+what names no process, so an entry without a pid would read as alive for
+ever and never as interrupted. An unclean end whose entry names no pid
+is therefore removed, as a clean end is, and the next launch reads it as
+a clean end.
+
+A kept entry's process is dead, which is what makes it read as
+interrupted, so the next write to `session-state.json` by any session of
+the account prunes it as dead (`alive()` is false). The entry is
+readable only until another session writes, so a plain launch resumes
+only while no other session has started or changed state since the
+interruption.
+
+The limit was always in the code; the record now says it. Recorded by
 fabric-coordinator, job j1680.

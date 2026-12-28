@@ -310,9 +310,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   host follows its operator (rule 10).
 - A 2026-12-27 — a plain launch resumes the last session when it was
   interrupted (entry kept, process gone, no `fresh` marker); a SessionEnd
-  that is not a clean exit keeps the entry (with a pid), until any
-  session's next write prunes it as dead; unknown never resumes;
+  that is not a clean exit keeps the entry; unknown never resumes;
   `--fresh` starts new (rule 4).
+- A 2026-12-28 — an unclean SessionEnd keeps the entry only when it names
+  a pid, and any session's next write prunes it as dead; with no pid it
+  is removed, so the next launch reads a clean end (rule 4).
 - Keywords: interrupted session, --fresh, SessionEnd reason, coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
