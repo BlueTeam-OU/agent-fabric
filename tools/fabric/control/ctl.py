@@ -3093,7 +3093,13 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         take(link.VIA, ev["record"])
     # The carrier's read: an account the send did not reach cannot answer by it, and one that was reached is given only
     # CARRIER_FIRST_ANSWER_S, since a stopped carrier takes the send and never answers; the rest are asked by hostexec below.
-    unsent = (expected_addresses - attempted) if carrier_read else set()
+    # With no other carrier to carry the request, an account the send certainly never reached can never answer: waiting for it
+    # spends the whole --timeout (the fleet upgrade's is ~50 min) on a silence this command already knows. The relay counts as
+    # absent only when its post certainly did not leave (no connection made): a post that timed out may have been stored, and the
+    # account's reply then comes by the carrier, so it is still waited for, as is every account under a relay that is up.
+    relay_never_took_it = getattr(relay_error, "connection_refused", False) is True
+    no_other = alone or relay_never_took_it
+    unsent = (expected_addresses - attempted) if carrier_read else ({a for a in want if certainly_unsent(a)} if no_other else set())
     deadline = t0 + (min(args["timeout"], CARRIER_FIRST_ANSWER_S) if carrier_read else args["timeout"])
     since = sent["id"] if sent else None
     while now() < deadline and (want - unsent or short() or lingering()):
@@ -3227,6 +3233,10 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
                 # throws on anything else: either way the drain is not a success.
                 refused += len(bundles) if isinstance(bundles, str) else 1
     rs = rows(expected, replies)
+    if not carrier_read:
+        for e, row in zip(expected, rs):
+            if row["status"] == "no answer" and e["address"] in unsent:
+                row["status"] = "not sent"   # said as it is: never "no answer", which reads as asked and silent
     unused = CARRIER_LABEL if alone else "the relay and " + CARRIER_LABEL if dual else "the relay"
     if merge is not None:
         for e, row in zip(expected, rs):
