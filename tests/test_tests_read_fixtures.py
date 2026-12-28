@@ -33,8 +33,8 @@ from test_roots_seam import SEQUENCES  # noqa: E402
 SCANNED = ("tests", "communication/gzcoord/tests")
 
 # file -> why it reads the live tree. Each checks a fact of the operator's
-# own data on purpose, so a stripped run (tests/stripped_run.py) reports it
-# red, or has nothing to read: that is its answer, not a fixture still owed. Everything else moved to
+# own data on purpose, so a stripped run (tests/stripped_run.py) skips the case that reads it (where the run has no operator tree, the
+# login's clone included) or reports the file red: that is its answer, not a fixture still owed. Everything else moved to
 # fixtures (fabric-coordinator's request 01a11d15-2dc2-7cc9-8e7b-770a36dcf895).
 DELIBERATE = {
     "tests/memory_expand_measure.py": "the linked-sections measurement (ADR-049 follow-up) reads the operator's own committed corpus on purpose: not a test, a report of that corpus",
@@ -67,9 +67,12 @@ THROUGH_ROOTS = {
     "tests/test_adr.py": "the decision records are checked as the corpus they are (the records are instance data, ADR-045 §5 rule 2)",
 }
 
-# What a stripped run (tests/stripped_run.py) reports as red on purpose: the
-# deliberate files, the ones that read through roots (THROUGH_ROOTS), and two that read the operator's data in a way the scan
-# does not follow (one case of each reads a policy or a registry as the operator keeps them).
+# The files whose operator-data cases a stripped run (tests/stripped_run.py) does not run: the deliberate files, the
+# ones that read through roots (THROUGH_ROOTS), and two that read the operator's data in a way the scan does not follow
+# (one case of each reads a policy or a registry as the operator keeps them). A case that reads through
+# instance_fixtures skips there (OperatorAbsent) where the run has no operator tree, the login's clone included, and
+# the file passes if its other cases do; a deliberate file may still be red, which the run
+# says without counting it.
 STRIPPED_RED = {
     **DELIBERATE,
     **THROUGH_ROOTS,
