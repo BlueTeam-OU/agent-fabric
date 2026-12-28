@@ -188,7 +188,10 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                step 7): exit status, the log's last lines on failure; the
                control agent's `upgrade fabric` (tools/fabric/control/upgrade.py):
                exit status, the last line on failure, and the stdout line
-               "restart left to the caller"; moveto's enter: exit status
+               "restart left to the caller"; the control agent's `clone`
+               (tools/fabric/control/clone.py): exit status, the last line
+               on failure, and the same "restart left to the caller" line;
+               moveto's enter: exit status
                only, output discarded, 30 s.
 
 The helpers under runtime/ run on this interpreter, the fleet's pinned
