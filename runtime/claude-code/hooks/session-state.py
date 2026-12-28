@@ -67,7 +67,7 @@ FILE = "session-state.json"
 IDENTITY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "identity.py")
 LOCK_WAIT_S = 1.0
 # The SessionEnd reasons that are a person ending the session, or the harness replacing it with another (Claude Code 2.1.332's
-# set); every other reason is an interruption and keeps the entry (see above).
+# set); every other reason is an interruption and keeps the entry when it names a pid (see above).
 ENDED_CLEAN = {"prompt_input_exit", "clear", "logout", "resume", "bypass_permissions_disabled"}
 NEEDS_A_PERSON = {"permission_prompt", "worker_permission_prompt", "elicitation_dialog",
                   "elicitation_url_dialog", "agent_needs_input"}
