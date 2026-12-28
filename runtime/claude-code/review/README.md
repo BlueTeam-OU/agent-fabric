@@ -102,6 +102,11 @@ for them: `review_codex.render_review` writes its `Finding:` lines from the
 structured answer (confidence `likely`, since the answer carries none). The
 shapes, vocabularies and writers are `tools/fabric/review_lines.py`, and
 `tests/test_review_lines.py` feeds each writer's text to the reader.
+Beside each `Finding:` line a claude review writes `Evidence: F<n> |
+obs-<n>[, ...]`, the `OBS:` ids of the `review_*` results the finding
+stands on; `tools/fabric/github/review_observations.py REPORT LOG_DIR`
+checks them against the review server's log, and nothing gates on them
+(ADR-065 §5 rule 9). Codex's report has no ids.
 
 **Wrong and right, side by side.** Objective is one line about the
 *system*, in the present tense — not about the change:

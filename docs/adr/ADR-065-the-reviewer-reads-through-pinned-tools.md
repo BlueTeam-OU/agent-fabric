@@ -318,6 +318,22 @@ means a full review.
    boundary's other guards, it stops an accident (a root pointed at a job
    copy, a branch checked out in the control plane), not a session that
    misstates its root.
+9. A finding cites the tool results it stands on, and the citation gates
+   nothing (A 2026-12-27). Every `review_*` result opens with `OBS:
+   obs-<n>` and the review server logs the call: its tool, arguments,
+   outcome and the commits it resolved. A Claude reviewer writes, beside
+   each `Finding:` line, `Evidence: F<n> | obs-<n>[, obs-<n>...]`, one
+   cited call showing the finding's path (a `review_show` or
+   `review_blame` of it, a `review_grep` or patch `review_diff` that takes
+   it in); a judgement cites nothing, and an id in prose is no citation.
+   The shape is `review_lines.EVIDENCE_SHAPE`, which the brief and the
+   agent file teach and `github/review_observations.py` reads, outside
+   the machine-line parser. `post-review` prints that reader's problems
+   for a Claude report with findings as warnings and posts as before; no
+   reader counts, uncounts or refuses a review for its citations. A
+   Codex report has no ids and is not checked. The citation becomes a
+   gate only by amendment, on a measured record of reviews that cite
+   cleanly.
 
 ## 6. Consequences
 
@@ -395,3 +411,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-19 | a marked review whose machine lines do not parse is refused on | §5 rule 5: `post-review` refuses the post, since the labels it took are unknown, unless a later trusted review supersedes it (`Supersedes:`), as gate 4c lifts it (#902 round 1 F4, j1540; #909 round 1 F1) |
 | 2026-12-23 | A drain writers file counts when its shape checks | §2 C, §5 rule 4: a `drain-writers.json` not read, at a place the control plane keeps one, is covered when its blob at the head passes a closed-shape check (keys sections of slices at the head, values exactly agent, host, observed); a failing or unplaced one is not read; the brief says so (#925, j360, j446) |
 | 2026-12-27 | A change to the review machinery is reviewed by main's | §5 rule 8: the brief records the engine root's commit and whether its machinery paths are clean (`engine_commit`); for an agent-fabric PR touching that path set, `post-review` refuses, and gate 4d does not count, a review whose engine is missing, dirty or not on the default branch; only the owner's word arms past it (j1334, the owner's choice of 2026-12-26) |
+| 2026-12-27 | A finding cites the tool results it stands on | §5 rule 9: each `Finding:` line of a Claude review has an `Evidence: F<n> \| obs-<n>` line citing the `review_*` calls it stands on, one showing its path; `post-review` warns on a missing, unknown or failed citation and refuses nothing; a gate only by a later amendment on measured clean citing (j1335, after #818) |
