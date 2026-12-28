@@ -892,7 +892,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   account at request time (`account_log`, else `unknown`), cache use,
   `concurrency`; `--by day|account`; older agentd reads `unknown` (§2).
 - A 2026-12-28 — `clone` gets its §2 row (one `project` argument, clone or
-  present, then bootstrap, restart deferred); `job-state`'s two reasons narrowed:
+  present, then bootstrap, restart deferred; statuses cloned, present, failed,
+  refused; a renamed id cloned under its current one); `job-state`'s two reasons narrowed:
   a drop needs an earlier answer and `done` none; `jobs` lists open ids only (rule 4).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
