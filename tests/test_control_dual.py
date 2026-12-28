@@ -615,6 +615,19 @@ class Interweave(Harness):
         self.assertNotIn("control_agent", rows["bob"])
         self.assertTrue(any("control agent inactive on alice" in e and "bin/fabric-op" in e for e in self.err), self.err)
 
+    def test_an_account_with_no_roster_row_is_not_waited_for_and_is_named_not_sent(self):
+        # The carrier alone has no relay copy: alice cannot answer, and the --timeout (an upgrade's is ~50 min) was spent on that silence.
+        self.boot("alice", "bob", op_rows=[r for r in ROWS if r["login"] != "alice"])
+        t0 = time.monotonic()
+        box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "60")
+        req = self.request_of("bob")
+        self.nodes["bob"].carrier.reply(req, self.upgraded(req, "bob"))
+        self.assertEqual(self.finish(box), 1, "a run that did not reach an account is failed, as an account that was silent is")
+        self.assertLess(time.monotonic() - t0, 30, "the wait ended with bob's answer, not at the 60 s timeout")
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "not sent", "bob": "ok"})
+        self.assertTrue(any("not sent to h/alice (no roster row)" in e for e in self.err), self.err)
+        self.assertEqual(self.nodes["alice"].requests, [])
+
     def test_the_table_row_of_an_account_asked_through_hostexec_says_why(self):
         self.boot("alice")
         self.unit_states["alice"] = "failed"
