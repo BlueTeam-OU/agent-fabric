@@ -1479,6 +1479,12 @@ def main() -> int:
                   f"rc={rc}\n{out}")
             check(f"{label}: the warning is on stderr, never with the URL",
                   not any(warned in l for l in case["stdout"].splitlines()), case["stdout"])
+            # What is SENT carries the report and never the warning: a substring check of the report alone would pass
+            # a change that appended the warnings to the body (review of #951, F1).
+            sent = body_of()
+            check(f"{label}: the posted body is the report's, with no warning in it",
+                  ("Finding: F" in sent or "Finding: none" in sent)
+                  and warned not in sent and all(w not in sent for w in want), sent)
 
         evidence_case("a clean citation", finding + "Evidence: F1 | obs-1\n", (show("obs-1"),), None)
         evidence_case("no Evidence line", finding, (show("obs-1"),), "finding F1 has no Evidence line")

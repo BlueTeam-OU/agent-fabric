@@ -800,13 +800,15 @@ def is_codex(model: str) -> bool:
 def evidence_warnings(root: str, marker: review_coverage.Marker, body: str, model: str) -> list[str]:
     """The warnings for a report's Evidence: citations (agent-fabric ADR-065 §5 rule 9), empty when it is not checked.
     ADVISORY: the caller prints these and goes on as if there were none, so nothing in here may raise or refuse."""
-    import errors   # inside: errors imports this module (REVIEW_MARKER)
-    from github import review_observations
+    import errors   # inside: errors imports this module (REVIEW_MARKER); machine_lines_refusal already needed it
     # Codex's report is rendered from a structured answer that holds no ids (review_codex.render_review), so every one
     # of its findings would read "no Evidence line": a warning about the engine, not about the report.
     if is_codex(model) or all(rest.strip() == "none" for rest in errors.FINDING_LINE.findall(body)):
         return []
     try:
+        # Imported here, inside the try: this module is loaded only for the citation check, and a failure to load it
+        # is that check's one warning, never a traceback after every refusal has already passed.
+        from github import review_observations
         # The writer's own resolver, so the log read is the one the review server wrote: a file the operator named,
         # else every log of this agent's state directory, which problems() scopes to the range.
         from review_mcp.server import obs_log_path
