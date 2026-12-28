@@ -21,7 +21,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | fabric-ref; a project's CI red from a fabric push; landing a drain | ADR-011 |
 | secrets, keys, tokens; Doppler; reporting a leaked secret | ADR-012 |
 | where knowledge lives; memory classes; the drain; INDEX.md; hygiene | ADR-013 |
-| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice | ADR-014 |
+| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice; deleting a memory the drain applied | ADR-014 |
 | what a comment is for; stale comments; the stronger executable form | ADR-015 |
 | writing a SKILL.md; dates and PR numbers in skills; skill-creator | ADR-016 |
 | live checks; read-back; evidence; a prompt change before pushing | ADR-017 |
@@ -308,7 +308,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   for all `ACTION_OPS` beside every host operator's; account switch,
   Codex sign-in, pool and queued REQUESTs follow the coordinator, the
   host follows its operator (rule 10).
-- Keywords: coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
+- A 2026-12-27 — a plain launch resumes the last session when it was
+  interrupted (entry kept, process gone, no `fresh` marker); a SessionEnd
+  that is not a clean exit keeps the entry; unknown never resumes;
+  `--fresh` starts new (rule 4).
+- Keywords: interrupted session, --fresh, SessionEnd reason, coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
 
@@ -470,10 +474,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — a section named in prose ("the section X in [[Z]]", "in
   this file") is checked against Z's `###` headings and reported like a
   dead link, never rewritten (rule 11, #799).
+- A 2026-12-27 — `fabric-memory tidy` deletes a login's own applied
+  correction or retired memory once origin/main has the drain report row
+  and the slice; never on age, unreadable keeps (rule 12, #952).
 - Keywords: collision, SUPERSEDING, supersede, keep-both, drop,
   --collision-decisions, same-agent, retitle, merge_target, correction,
   observed, idempotent, budget part, dead link, unresolved_links,
-  unresolved_sections, section reference, References, citation.
+  unresolved_sections, section reference, References, citation,
+  fabric-memory tidy, obsolete, delete an applied memory.
 
 ### ADR-015 — Code is memory (Accepted)
 
@@ -1872,12 +1880,16 @@ its record disagree, the record wins. Look it up, never read it whole:
   machinery counts only when its brief's `engine_commit` was a clean
   commit of the default branch: `post-review` refuses and gate 4d skips any other; past it
   only on the owner's word (§5 rule 8).
+- A 2026-12-27 — each Claude finding cites the OBS ids of the review_*
+  calls it stands on, one showing its path, on an `Evidence:` line;
+  post-review warns on a bad citation and refuses nothing (§5 rule 9).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
   open-code-review, P3, not_reviewed, label collision, parallel reviews,
-  review machinery, engine provenance, gate 4d.
+  review machinery, engine provenance, gate 4d, observation id, evidence
+  line, citation.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 

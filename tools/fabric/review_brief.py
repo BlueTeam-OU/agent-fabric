@@ -140,6 +140,8 @@ REVIEW_MACHINERY = (
     "tools/fabric/github/post_review.py",
     "tools/fabric/github/review_checkpoint.py",
     "tools/fabric/github/review_coverage.py",
+    # post_review runs its problems() over every claude report with findings (ADR-065 §5 rule 9, advisory today).
+    "tools/fabric/github/review_observations.py",
     "tools/fabric/github/review_posters.py",
     "tools/fabric/github/arm_findings.py",
     "tools/fabric/github/arm.py",

@@ -6,6 +6,7 @@ brief's rules for a mode, and the posted body review_codex.render_review builds 
 Plain script: ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -22,6 +23,7 @@ own_instance_tree()
 import errors  # noqa: E402
 import review_brief  # noqa: E402
 import review_codex  # noqa: E402
+from github import review_observations  # noqa: E402
 import review_lines  # noqa: E402
 import test_review_brief as trb  # noqa: E402
 
@@ -78,6 +80,29 @@ def test_the_brief_states_the_lines_for_each_mode(tmp: str) -> None:
     assert "## Report lines" not in review_brief.render(trb.base_request(repo), engine="codex"), "codex's body is rendered, not asked for"
 
 
+def test_the_evidence_lines_taught_are_the_lines_the_validator_reads(tmp: str) -> None:
+    """ADR-065 §5 rule 9: the agent file's example and the brief's shape go through the validator itself."""
+    assert errors.parse_evidence_line(review_lines.EVIDENCE_SHAPE.split(":", 1)[1].replace("F<n>", "F1")
+                                      .replace("obs-<n>[, obs-<n>...]", "obs-1, obs-2")) == ("F1", ["obs-1", "obs-2"])
+    review, judged = machine_examples()
+    cited, bad = errors.read_evidence(review)
+    assert not bad and [l for l, _ in cited] == ["F1", "F2"], (cited, bad, review)
+    assert errors.read_evidence(judged) == ([], []), "a judgement cites nothing"
+    base, head = "a" * 40, "b" * 40
+    rows = [{"id": i, "tool": "review_show", "args": {"rev": head, "path": "tools/fabric/errors.py"}, "ok": True,
+             "bytes": 1, "resolved": {"rev": head}} for _, ids in cited for i in ids]
+    log = "\n".join(json.dumps(r) for r in rows)
+    assert review_observations.problems(review, [log], base, head, {base, head}) == [], "the taught example fails the validator"
+    # Control: the same report without its Evidence lines is caught, so the empty answer above was a reading.
+    bare = "\n".join(line for line in review.splitlines() if not line.startswith("Evidence:"))
+    assert len(review_observations.problems(bare, [log], base, head, {base, head})) == 2
+    repo = trb.mkrepo(tmp, "evidence")
+    assert review_lines.EVIDENCE_SHAPE in review_brief.render(trb.base_request(repo))
+    for mode in ("review", "re-review"):
+        assert review_lines.EVIDENCE_SHAPE in "\n".join(review_lines.report_rules(mode)), mode
+    assert "Evidence:" not in "\n".join(review_lines.report_rules("finding-adjudication"))
+
+
 def test_the_codex_body_carries_lines_the_reader_parses() -> None:
     base = {"file": "a/b.py", "line": 4, "scenario": "s", "expected": "e", "fix": "f"}
     body = review_codex.render_review("gpt-x", "a" * 40, "b..c", [
@@ -93,6 +118,7 @@ def test_the_codex_body_carries_lines_the_reader_parses() -> None:
 
 CASES = [test_the_agent_files_examples_parse, test_the_agent_file_states_the_shared_vocabulary,
          test_the_grammar_text_and_the_reader_agree, test_the_brief_states_the_lines_for_each_mode,
+         test_the_evidence_lines_taught_are_the_lines_the_validator_reads,
          test_the_codex_body_carries_lines_the_reader_parses]
 
 

@@ -3093,7 +3093,13 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         take(link.VIA, ev["record"])
     # The carrier's read: an account the send did not reach cannot answer by it, and one that was reached is given only
     # CARRIER_FIRST_ANSWER_S, since a stopped carrier takes the send and never answers; the rest are asked by hostexec below.
-    unsent = (expected_addresses - attempted) if carrier_read else set()
+    # With no other carrier to carry the request, an account the send certainly never reached can never answer: waiting for it
+    # spends the whole --timeout (the fleet upgrade's is ~50 min) on a silence this command already knows. The relay counts as
+    # absent only when its post certainly did not leave (no connection made): a post that timed out may have been stored, and the
+    # account's reply then comes by the carrier, so it is still waited for, as is every account under a relay that is up.
+    relay_never_took_it = getattr(relay_error, "connection_refused", False) is True
+    no_other = alone or relay_never_took_it
+    unsent = (expected_addresses - attempted) if carrier_read else ({a for a in want if certainly_unsent(a)} if no_other else set())
     deadline = t0 + (min(args["timeout"], CARRIER_FIRST_ANSWER_S) if carrier_read else args["timeout"])
     since = sent["id"] if sent else None
     while now() < deadline and (want - unsent or short() or lingering()):
@@ -3227,6 +3233,10 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
                 # throws on anything else: either way the drain is not a success.
                 refused += len(bundles) if isinstance(bundles, str) else 1
     rs = rows(expected, replies)
+    if not carrier_read:
+        for e, row in zip(expected, rs):
+            if row["status"] == "no answer" and e["address"] in unsent:
+                row["status"] = "not sent"   # said as it is: never "no answer", which reads as asked and silent
     unused = CARRIER_LABEL if alone else "the relay and " + CARRIER_LABEL if dual else "the relay"
     if merge is not None:
         for e, row in zip(expected, rs):
@@ -3678,7 +3688,8 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
            err: Callable[[str], None] = _err, now: Callable[[], float] | None = None, sleep: Callable[[float], None] = time.sleep,
            forever: bool = True, ask: Callable[[list], dict] | None = None, reading: Callable[[], str | None] | None = None) -> int:
     """With `ask` (state_read.ask, bound to this account) the records are asked of the accounts, never read from the
-    channel: an account that gives none is a row of unknown with the reason it gave, and --follow asks again every
+    channel: an account that has given no record is a row of unknown with the reason it gave (a failed ask keeps the last record until
+    it ages out by STATES_STALE_MS), and --follow asks again every
     STATES_ASK_EVERY_S, the op having no stream to wait on. `reading` (states_reading) is asked once per cycle of --follow; a
     line from it ends the follow with exit 3."""
     def moved() -> bool:
@@ -3698,15 +3709,15 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
                 f"{n} session{'' if n == 1 else 's'}{'  since ' + printable(row['since']) if T(row.get('since')) else ''}{'  (' + printable(row['why']) + ')' if row.get('why') else ''}")
     latest: dict[str, dict] = {}
     why_missing: dict[str, str] = {}
-    shown: dict[str, str] = {}   # address → the row last printed, without its ts: a heartbeat that says nothing new prints nothing
+    shown: dict[str, str] = {}   # address → the key of the row last printed: with --json the whole row, ts included (a heartbeat prints); in text the printed line
 
     def show(address: str, force: bool = False) -> None:
         row = state_row(address, latest.get(address), clock())
         if latest.get(address) is None and address in why_missing:
             row["why"] = why_missing[address]
-        said = {k: v for k, v in row.items() if k != "ts"}
-        # Text prints neither activity nor the context sample: a row that differs only in them is the same line.
-        key = js.stringify(said) if args["json"] else line(row)
+        # A program reading --json ages a row by its ts (tab-states.md), so a heartbeat that only advanced ts is a row it needs;
+        # text prints neither ts, activity nor the context sample: a row that differs only in them is the same line (line() is the JSON row with --json).
+        key = line(row)
         if not force and shown.get(address) == key:
             return
         shown[address] = key
@@ -3729,7 +3740,9 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
     def asked() -> None:
         for address, said in ask(sorted(want)).items():
             if "error" in said:
-                latest.pop(address, None)   # an answer that is missing now is not the last one's
+                # A failed ask (a fan-out miss when the shared budget is spent) says nothing about the account: the last good
+                # record stays and ages out by STATES_STALE_MS in state_row, as on the relay path. The error is the row's
+                # only when there is no record at all.
                 why_missing[address] = said["error"]
                 continue
             # Only a record whose every field the row reads has agentd's shape, as one read from the channel must.

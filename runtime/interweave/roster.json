@@ -349,6 +349,16 @@
       "peer_id": "12D3KooWEAcyQdiBKaaH6vGzZyEogui1NCoWbFY5ehqbo71Kb3PZ",
       "port": 47135,
       "countersignature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTWt33kU1o4LDZ2XffXDobMImJA6gUCayvE/wAKCRDXDobMImJA\n6kArAPwL6Q3CSQ/tJbl3+KC7Sx4DSRg4YgcDzjHU3/kxPCsbyQEAjHJ+2HXCJVOU\nQwgSkZBoZbQX+apN8c8dAHpjQfDrmAY=\n=/F1V\n-----END PGP SIGNATURE-----\n"
+    },
+    {
+      "agent_id": "01a1de24-15a0-7ea7-a352-e4071c0e7cd1",
+      "endpoint": "gzcoord",
+      "identity_show": "12D3KooWNGnuTvgghgfV5wawJZaaL61eMRJAtwKxCxs4Bq7vzfud\n",
+      "login": "fabric-probe",
+      "login_signature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQRBWM69Ld7ZQgIgqb1S4RmS/RtHWQUCazIkxgAKCRBS4RmS/RtH\nWYUyAP4gntRG9UoVcYSEDb1HqtF7I64A3pzi9tFjES4Vk+78ygEAnxWkwcRIsbBI\nY6TdIlN+Hzks4am3ouRWSUlkhVpldw8=\n=5WBz\n-----END PGP SIGNATURE-----\n",
+      "peer_id": "12D3KooWNGnuTvgghgfV5wawJZaaL61eMRJAtwKxCxs4Bq7vzfud",
+      "port": 47136,
+      "countersignature": "-----BEGIN PGP SIGNATURE-----\n\niHUEABYKAB0WIQTWt33kU1o4LDZ2XffXDobMImJA6gUCazIk0wAKCRDXDobMImJA\n6o1bAQDJhp79mUvkZzkokhFCw4NPAe6ERtLlhvrNsZqHEXKAaQEAxWBI2d8XjPrA\nMxjSlSWYRfCTd08INBxK4GifXaxMTwA=\n=BY0J\n-----END PGP SIGNATURE-----\n"
     }
   ]
 }

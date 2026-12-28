@@ -72,6 +72,13 @@ review cannot be withdrawn, so one arm leaves unread (no Finding:/Judgement: lin
 no Finding:) would refuse the PR for good. Such a report is refused before anything is read of the PR, naming every
 malformed line and the shapes of review_lines.
 
+A FINDING'S CITATIONS ARE WARNED ABOUT, NEVER JUDGED (agent-fabric ADR-065 §5 rule 9): for a claude report that raises a
+finding, each problem github/review_observations.problems finds in its `Evidence:` lines, against the review server's
+observation log scoped to the report's range, is printed on stderr as a warning, and the report is then posted, or refused,
+exactly as without them. A report of `Finding: none` and a Codex report (`--model codex`, whose report carries no ids) are
+not checked; a log that cannot be read is one warning. No exit code, count or refusal depends on them until a later
+amendment, argued from these warnings, says otherwise.
+
 REVIEW_MARKER is the contract with every reader (pr-review-status, the
 gate, results.py): the first line of the body, versioned because a later
 field must not silently reclassify older reviews. test_post_review_cli.py
@@ -211,6 +218,9 @@ A PR that changes the review machinery (review_brief.REVIEW_MACHINERY; a file li
 posted only from a brief whose engine_commit is a clean commit the default branch on origin contains, an adjudication
 too (agent-fabric ADR-065 §5 rule 8): otherwise render the brief again from a clean control plane at main. Only a
 PR of the engine's own repository, the one its root's origin names, is held to it.
+A claude report's findings have their `Evidence:` citations checked against the review server's observation log
+(FABRIC_REVIEW_OBS_LOG, else the agent state directory's review-observations/); each problem is a warning on stderr
+and changes nothing posted or refused (agent-fabric ADR-065 §5 rule 9).
 
 Exit codes:
   0  posted
@@ -783,6 +793,44 @@ def machine_lines_refusal(body: str) -> str:
             f"The shapes are {shapes}")
 
 
+def is_codex(model: str) -> bool:
+    return (model or "").strip().lower() == "codex"
+
+
+def evidence_warnings(root: str, marker: review_coverage.Marker, body: str, model: str) -> list[str]:
+    """The warnings for a report's Evidence: citations (agent-fabric ADR-065 §5 rule 9), empty when it is not checked.
+    ADVISORY: the caller prints these and goes on as if there were none, so nothing in here may raise or refuse."""
+    import errors   # inside: errors imports this module (REVIEW_MARKER); machine_lines_refusal already needed it
+    # Codex's report is rendered from a structured answer that holds no ids (review_codex.render_review), so every one
+    # of its findings would read "no Evidence line": a warning about the engine, not about the report.
+    if is_codex(model) or all(rest.strip() == "none" for rest in errors.FINDING_LINE.findall(body)):
+        return []
+    try:
+        # Imported here, inside the try: this module is loaded only for the citation check, and a failure to load it
+        # is that check's one warning, never a traceback after every refusal has already passed.
+        from github import review_observations
+        # The writer's own resolver, so the log read is the one the review server wrote: a file the operator named,
+        # else every log of this agent's state directory, which problems() scopes to the range.
+        from review_mcp.server import obs_log_path
+        named = os.environ.get("FABRIC_REVIEW_OBS_LOG")
+        logs = obs_log_path()
+        if named:
+            paths = [logs] if os.path.exists(logs) else []
+        else:
+            folder = os.path.dirname(logs)
+            paths = ([os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.endswith(".jsonl")]
+                     if os.path.isdir(folder) else [])
+        texts = []
+        for p in paths:
+            with open(p, encoding="utf-8") as fh:
+                texts.append(fh.read())
+        base, head, commits = review_observations.range_commits(root, marker.base, marker.head)
+        # No log at all reaches problems() as no text: its one "no observation log" problem, never a count of dangling ids.
+        return review_observations.problems(body, texts, base, head, commits)
+    except Exception as e:   # noqa: BLE001 — advisory: any failure is the one warning, never a refusal or a crash
+        return [f"the observation log could not be read, so no citation was checked ({type(e).__name__}: {e})"]
+
+
 def identity(fabric: str, *args: str) -> str:
     ident = os.path.join(fabric, "runtime", "identity.py")
     if not os.path.exists(ident):
@@ -989,7 +1037,7 @@ def run(argv: list[str], stdin) -> int:
         header += "\n<!-- posted by the locale carve-out's merger -->"
     # The second engine (agent-fabric ADR-053) is not the review class, and
     # its review must not say it is; the marker and its reading are the same.
-    who = ("Codex, the second review engine, run once against the commit this review is on" if (model or "").strip().lower() == "codex"
+    who = ("Codex, the second review engine, run once against the commit this review is on" if is_codex(model)
            else "the review class, dispatched against the commit this review is on")
     intro = f"""**Blind review** — {who} with a
 brief of facts and none of the author's session context. Its findings
@@ -1031,6 +1079,9 @@ are judged before they are answered; the judgement follows in the PR."""
     refusal = readback_refusal(full_body, marker, coverage, adjudication)
     if refusal:
         die(f"not posting this report: {refusal}.")
+    # After every refusal, so a report that is not posted is not also warned about; before --dry-run, which shows them.
+    for warning in evidence_warnings(root, marker, body, model):
+        say(f"post-review: warning, Evidence (advisory, ADR-065 §5 rule 9): {warning}")
 
     if dry:
         print(f"would post a review to #{pr} ({state}), {recorded}")
