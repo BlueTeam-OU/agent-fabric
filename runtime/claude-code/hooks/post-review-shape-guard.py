@@ -124,9 +124,10 @@ name is
     find …`, `chroot /srv/x find …` and `sg grp find …` pass. The deny's reason
     names which of
     the five causes it fell to (the heredoc, the word, the wrapper, the bare-form rule, the
-    guard being unable to decide). The heredoc cause takes precedence over the
-    others: a heredoc whose end the walk cannot read is refused for it whatever
-    else the call holds. A
+    guard being unable to decide). The causes are decided in this order:
+    `undecided` (main(), when the command table cannot be read, before any
+    other), then heredoc, over word, wrapper and bare; then word or wrapper,
+    the first one found; then bare. A
     redirection's fd and target are no word at all, except a stdin (fd 0)
     target the walk cannot name given to a SCRIPT_READER named in the
     command, outside a PLAIN one, with neither `-c` nor a script operand
@@ -449,7 +450,7 @@ def live_text(cmd: str) -> tuple[str, str]:
     "heredoc"). The text is the command less comments, single-quoted strings and quoted-delimiter heredoc bodies, those
     two given back when the command names a shell, eval or source; the cause is the invariant of the header's COMMAND
     WORDS THE WALK CANNOT NAME. "heredoc" is set when a delimiter the walk cannot predict is queued and overrides a
-    "word" or "wrapper" set before it, so refusal() returns it whatever else the call holds."""
+    "word" or "wrapper" set before it, so refusal() returns it ahead of word, wrapper and bare (main()'s `undecided` precedes it)."""
     live: list[str] = []
     inert: list[str] = []
     runner = False
