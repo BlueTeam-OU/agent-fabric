@@ -211,6 +211,14 @@ keeps the entry, marked `ended: <reason>`, for any reason outside
 session wrongly kept is resumed once and `--fresh` is the way out, where
 one wrongly dropped is lost.
 
+The limit: a kept entry's process is dead, which is what makes it read
+as interrupted, so the next write to `session-state.json` by any session
+of the account prunes it as dead (`alive()` is false). The entry is
+readable only until another session writes, so a plain launch resumes
+only while no other session has started or changed state since the
+interruption. It is kept only when its pid is an int (6e7e19155): an
+entry naming no process would read as alive for ever.
+
 Not decided here, and not read back: a headless `claude -p` on the
 account (`tools/fabric/memory_hint.py` runs one) ends with reason
 `other`. If its SessionStart also rewrites `binding.session`, the next

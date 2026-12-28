@@ -129,7 +129,10 @@ revertable one-line change.
    gone and restart.json has no `fresh` marker. A SessionEnd whose
    reason is not a clean exit keeps the entry, marked `ended`, since
    a shutdown's SIGTERM sends SessionEnd with reason `other` as a
-   terminal's close does (`ENDED_CLEAN` in the session-state hook).
+   terminal's close does (`ENDED_CLEAN` in the session-state hook),
+   when its entry names a pid. A kept entry's process is dead, so the
+   next write to `session-state.json` by any session of the account
+   prunes it as dead: it is readable only until then.
    A reading that is unknown never resumes, a session with no
    transcript starts fresh and says so, and `--fresh` starts a new
    one. The launcher decides before the new session's SessionStart
