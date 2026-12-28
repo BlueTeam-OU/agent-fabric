@@ -83,7 +83,7 @@ sudo are in the loop.
 | `tools` | the account's tools report: every tool the bound role's projects declare, found or missing, with the report's age; written by the daemon from `fabric-tools --all --json` at start, hourly and after a rebind |
 | `pool-list` | a role's open pool of jobs, a public op (ADR-037) |
 | `pool-claim` | a claim of one pool job for the asker's own list, a public op, checked against the role the asker's own daemon reports (ADR-037) |
-| `job-state` | one job's state, open or closed, by its id or by the request it was taken from, to that request's sender only, and `absent` to anyone; a public op (ADR-037 rule 8) |
+| `job-state` | one job's state, an open one or `closed` (done and dropped alike), by its id or by the request it was taken from, to that request's sender only; `absent` to any other asker, whether the job exists or not; a public op (ADR-037 rule 8) |
 | `state` | the account's newest `state` record (rule 16) as its control agent keeps it in its state directory, with the answering account's address; no record, or one that cannot be read, is answered `null` with why, never an empty record; no arguments; a public op (`tools/fabric/control/state_record.py`) |
 | `deaf` | whether a session runs with no inbox watch for over 10 minutes while work waits for it, from the account's watch log, its process table and its jobs (ADR-022 rule 2); `idle`, whether that session has ended its turn, from its own transcript; unreadable input answers `unknown`, never "not deaf"; no arguments; also a section of `status` (`tools/fabric/control/deaf.py`, #714) |
 | `upgrade` | *action*: the account to the pinned Claude Code or to the merged fabric (ADR-009); `upgrade fabric` ends with `interweave-plugin-install`, and its failure fails the upgrade, while its refusal on a host whose managed settings do not carry the plugin yet is said in the reply and does not (A 2026-12-08) |
@@ -199,20 +199,13 @@ claimant (rule 4).
    reorders no job; a forged claim takes a job off the pool for a role's
    holder. `pool-list` shows unclaimed jobs only, so the claim and its
    claimant are seen in the pool holder's `pool.json`. `job-state`
-   answers one job's state, open or closed, only to its request's
-   `source.from`, and `absent` to any asker; it never carries a title, a
-   list or another job. It says more than `jobs` does in two ways, and
-   each passes the test above. A closed job's state tells `done` from
-   `dropped`, where `jobs` shows both as the row's absence: that is one
-   bit about a closed job, told to the sender of its request, who
-   holds the request id and the relay token already. A drop needs only
-   that the request was answered at some time (ADR-037 rule 14,
-   `needs.py`, `settle.py`), and a `done` needs no REPLY, so no REPLY
-   on the channel says which of the two a job became. And refused
-   against `absent` tells any asker whether a job exists, which
-   carries nothing to protect: an id is no secret, `jobs` lists open
-   ids only, and for an open job taken from a request its title
-   already names the request (A 2026-11-09) (A 2026-12-28). `state` passes it: its record is the one the account posts on the
+   answers one job's state only to its request's `source.from`: an open
+   state, or `closed` for a job that is done or dropped, never the two
+   apart. To any other asker a job that exists answers `absent`, as an
+   id with no job does. So it says nothing `jobs` and the channel do
+   not: not how a closed job ended, and not whether a job exists. It
+   never carries a title, a list or another job (A 2026-11-09)
+   (A 2026-12-28). `state` passes it: its record is the one the account posts on the
    state channel under `relay` and `dual`, which every token holder reads
    (A 2026-11-25).
 5. An action (`sign.py` `ACTION_OPS`) is answered only when it carries
@@ -716,4 +709,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-20 | A memory read short of an answer is asked once more | §5 rule 18: the asker's inbound leg during its own child restart closed as `fabric-ctl`'s second ask: each account with no whole answer asked once more, a fresh request over the configured channel, never hostexec, within `SECOND_ASK_S` (30 s); only a whole second answer replaces the first; bundles written once (#911, python-dev j336; j1564) |
 | 2026-12-20 | The status read says the fleet hold | §2 table: `status` names its `fleet_hold` section, the account's hold record or `unknown`, never a guess (#792, python-dev j293; j1278) |
 | 2026-12-22 | The tokens read gives a per-day series by the account at request time, and when the login worked | §2 table: the `tokens` row's optional `days_series`, `account_log` and `concurrency`; `--by day|account`; `unknown` from an older agentd (#925, python-dev j224; j1607) |
-| 2026-12-28 | job-state's reasons say what the code requires; clone is a row with its four statuses | §2 table: the `clone` action row, its statuses (`cloned`, `present`, `failed`, `refused`) and an old id cloned under its current one; §5 rule 4: the two reasons `job-state` passes the public-op test are narrowed to what ADR-037 and `jobs` do (#527 F8, F9) |
+| 2026-12-28 | job-state answers only what a token holder already sees; clone is a row with its four statuses | §2 table: the `clone` action row, its statuses (`cloned`, `present`, `failed`, `refused`) and an old id cloned under its current one; §2 table and §5 rule 4: `job-state` answers `closed` for done and dropped, and `absent` to any asker but its request's sender, so it passes the public-op test (#527 F8, F9; #957 F3) |
