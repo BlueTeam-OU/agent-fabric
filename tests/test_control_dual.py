@@ -51,7 +51,7 @@ class FakeRelay:
     def __call__(self, path: str, **init):
         self.calls.append(path)
         if self.down:
-            raise ConnectionRefusedError("relay is down")
+            raise ApiError("relay is down", connection_refused=True)   # the shape gzcoord.api raises for a refused connection
         if path == "/api/send":
             with self.lock:
                 self.sent.append(js.json_parse(js.json_parse(init["body"])["content"]))

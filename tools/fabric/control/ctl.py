@@ -3097,7 +3097,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     # spends the whole --timeout (the fleet upgrade's is ~50 min) on a silence this command already knows. The relay counts as
     # absent only when its post certainly did not leave (no connection made): a post that timed out may have been stored, and the
     # account's reply then comes by the carrier, so it is still waited for, as is every account under a relay that is up.
-    relay_never_took_it = relay_error is not None and (getattr(relay_error, "connection_refused", False) is True or isinstance(relay_error, ConnectionRefusedError))
+    relay_never_took_it = getattr(relay_error, "connection_refused", False) is True
     no_other = alone or relay_never_took_it
     unsent = (expected_addresses - attempted) if carrier_read else ({a for a in want if certainly_unsent(a)} if no_other else set())
     deadline = t0 + (min(args["timeout"], CARRIER_FIRST_ANSWER_S) if carrier_read else args["timeout"])
