@@ -371,8 +371,8 @@ A non-operator's `job:<login>/j<n>` blocker could not be read: a peer's board is
 
 Rule 4 admitted a public op only when its answer is nothing a relay-token holder could not already get by writing an operator's address on an unsigned read. `job-state` says more than `jobs` does in two ways, so the test now names the second source a token holder already has: the relay's channels, which every token holder reads whole (§2; ADR-033 §6). `presence`, `pool-list` and `pool-claim` passed the narrower test and pass this one.
 
-- **Done from dropped.** `job-state` reads the list with `--all` (`jobs.py` `job_state`), so a closed job reads `done` or `dropped`; `jobs` reads open jobs only, and shows both as the row's absence. A blocker needs the difference: a job that was dropped is not delivered. It passes because the REPLY that closes a request's job, its delivery or its reason for the drop (ADR-037 rule 14), is on the one GZCoord channel.
-- **Existence, to anyone.** `absent` is answered before the sender is checked, so refused against `absent` tells any asker whether a job exists. It passes because ids are minted in order, so `jobs` shows an operator's address that every id below its highest is used, and whether a request became a job is in the REPLY that answers it. An id with no job carries nothing to protect.
+- **Done from dropped.** `job-state` reads the list with `--all` (`jobs.py` `job_state`), so a closed job reads `done` or `dropped`; `jobs` reads open jobs only, and shows both as the row's absence. A blocker needs the difference: a job that was dropped is not delivered. It passes because it is one bit about a closed job, told to the sender of its request, who holds the request id and the relay token already (reasons narrowed, A 2026-12-28).
+- **Existence, to anyone.** `absent` is answered before the sender is checked, so refused against `absent` tells any asker whether a job exists. An id with no job carries nothing to protect: an id is no secret and `jobs` lists open ids only (the earlier reason, that ids are minted in order and a REPLY says a request became a job, overreached; A 2026-12-28).
 
 What is protected is a job's open state, its progress, from anyone but its request's sender: `job-state` answers only the sender of the REQUEST the job was taken from (the job's `source.from`, for a job whose source is a request) and refuses everyone else, the same words for every job. The asker's `from` is unverified on an unsigned read, as for `pool-claim`, so the sender rule limits accidental reads, not forged ones. The rule 4 test is what makes a forged read harmless.
 
@@ -992,3 +992,9 @@ a rescan of the transcripts, no persisted rollup: 0.5 s for 7 days and
 3.5 s for 30 on a real account, inside the op's 60 s budget. Built by
 python-dev in #925 (j224); recorded by fabric-coordinator, jobs j1607
 and j1621.
+
+### Amendment 2026-12-28 — job-state's reasons say what the code requires; clone is a row
+
+What changed: the `clone` action, built in #420, gains its §2 row, which says what `control/clone.py` does and what bootstrap relies on of it (review F4 of #420; bootstrap.py's "relied on" list names `control/clone.py` since 2f01bbfcb). Rules 3 and 12 still name neither its one argument nor its budget; that stays open. Rule 4's two reasons for `job-state` are narrowed to what the code requires (review F8 and F9 of #527).
+
+Why: the done-from-dropped reason said the REPLY that closes a request's job is on the channel. A drop needs only an earlier answer to the request (`needs.py`, `settle.py`) and `done` needs none, so no REPLY has to say which a job became. The record now gives the true reason: one bit about a closed job, told to the request's sender. The existence reason said `jobs` shows every id below its highest as used and that a REPLY says a request became a job. `jobs` lists open ids only, so a closed id above the highest open one is not shown (j10 done, j9 open: `job-state j10` is refused, `j11` is `absent`), and no REPLY must say it. For an open request job the title names the request. The op's code and answers are unchanged.

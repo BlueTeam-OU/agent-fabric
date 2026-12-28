@@ -888,6 +888,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-22 — `tokens` gains `days_series` per UTC day and the
   account at request time (`account_log`, else `unknown`), cache use,
   `concurrency`; `--by day|account`; older agentd reads `unknown` (§2).
+- A 2026-12-28 — `clone` gets its §2 row (one `project` argument, clone or
+  present, then bootstrap, restart deferred); `job-state`'s two reasons narrowed:
+  a drop needs an earlier answer and `done` none; `jobs` lists open ids only (rule 4).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
