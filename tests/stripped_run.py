@@ -171,6 +171,10 @@ def make_repo(dest: str, tree: str) -> None:
         subprocess.run(["git", "fetch", "-q", "--no-tags", tree, "HEAD"], cwd=dest, env=env, capture_output=True, timeout=600, check=True)
     for argv in (["git", "add", "-A"], ["git", "commit", "-q", "--no-verify", "-m", "stripped"]):
         subprocess.run(argv, cwd=dest, env=env, capture_output=True, timeout=120, check=True)
+    # A real clone always has origin's default branch, and a review engine rooted here is checked against it
+    # (ADR-065 §5 rule 8, review_brief.engine_problem): the copy's one commit stands as that branch's tip.
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=dest, env=env, capture_output=True,
+                   timeout=120, check=True)
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
