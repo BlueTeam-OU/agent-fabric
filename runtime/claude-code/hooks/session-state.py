@@ -231,7 +231,10 @@ def record(payload: dict, directory: str | None = None, now: float | None = None
             if sid not in sessions and not pruned:
                 return False
             ended = payload.get("reason")
-            if sid in sessions and isinstance(ended, str) and ended and ended not in ENDED_CLEAN:
+            # Kept only for a process the deck can later find dead (alive() reads pid, start): an entry
+            # with no pid would stay "alive" for ever, since alive() keeps what names no process.
+            if (sid in sessions and isinstance(ended, str) and ended and ended not in ENDED_CLEAN
+                    and isinstance(current.get("pid"), int)):
                 sessions[sid] = {**current, "ended": ended[:64]}
             else:
                 sessions.pop(sid, None)
