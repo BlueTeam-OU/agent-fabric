@@ -340,6 +340,13 @@ def test_text_still_standing_in_the_roles_flat_class_file_keeps_the_memory(tmp: 
     assert planned(ctx, root, home) == ([], [])
 
 
+def test_the_parser_takes_exactly_the_verbs_lint_reads(tmp: str) -> None:
+    parser = tidy.build_parser()
+    action = next(a for a in parser._actions if a.dest == "verb")
+    assert set(action.choices) == set(tidy.VERBS) and tidy.VERBS, (set(action.choices), set(tidy.VERBS))
+    assert parser.parse_args(["tidy", "--apply"]).apply is True
+
+
 def main() -> int:
     cases = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v) and v.__module__ == __name__]
     failures = 0
