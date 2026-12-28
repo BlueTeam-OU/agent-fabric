@@ -13,7 +13,9 @@ The copy is the tree's files as git lists them, tracked and untracked but
 not ignored, so uncommitted work is what is run; instance_fixtures.
 strip_instance removes the instance data; the copy is made a git repository
 whose HEAD is one commit of those files and whose objects hold the tree's
-history, as a checkout's do (a port's test reads the old script from it).
+history, as a checkout's do (a port's test reads the old script from it);
+its refs/remotes/origin/main is that one commit, unrelated to the tree's own
+origin/main, so a reader of origin's default branch finds one.
 Old commits still hold the instance data: a test that reads it through
 `git show` passes here, and no test may. A test file is named by its path in the tree
 (relative, or absolute inside it) and runs from the COPY: one outside the
@@ -171,6 +173,10 @@ def make_repo(dest: str, tree: str) -> None:
         subprocess.run(["git", "fetch", "-q", "--no-tags", tree, "HEAD"], cwd=dest, env=env, capture_output=True, timeout=600, check=True)
     for argv in (["git", "add", "-A"], ["git", "commit", "-q", "--no-verify", "-m", "stripped"]):
         subprocess.run(argv, cwd=dest, env=env, capture_output=True, timeout=120, check=True)
+    # A clone of the default branch has origin's, and a review engine rooted here is checked against it
+    # (ADR-065 §5 rule 8, review_brief.engine_problem): the copy's one commit stands as that branch's tip.
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=dest, env=env, capture_output=True,
+                   timeout=120, check=True)
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
