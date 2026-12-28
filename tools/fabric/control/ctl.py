@@ -3093,10 +3093,12 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         take(link.VIA, ev["record"])
     # The carrier's read: an account the send did not reach cannot answer by it, and one that was reached is given only
     # CARRIER_FIRST_ANSWER_S, since a stopped carrier takes the send and never answers; the rest are asked by hostexec below.
-    # With no other carrier to carry the request (the carrier alone, or the relay down), an account the send certainly never
-    # reached can never answer: waiting for it spends the whole --timeout (the fleet upgrade's is ~50 min) on a silence this
-    # command already knows. Under dual the relay's copy may still reach it, so it is waited for.
-    no_other = alone or not relay_up
+    # With no other carrier to carry the request, an account the send certainly never reached can never answer: waiting for it
+    # spends the whole --timeout (the fleet upgrade's is ~50 min) on a silence this command already knows. The relay counts as
+    # absent only when its post certainly did not leave (no connection made): a post that timed out may have been stored, and the
+    # account's reply then comes by the carrier, so it is still waited for, as is every account under a relay that is up.
+    relay_never_took_it = relay_error is not None and (getattr(relay_error, "connection_refused", False) is True or isinstance(relay_error, ConnectionRefusedError))
+    no_other = alone or relay_never_took_it
     unsent = (expected_addresses - attempted) if carrier_read else ({a for a in want if certainly_unsent(a)} if no_other else set())
     deadline = t0 + (min(args["timeout"], CARRIER_FIRST_ANSWER_S) if carrier_read else args["timeout"])
     since = sent["id"] if sent else None
