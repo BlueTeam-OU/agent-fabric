@@ -39,10 +39,11 @@ peer's.
 `fabric-ctl <login> jobs` is a host operator's op: peers see each other's presence, not each other's lists.
 So a caller that is a host operator reads the peer's board through it, as before; every other placed login asks the
 peer's control agent the public op `job-state` (tools/fabric/control/jobs.py, through control/queue.py), which answers
-one job's state to the sender of the request that job was taken from, and nothing else. Its answer: delivered, done
-and dropped clear a job: blocker; any other state waits; "absent" (no such job on the list) clears only a job seen open
-before, as an absent row of the board does; a refusal (the job is not one this login's request became) is unknown, with
-the refusal's words. When the op cannot be asked at all (the registry, the relay, the interpreter), the caller reads the
+one job's state to the sender of the request that job was taken from, and nothing else. Its answer: delivered and
+"closed" (done or dropped, not told apart) clear a job: blocker, and so do done and dropped from a peer whose control
+agent is not upgraded yet; any other state waits; "absent" (no such job on the list, or one that is not this login's
+request's: the two are not told apart) clears only a job seen open before, as an absent row of the board does, so a job
+never seen open stays unknown; a refusal is unknown, with the refusal's words. When the op cannot be asked at all (the registry, the relay, the interpreter), the caller reads the
 board as before, so a failure is what fabric-ctl says of it, never a quiet default.
 
 CYCLES. A re-point onto a job that waits on one of this login's jobs holding the same request: blocker would leave both
@@ -220,7 +221,7 @@ def _became(mid: str, login: str, body: str, decision: bool = False) -> tuple[st
         # title or its list, so the body is never asked to name it.
         if got.get("status") == "ok" and got.get("state") == "absent":
             return None, False, None, []
-        if got.get("status") == "ok" and isinstance(got.get("id"), str) and got.get("state") in STATES \
+        if got.get("status") == "ok" and isinstance(got.get("id"), str) and (got.get("state") in STATES or got.get("state") == "closed") \
                 and JOB.fullmatch(f"job:{login}/{got['id']}"):
             return f"job:{login}/{got['id']}", True, None, []
         board, why = None, _refusal(got)
@@ -428,18 +429,19 @@ def _absent(login: str, job_id: str, seen_open: bool) -> tuple[Check, bool]:
 
 
 def _from_answer(login: str, job_id: str, answer: dict, seen_open: bool) -> tuple[Check, bool]:
-    """A check from the public op's answer. done and dropped are on the list the op reads (it reads --all), so they
-    clear whether or not the job was seen open; only a job gone from it altogether needs the sighting."""
+    """A check from the public op's answer. closed (done and dropped from a peer not yet upgraded) is on the list the
+    op reads (it reads --all), so it clears whether or not the job was seen open; absent, which also says "not yours",
+    needs the sighting."""
     state = answer.get("state")
     if answer.get("status") != "ok":
         return Check("unknown", f"{login}'s control agent: {_refusal(answer)}"[:160]), seen_open
-    if answer.get("id") not in (job_id, None) or not isinstance(state, str) or (state not in STATES and state != "absent"):
+    if answer.get("id") not in (job_id, None) or not isinstance(state, str) or (state not in STATES and state not in ("absent", "closed")):
         return Check("unknown", f"{login}'s control agent answered something that is not a state of {job_id}"), seen_open
     if state == "absent":
         return _absent(login, job_id, seen_open)
     if state == "delivered":
         return Check("cleared", "delivered"), True
-    if state in ("done", "dropped"):
+    if state in ("done", "dropped", "closed"):
         return Check("cleared", "closed (done or dropped)"), True
     return Check("waiting", state), True
 
