@@ -127,6 +127,10 @@ def main() -> int:
         check("a SessionEnd with no reason removes it, as before", ends("e4", 9105, None, 38) is None)
         check("a reason that is not text removes it", ends("e5", 9106, 7, 40) is None)
         check("a long reason is cut, never stored whole", len((ends("e6", 9107, "x" * 500, 42) or {}).get("ended", "")) == 64)
+        ss.record({"session_id": "e7", "hook_event_name": "SessionStart"}, d, 43, (None, None), PROC)
+        ss.record({"session_id": "e7", "hook_event_name": "SessionEnd", "reason": "other"}, d, 44, (None, None), PROC)
+        check("an unclean SessionEnd of an entry with no pid leaves none (alive() would keep it for ever)",
+              "e7" not in json.load(open(f))["sessions"], json.load(open(f)))
         proc(9199, "claude", 1, 4999)
         ss.record({"session_id": "e3", "hook_event_name": "SessionStart"}, d, 44, (9199, 4999), PROC)
         check("a session resumed under its id loses the mark: it is running again",
