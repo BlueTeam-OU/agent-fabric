@@ -29,9 +29,11 @@ beside it, session-state.json.lock, is a lock and never state (ADR-003 §2).
 A session that ended and did not mean to keeps its entry, with `ended`, the SessionEnd reason: Claude Code runs SessionEnd on a
 SIGTERM (a shutdown, a kill) and on a closed terminal with reason "other", where /exit says "prompt_input_exit" (read back
 2026-12-27). Dropping that entry made a reboot read as a clean exit; kept, its process is gone like a SIGKILLed session's, which
-is what tools/fabric/last_session.py reads to tell an interrupted session from a finished one. Only the reasons in ENDED_CLEAN
-drop it; any other, "other" and one the harness has not named yet, keeps it, since a session wrongly kept is resumed once and
-`--fresh` is the way out, where one wrongly dropped is lost. A SessionEnd with no reason is dropped, as before.
+is what tools/fabric/last_session.py reads to tell an interrupted session from a finished one. An entry is kept only for a
+reason outside ENDED_CLEAN ("other", or one the harness has not named yet) and only when it names a pid, since a session
+wrongly kept is resumed once and `--fresh` is the way out, where one wrongly dropped is lost. An entry with no pid is dropped
+whatever the reason: alive() keeps an entry that names no process, so it would never go. That session then reads as a clean
+end. A SessionEnd with no reason is dropped, as before.
 
 Beside the state, the session's own process (session_proc's nearest
 session) and its start time: a session killed or crashed
