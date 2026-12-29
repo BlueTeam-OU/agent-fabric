@@ -14,6 +14,8 @@ THE FORMS (`block <id> --on <blocker>`, several allowed, all must clear)
                             not deliver the work, so the answer is read first for the job the request became on the
                             answerer's board (the message's sender; through PEER READS below, as job: reads it): a row
                             whose title ends "(REQUEST <id>)" (records.request_id_of), the board being authoritative.
+                            job-state's `absent` is a board read only for a REQUEST this login's journal holds as
+                            sent; to any other asker it is a board not read.
                             Only without a readable board is the body read (a board that says there is no such row
                             is a board read: the wait is over): exactly one job of the sender,
                             as job:<login>/j<n> or a bare j<n>, is the candidate (two or more: none), taken when
@@ -53,7 +55,7 @@ blockers. A peer's board the caller cannot read is not seen, and the public op w
 the cycle is then the other side's to find from the blocker it holds.
 
 A CHECK says one of three things: `cleared`, `waiting`, or `unknown` (it could not be told: gh, the journal or
-fabric-ctl failed, the peer's job-state op refused, a request answerer's board was unreadable with no job named in the
+fabric-ctl failed, the peer's job-state op refused, or told a login that did not send the request `absent`, a request answerer's board was unreadable with no job named in the
 body, the job a request became waits on this request (a cycle, never re-pointed), this login's own list could not be
 read or holds the job with no state of a job, gh or a control agent answered in another shape than a state, a stored
 spec is of no checkable form, the check itself raised, or the job is not on the open list and was never seen there).
