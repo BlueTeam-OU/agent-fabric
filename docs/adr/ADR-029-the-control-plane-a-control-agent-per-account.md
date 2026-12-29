@@ -173,7 +173,12 @@ claimant (rule 4).
    GZCOORD/1 messages.
 3. The op set is closed (`tools/fabric/control/ops/__init__.py`). No field of a request ever
    reaches a shell. A read op takes no argument but `tokens`'s `days`, a
-   number capped at 90, `pool-list`'s role, `pool-claim`'s pool id
+   number capped at 90, and its `tiers`, `{model: [prompt-size
+   thresholds]}`, which `fabric-ctl` sends only on a `--usd` run so the
+   op splits each model's counts per price tier: at most 64 models, 1 to
+   8 thresholds each, strictly ascending, positive and finite
+   (`ops/usage.py` `clean_tiers`); anything else is dropped and that
+   model answered unsplit (A 2026-12-29), `pool-list`'s role, `pool-claim`'s pool id
    (`pool.py`) and `job-state`'s one `job` or `request` (`jobs.py`
    `check_job_state_args`) (A 2026-11-09) and `worktree`'s one `job`, checked
    the same way (A 2026-12-13); an action takes only its own closed set of
@@ -710,3 +715,4 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-20 | The status read says the fleet hold | §2 table: `status` names its `fleet_hold` section, the account's hold record or `unknown`, never a guess (#792, python-dev j293; j1278) |
 | 2026-12-22 | The tokens read gives a per-day series by the account at request time, and when the login worked | §2 table: the `tokens` row's optional `days_series`, `account_log` and `concurrency`; `--by day|account`; `unknown` from an older agentd (#925, python-dev j224; j1607) |
 | 2026-12-28 | job-state answers only what a token holder already sees; clone is a row with its four statuses | §2 table: the `clone` action row, its statuses (`cloned`, `present`, `failed`, `refused`) and an old id cloned under its current one; §2 table and §5 rule 4: `job-state` answers `closed` for done and dropped, and `absent` to any asker but its request's sender, so it passes the public-op test (#527 F8, F9; #957 F3) |
+| 2026-12-29 | The tokens read splits its counts at the caller's price tiers | §5 rule 3: `tokens`'s `tiers` argument, sent only on `fabric-ctl tokens --usd`, its bounds as `clean_tiers` holds them, anything else dropped and the model answered unsplit (#935 F3, python-dev j226; j1635) |
