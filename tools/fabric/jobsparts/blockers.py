@@ -34,7 +34,7 @@ THE FORMS (`block <id> --on <blocker>`, several allowed, all must clear)
 
 PEER READS. A job: blocker on this login's own list (job:<me>/j<n>) is read from that list, as stored (done and dropped
 included), never through job-state or fabric-ctl: the public op answers only the sender of the request a job was taken
-from, so an asker whose own job came from someone else's request would be refused for ever. The absent rule is the
+from, so an asker whose own job came from someone else's request would be told `absent` for ever. The absent rule is the
 peer's.
 `fabric-ctl <login> jobs` is a host operator's op: peers see each other's presence, not each other's lists.
 So a caller that is a host operator reads the peer's board through it, as before; every other placed login asks the
@@ -210,21 +210,26 @@ def _spec_names(blockers: object) -> list[str]:
     return [n for n in named if isinstance(n, str)]
 
 
-def _became(mid: str, login: str, body: str, decision: bool = False) -> tuple[str | None, bool, str | None, list[str]]:
+def _became(mid: str, login: str, body: str, decision: bool = False, asker: bool = True) -> tuple[str | None, bool, str | None, list[str]]:
     """(the job the request became, whether the board showed it, why the board could not be read, the specs that job
     waits on where the board showed them). The board is the authority: a row whose title ends "(REQUEST <mid>)". Only
     without a readable board is the body read: a token there is taken when the board lists that job, or could not be
-    read at all."""
+    read at all. `asker` is whether this login sent the request: job-state answers only the sender, so to anyone else
+    "absent" does not say there is no job."""
     kind, got = ask_state(login, mid)
     if kind == "answer":
         # The control agent's own answer to "which job of yours did this request become": the state of that job, never its
         # title or its list, so the body is never asked to name it.
-        if got.get("status") == "ok" and got.get("state") == "absent":
+        ok = got.get("status") == "ok"
+        if ok and got.get("state") == "absent" and asker:
             return None, False, None, []
-        if got.get("status") == "ok" and isinstance(got.get("id"), str) and (got.get("state") in STATES or got.get("state") == "closed") \
+        if ok and isinstance(got.get("id"), str) and (got.get("state") in STATES or got.get("state") == "closed") \
                 and JOB.fullmatch(f"job:{login}/{got['id']}"):
             return f"job:{login}/{got['id']}", True, None, []
-        board, why = None, _refusal(got)
+        # A REQUEST only received: the answerer may hold an open job for it that job-state hides from a non-sender, so
+        # its "absent" is a board not read, as a refusal is, never "no job" (#957 review 3 F15).
+        board, why = None, ("job-state: absent, which is all a login that did not send the request is told" if ok and got.get("state") == "absent"
+                            else _refusal(got))
         # The body below is read only where the board could not be: a refusal is that.
     elif kind == "unreadable" or kind == "operator":
         board, why = read_board(login)
@@ -329,7 +334,7 @@ def check_request(message_id: str) -> Check:
         body = str(content or "").partition("\n\n")[2]
         decision = str(kind).upper() == "DECISION"
         decided = decided or decision
-        job, seen, why, peer_specs = _became(message_id, login, body, decision)
+        job, seen, why, peer_specs = _became(message_id, login, body, decision, asker=bool(sent))
         if job:
             loop = _cycle(job, message_id, peer_specs)
             if loop:
