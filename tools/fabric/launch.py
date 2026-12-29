@@ -20,7 +20,15 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             loopback URL and a local key and no upstream credential, and
             stops it when the session ends. Both are
             the launcher's and are removed; every other argument passes
-            through to claude in order, after the refusals below. There is
+            through to claude in order, after the refusals below.
+            --fresh, anywhere, is the launcher's too and removed: a plain
+            launch (no resume flag, no prompt of its own, no -p or --help)
+            resumes the account's last session in its own folder when that
+            ended without a clean exit, a reboot, a kill or a crash; --fresh
+            starts a new one instead, as a clean /exit and a marker of
+            fabric-fresh's already do, and a restart's relaunch decides for
+            itself (tools/fabric/last_session.py, the reading fabric-resume
+            shares; ADR-009 §5 rule 4, A 2026-12-27). There is
             no help text: --help and --version pass through to claude. A
             --help (or -h) before any `--` installs no agent files: a help
             read rewrote the account's for the launcher's default provider
@@ -316,7 +324,7 @@ from fabric_launcher.base import VALUE_OPTIONS, PATH_OPTIONS, Refused, die, say 
 from fabric_launcher.base import logical_cwd, helper, stripped, env_with  # noqa: E402, F401
 from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, no_session_follows, wants_opening  # noqa: E402, F401
 from fabric_launcher.argv import without_resume, resumes, absolute_path_options  # noqa: E402, F401
-from fabric_launcher.argv import without_options, PROVIDER_BOUND  # noqa: E402, F401
+from fabric_launcher.argv import without_options, PROVIDER_BOUND, take_fresh  # noqa: E402, F401
 from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict  # noqa: E402, F401
 from fabric_launcher.currency import keep_working_copy_current, toplevel  # noqa: E402, F401
 from fabric_launcher.settings import settings_scopes, settings_pins, refuse_pins, refuse_cli_settings  # noqa: E402, F401
@@ -335,7 +343,8 @@ from fabric_launcher.session import (mark_onboarding_done, session_command, open
 from fabric_launcher.session import trust_drain_copy, trust_project_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
-from fabric_launcher.session import transcript_cwds  # noqa: E402, F401
+from fabric_launcher.session import transcript_cwds, interrupted_resume  # noqa: E402, F401
+from fabric_launcher.base import identity as identity_module  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 
@@ -648,7 +657,8 @@ def launch(argv: list[str]) -> int:
     # after it still names the job (#485 F1).
     if os.environ.get(RESTARTING) == "fresh" and os.environ.get("AGENT_FABRIC_FRESH_JOB"):
         os.environ[RESTARTING] = f"fresh:{os.environ['AGENT_FABRIC_FRESH_JOB']}"
-    print_only, provider, args = parse_argv(argv)
+    fresh, plain = take_fresh(argv)
+    print_only, provider, args = parse_argv(plain)
     if provider not in ("openrouter", "anthropic", "gateway"):
         say(f"launch: --provider must be openrouter, anthropic or gateway, not '{provider}'")
         return 1
@@ -664,6 +674,18 @@ def launch(argv: list[str]) -> int:
     aliases = f"{fabric_root}/runtime/claude-code/aliases.json"
     cwd = logical_cwd()
     home = env.get("HOME", "")
+    # A relaunch (a restart's, fabric-fresh's) decides for itself; --fresh forbids the resume. The decision reads the record
+    # before the session's own SessionStart rewrites it, and rides orig_args so a re-exec after a pull does not decide again.
+    if not fresh and not env.get(RESTARTING) and os.path.isabs(home):
+        try:
+            last = identity_module.binding_record(identity_module.current_agent()).session
+        except (SystemExit, OSError):
+            last = None     # a binding that cannot be read: nothing to resume; the launch refuses on it below, in its own words
+        added, line = interrupted_resume(args, last, identity_module.agent_state_dir(), home, env.get("CLAUDE_CONFIG_DIR", ""))
+        if line:
+            say(f"launch: {line}.")
+        args += added
+        orig_args += added
     cwd = settle_start_folder(cwd, home, args, orig_args, identity, env.get("CLAUDE_CONFIG_DIR", ""))
     wc = toplevel(cwd)
 

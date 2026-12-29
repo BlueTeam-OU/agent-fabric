@@ -54,3 +54,24 @@ control, one reference renamed to an absent slug in a scratch copy, is
 warned. A reference to a heading of several words is not matched at all,
 and is not checked.
 
+### Amendment 2026-12-27 — A memory the drain applied is deleted by its author
+
+A correction or a retired memory stayed in its author's Claude memory
+after the drain had applied it: fabric-status listed it as `obsolete`,
+and nothing removed it but the author's hand or the 14-day drain bound,
+so every later drain read it again and every session's index carried it.
+The owner agreed on 2026-12-13 that the author deletes such a memory
+once both halves are on origin/main: the committed drain report names it,
+and the slice shows what the report says. #952 (python-dev-02, j1473)
+adds `fabric-memory tidy`, which reuses fabric-status's reading of the
+reports (`status.obsolete_memories`, given a reader of origin/main)
+rather than a second one, and adds the correction half from the report's
+`applied_corrections`: the memory's text must be the one the row
+applied, the file no newer than the report's watermark, and the section
+it wrote must stand in the slice. Reading from origin/main, not the
+working tree, is the point: a report or slice only on a local branch is
+not yet the corpus. Unreadable is kept apart from absent and keeps the
+file. Deleting on age alone, the alternative, is rejected: a memory a
+drain has not taken is lost. The command is a dry run by default, and
+the `MEMORY.md` line goes before the file, so an interrupted run leaves
+a file the next one finds, never a dangling index line.

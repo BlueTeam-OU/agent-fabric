@@ -1728,6 +1728,103 @@ print("a" * 40, "b" * 40)
                   and has(r"^WHERE:.*--resume sess-123", out) and f"launch: resuming in {ran}" in out, out)
             write_fake_ori()
 
+            print("launch: a plain launch resumes the account's last session when it ended without a clean exit (j1680)")
+            # session-state.json is the hook's (hooks/session-state.py); a dead pid is one past pid_max, as nothing can hold it.
+            states = f"{agent_dir}/session-state.json"
+            gone_pid = 2 ** 22 + 1
+
+            def ended(entry: dict | None) -> None:
+                """The hook's record of the binding's session: an entry (or none: a clean exit removed it)."""
+                put(states, json.dumps({"sessions": {} if entry is None else {"sess-123": entry}}))
+                rm(f"{agent_dir}/restart.json")
+
+            dead = {"state": "idle", "since": "2026-12-27T00:00:00Z", "pid": gone_pid, "start": 1}
+            os.makedirs(wc_dir, exist_ok=True)   # the section above removed it
+            where_session()
+            binding(project="gzapp", session="sess-123", working_copy=wc_dir)
+            transcript("sess-123", ran)
+            ended(dead)
+            got, out = where("--provider", "openrouter")
+            check("an entry whose process is gone (a kill, a crash, a reboot): resumed, in its own folder",
+                  got == real(ran) and has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            check("…said, with what was read and the way out", "launch: session sess-123 ended without a clean exit" in out
+                  and "resuming it (--fresh starts a new session)" in out, out)
+            ended({**dead, "ended": "other"})
+            got, out = where("--provider", "openrouter")
+            check("a SIGTERM's entry, kept by SessionEnd with its reason: resumed, and the reason said",
+                  got == real(ran) and has(r"^WHERE:.*--resume sess-123 -- ", out) and "its SessionEnd said 'other'" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("a clean exit (no entry): fresh, in ~/projects, saying nothing of a resume",
+                  got == real(f"{home}/projects") and "--resume" not in out and "ended without a clean exit" not in out, out)
+            ended(dead)
+            put(f"{agent_dir}/restart.json", json.dumps({"requested_at": "2020-01-01T00:00:00Z", "fresh": True, "job": "j1"}))
+            got, out = where("--provider", "openrouter")
+            check("fabric-fresh's marker left by a launcher that died: fresh", "--resume" not in out and "ended without a clean exit" not in out, out)
+            ended(dead)
+            got, out = where("--provider", "openrouter", "--fresh")
+            check("--fresh over an interrupted session: fresh, and the flag is the launcher's, never claude's",
+                  "--resume" not in out and "--fresh" not in out, out)
+            got, out = where("--fresh", "--provider=openrouter")
+            check("…in any position", "--resume" not in out and "--fresh" not in out, out)
+            ended(dead)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="", AGENT_FABRIC_RESTARTING="fresh:j1")
+            check("a restart's own relaunch (fabric-fresh's, RESTARTING set) decides for itself: not resumed",
+                  "--resume" not in out and "ended without a clean exit" not in out, out)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="")
+            check("…control: the same launch without RESTARTING resumes", "--resume sess-123" in out, out)
+            sleeper = subprocess.Popen(["sleep", "300"])
+            try:
+                with open(f"/proc/{sleeper.pid}/stat") as fh:
+                    raw = fh.read()
+                ended({**dead, "pid": sleeper.pid, "start": int(raw[raw.rindex(")") + 2:].split()[19])})
+                got, out = where("--provider", "openrouter")
+                check("a session still running (control for the dead pid): not resumed", "--resume" not in out, out)
+                ended({**dead, "pid": sleeper.pid, "start": 1})
+                got, out = where("--provider", "openrouter")
+                check("…its pid reused by another process (another start time): the session is gone, resumed",
+                      has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+            ended(dead)
+            put(states, "{not json")
+            got, out = where("--provider", "openrouter")
+            check("a session-state file that cannot be read: unknown is not interrupted, fresh, and the launch says why",
+                  "--resume" not in out and "session-state.json cannot be read" in out and "so how session sess-123 ended is unknown; starting fresh" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("…a clean exit says nothing of it (control: the line is for the unknown)", "is unknown" not in out and "--resume" not in out, out)
+            ended(dead)
+            for own in (("--model", "x"), ("-p", "hello"), ("hello",), ("--resume", "other-id"), ("--help",)):
+                got, out = where("--provider", "openrouter", *own)
+                check(f"a launch that is no plain one ({' '.join(own)}) never gains a session of its own choosing"
+                      if own[0] != "--model" else "a plain launch with only an option is still plain: resumed",
+                      (has(r"^WHERE:.*--resume sess-123 -- ", out) if own[0] == "--model"
+                       else "sess-123" not in out and "ended without a clean exit" not in out), out)
+            transcript("sess-123", f"{sandbox}/this-folder-is-gone")
+            got, out = where("--provider", "openrouter")
+            check("a transcript whose folders are all gone: the resume's existing fallback, the binding's working copy",
+                  got == real(wc_dir) and has(r"^WHERE:.*--resume sess-123 -- ", out) and "the binding's working copy" in out, out)
+            rm(f"{home}/.claude/projects/-enc-sess-123")
+            got, out = where("--provider", "openrouter")
+            check("no transcript left to resume: fresh, said, and no --resume claude would refuse",
+                  "--resume" not in out and "no transcript of it is left to resume, so starting fresh" in out, out)
+            # The launcher decides before the session starts: the hook that session runs rewrites the very record read.
+            transcript("sess-123", ran)
+            ended(dead)
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                'echo "WHERE:$(pwd -P):$*"\n'
+                f"printf '%s' '{{\"sessions\": {{\"new-sess-1\": {{\"state\": \"idle\", \"pid\": 1, \"start\": 1}}}}}}' > \"{states}\"\n"
+                f"sed -i 's/sess-123/new-sess-1/' \"{agent_dir}/binding.json\"\n", 0o755)
+            got, out = where("--provider", "openrouter")
+            check("the session's own SessionStart (it rewrites the record) comes after the decision: resumed",
+                  has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            got, out = where("--provider", "openrouter")
+            check("…and the launch after it reads the new session's record, not the old one's: fresh",
+                  "sess-123" not in out, out)
+            write_fake_ori()
+
         if _want(7):
             print("launch: a fabric checkout behind origin/main is pulled and the launcher re-executes on it")
             # The fixture fabric becomes a git checkout with a bare origin one

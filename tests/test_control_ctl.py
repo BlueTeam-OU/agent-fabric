@@ -1493,6 +1493,58 @@ class States(unittest.TestCase):
         self.assertIn("limit=500", seen[6], f"after the warning the next call is the snapshot, not a wait: {seen}")
         self.assertNotIn("since_id", seen[6])
 
+    def _op_states(self, answers, *, follow=True, as_json=True, clock_ms=None):
+        """states() on the op path: `answers` is one ask() reply per cycle (the first is the snapshot); the clock steps with them."""
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        step = iter(range(len(answers)))
+        replies = iter(answers)
+        clock = [t0]
+        out: list = []
+
+        def ask(_addrs):
+            try:
+                return next(replies)
+            except StopIteration:
+                raise StopStates() from None
+
+        def sleep(_s):
+            clock[0] = (clock_ms or (lambda i: t0))(next(step))
+        ctl_args = {"json": as_json, "follow": follow}
+        try:
+            ctl.states(ctl_args, [{"address": "h/a"}], call=None, cfg=CFG, out=out.append, err=lambda _m: None, now=lambda: clock[0], sleep=sleep, ask=ask)
+        except StopStates:
+            pass
+        return out
+
+    @staticmethod
+    def _rec(ts, state="working"):
+        return {"record": {"v": 1, "kind": "state", "from": "h/a", "ts": ts, "sessions": [{"session": "s", "state": state, "since": "t"}]}}
+
+    def test_states_op_a_failed_ask_keeps_the_last_record_and_prints_no_unknown_row(self):
+        fresh = self._rec("2026-12-26T12:00:00Z")
+        miss = {"error": "was not asked: no answer from the child in 0 s"}
+        out = self._op_states([{"h/a": fresh}, {"h/a": miss}, {"h/a": fresh}])
+        self.assertEqual([json.loads(m)["state"] for m in out], ["working"], f"one row, no flap: {out}")
+
+    def test_states_op_asks_that_keep_failing_go_unknown_by_the_record_age_and_one_never_answered_keeps_the_error(self):
+        miss = {"error": "was not asked: no answer from the child in 0 s"}
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        out = self._op_states([{"h/a": self._rec("2026-12-26T12:00:00Z")}, {"h/a": miss}, {"h/a": miss}],
+                              clock_ms=lambda i: t0 + (ctl.STATES_STALE_MS + 1000 if i else 0))
+        rows = [json.loads(m) for m in out]
+        self.assertEqual([r["state"] for r in rows], ["working", "unknown"], out)
+        self.assertEqual(rows[1]["why"], "no record for two heartbeats")
+        never = [json.loads(m) for m in self._op_states([{"h/a": miss}, {"h/a": miss}])]
+        self.assertEqual([(r["state"], r["why"]) for r in never], [("unknown", miss["error"])], "no record at all: the ask's error, as before")
+
+    def test_states_follow_json_prints_a_heartbeat_that_only_advanced_ts_and_text_does_not(self):
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        answers = [{"h/a": self._rec("2026-12-26T12:00:00Z")}, {"h/a": self._rec("2026-12-26T12:10:00Z")}]
+        as_json = self._op_states(answers, clock_ms=lambda i: t0 + 1000)
+        self.assertEqual([json.loads(m)["ts"] for m in as_json], ["2026-12-26T12:00:00Z", "2026-12-26T12:10:00Z"])
+        as_text = self._op_states(answers, as_json=False, clock_ms=lambda i: t0 + 1000)
+        self.assertEqual(len(as_text), 1, as_text)
+
     def test_states_through_main_marks_an_old_record_unknown(self):
         # The clock main passes counts seconds; states compares milliseconds. Every other states test hands its own clock in.
         r = Relay()
@@ -1554,7 +1606,7 @@ class States(unittest.TestCase):
             return {"messages": []}
         paths: list = []
         script = [lambda: {"messages": [st("1", "working")]},          # snapshot
-                  lambda: {"messages": [st("2", "working")]},          # a heartbeat: nothing new
+                  lambda: {"messages": [st("2", "working")]},          # the same record again (same ts): nothing new; a later ts prints in --json (test_states_follow_json_prints_a_heartbeat...)
                   silence,                                     # silence past the deadline
                   {"warning": "since_id_not_found"},           # the cursor is lost
                   lambda: {"messages": [st("5", "blocked")]},          # the re-anchor holds the news (its ts is read when it arrives)
@@ -1566,7 +1618,7 @@ class States(unittest.TestCase):
         with self.assertRaises(StopStates):
             ctl.states({"json": True, "follow": True}, [{"address": "h/a"}], call=scripted(script, paths), cfg=CFG,
                        out=lambda m: out.append(json.loads(m)["state"]), err=err.append, now=lambda: t[0], sleep=lambda _s: None)
-        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the heartbeat or the odd replies")
+        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the repeated record or the odd replies")
         self.assertEqual(err, [])
         self.assertTrue(all("channel=fabric%3Astate%3Acontrol" in p for p in paths), f"the state channel only: {paths}")
         self.assertTrue(any("since_id=6" in p for p in paths), "an odd reply with an id still moves the cursor")

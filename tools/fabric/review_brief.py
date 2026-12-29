@@ -112,6 +112,141 @@ RATIONALE_PATTERNS = [
 ]
 _RATIONALE = [(re.compile(p, re.I | re.M), why) for p, why in RATIONALE_PATTERNS]
 
+# THE REVIEW MACHINERY (agent-fabric ADR-065 §5 rule 8): what renders, posts or counts a review, as engine-relative
+# paths; one ending in "/" is a directory and all below it. Named once, here, so the brief that marks its engine
+# dirty, post-review that refuses and arm's gate 4d that does not count can never disagree about it; here and not in
+# a module of its own because arm.py imports this one already, and a new module in arm's closure must first join
+# arm.json's boundary in the operator repository. tests/test_review_machinery.py holds it against the import
+# closure. .gitattributes, .gitignore and .gitmodules are left out: the review server's git ignores them
+# (review_mcp/gittools.py, held by tests/test_review_mcp.py), and the rule relies on that.
+REVIEW_MACHINERY = (
+    "bin/fabric-review",
+    "bin/fabric-review-mcp",
+    "tools/fabric/review_brief.py",
+    "tools/fabric/review_card.py",
+    "tools/fabric/review_cli.py",
+    "tools/fabric/review_codex.py",
+    "tools/fabric/review_gateway.py",
+    "tools/fabric/review_lines.py",
+    "tools/fabric/review_rounds.py",
+    "tools/fabric/review_mcp/",
+    "runtime/claude-code/agents/code-review.md",
+    "runtime/claude-code/review/",
+    # review_mcp/scope.py reads CLEAN_ENV from it: the server's environment is this file's.
+    "runtime/claude-code/hooks/review-bash-guard.py",
+    "tools/fabric/install_agent_files.py",
+    "runtime/mcp/fabric-review/",
+    "runtime/mcp/stdio_entry.py",
+    "tools/fabric/github/post_review.py",
+    "tools/fabric/github/review_checkpoint.py",
+    "tools/fabric/github/review_coverage.py",
+    # post_review runs its problems() over every claude report with findings (ADR-065 §5 rule 9, advisory today).
+    "tools/fabric/github/review_observations.py",
+    "tools/fabric/github/review_posters.py",
+    "tools/fabric/github/arm_findings.py",
+    "tools/fabric/github/arm.py",
+    "tools/fabric/github/arm_policy.py",
+    "tools/fabric/github/arm_rules.py",
+    "tools/fabric/github/pr_gate.py",
+    "tools/fabric/github/pr_gate_base.py",
+    "tools/fabric/github/pr_review_status.py",
+    "tools/fabric/github/review_status/",
+    "tools/fabric/errors.py",
+    # origin_repo decides machinery_applies: a change to it could switch the rule off for agent-fabric itself.
+    "tools/fabric/gh.py",
+    # PrEvidence.files() is the list touches_machinery judges, in post-review and gate 4d alike.
+    "tools/fabric/github/evidence.py",
+    # engine_root() is FABRIC_ROOT, whose commit engine_state stamps and whose origin machinery_applies reads.
+    "tools/fabric/roots.py",
+)
+
+
+def touches_machinery(paths) -> bool:
+    """Whether any of `paths` (repository-relative, as GitHub lists a PR's files) is in REVIEW_MACHINERY."""
+    return any(isinstance(p, str) and any(p == m or (m.endswith("/") and p.startswith(m)) for m in REVIEW_MACHINERY)
+               for p in paths)
+
+
+def machinery_applies(repo: str, root: str | None = None) -> bool:
+    """Whether ADR-065 §5 rule 8 judges a PR of `repo`: only the engine's own repository, the one the engine root's
+    origin names (`root`, else FABRIC_ROOT), since REVIEW_MACHINERY's paths are agent-fabric's and in another
+    repository name nothing that reviews. An origin that cannot be read answers True: where the rule cannot tell, it
+    judges, and a clean engine on main still passes."""
+    # Imported here, as in earlier_reviews: a module importing this one to render, the review server's sandbox
+    # among them, does not take gh's closure with it.
+    import gh  # noqa: PLC0415
+    origin = gh.origin_repo(root or FABRIC_ROOT)
+    return origin is None or repo.lower() == origin.lower()
+
+
+# What the brief writes for the engine root when its commit cannot be read, or when that root is not the checkout
+# whose code is rendering (engine_state): never a guess at one.
+ENGINE_UNKNOWN = "unknown"
+DIRTY = "-dirty"
+ENGINE_RE = re.compile(r"[0-9a-f]{40}(?:" + re.escape(DIRTY) + r")?|" + re.escape(ENGINE_UNKNOWN))
+# The dispatch header's key for it. Not `engine`, which the header already gives the engine that ran it (claude,
+# codex), and which the subagent ledger, usage and daily counts read by that name; the v2 marker has no such field,
+# so there it is `engine=`.
+ENGINE_COMMIT_KEY = "engine_commit"
+
+
+def engine_state(root: str | None = None, code_root: str | None = None) -> str:
+    """The engine root's HEAD as 40 hex, with DIRTY appended when a REVIEW_MACHINERY path in its work tree differs from
+    that commit (staged, unstaged or untracked), or ENGINE_UNKNOWN when the root is not a git checkout of its own,
+    git cannot say, or the root is not `code_root` (default roots.code_root(), the checkout this code was loaded
+    from). Never raises: a brief is still rendered, and post-review and gate 4d judge what it says."""
+    root = root or FABRIC_ROOT
+    # The stamp must name the code that rendered the brief: a job copy's own bin/fabric-review with AGENT_FABRIC_ROOT
+    # at a clean main runs the copy's renderer, and main's commit would vouch for it. Production passes no code_root;
+    # the commands are links into the control plane, which is also AGENT_FABRIC_ROOT, so the two agree there.
+    if os.path.realpath(code_root or roots.code_root()) != os.path.realpath(root):
+        return ENGINE_UNKNOWN
+    try:
+        head = worktree_head(root)
+        if not head or not SHA_RE.fullmatch(head):
+            return ENGINE_UNKNOWN
+        # --no-optional-locks: a status run to read must not take the index lock a session's own git may hold.
+        r = subprocess.run(["git", "--no-optional-locks", "--literal-pathspecs", "-C", root, "status", "--porcelain",
+                            "--untracked-files=all", "--", *REVIEW_MACHINERY], capture_output=True, timeout=60)
+        if r.returncode != 0:
+            return ENGINE_UNKNOWN
+        return head + (DIRTY if r.stdout.strip() else "")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ENGINE_UNKNOWN
+
+
+def engine_problem(engine: str | None, fallback: str | None = None, root: str | None = None) -> str:
+    """Why a review whose marker names `engine` was not rendered by a clean commit of the default branch on origin, or
+    "" when it was (ADR-065 §5 rule 8). The one reading post-review and gate 4d both apply. The engine is the engine
+    root's commit, so its ancestry is read in that root (`root`, else FABRIC_ROOT), whatever repository the PR is of;
+    `fallback`, the PR's clone, answers only where the engine root's origin default branch cannot be found, and a
+    refusal names the clone that answered."""
+    if engine is None:
+        return "it names no engine (a review rendered before agent-fabric ADR-065 §5 rule 8, or by hand)"
+    if engine == ENGINE_UNKNOWN:
+        return ("its engine is unknown (the control plane that rendered it was not a git checkout, git failed there, "
+                "or the code that rendered it was not AGENT_FABRIC_ROOT's)")
+    if engine.endswith(DIRTY):
+        return (f"its engine {engine[:12]} was dirty: a review-machinery path in the control plane's work tree "
+                "differed from that commit")
+    if not SHA_RE.fullmatch(engine):
+        return f"its engine {engine[:40]!r} is not a commit"
+    root = root or FABRIC_ROOT
+    clone, ref = root, origin_default_ref(root)
+    if ref is None and fallback:
+        clone, ref = fallback, origin_default_ref(fallback)
+    if ref is None:
+        tried = f"the engine root {root}" + (f" nor in the PR's clone {fallback}" if fallback else "")
+        return f"the default branch on origin cannot be found in {tried}, so its engine cannot be checked against it"
+    try:
+        r = _git(clone, "merge-base", "--is-ancestor", engine, ref)
+    except (OSError, subprocess.SubprocessError):
+        return f"git could not say in {clone} whether its engine {engine[:12]} is on {ref}"
+    if r.returncode != 0:
+        return (f"its engine {engine[:12]} is not an ancestor of {ref} in {clone} (a control plane on a branch or a "
+                "job copy rendered it; if it merged since, git fetch origin there)")
+    return ""
+
 
 class RequestError(Exception):
     """One or more refusals, each naming the field."""
@@ -286,6 +421,21 @@ def default_ref(repo: str) -> str | None:
     """The ref the default branch is read from: the registry's default_branch
     for the repository's project, else origin's HEAD, else main; the
     remote-tracking ref where there is one (a local copy of it may be stale)."""
+    for name in _default_names(repo):
+        for ref in (f"origin/{name}", name):
+            if _commit_of(repo, ref):
+                return ref
+    return None
+
+
+def origin_default_ref(repo: str) -> str | None:
+    """default_ref's branch as origin has it, never a local copy: a branch of that name a session made is no commit
+    the default branch contains."""
+    return next((f"origin/{name}" for name in _default_names(repo) if _commit_of(repo, f"origin/{name}")), None)
+
+
+def _default_names(repo: str) -> list[str]:
+    """The default branch's candidate names, in default_ref's order."""
     names: list[str] = []
     try:
         import workingcopy
@@ -298,11 +448,7 @@ def default_ref(repo: str) -> str | None:
     if head.returncode == 0 and head.stdout.decode().strip().startswith("origin/"):
         names.append(head.stdout.decode().strip()[len("origin/"):])
     names.append("main")
-    for name in names:
-        for ref in (f"origin/{name}", name):
-            if _commit_of(repo, ref):
-                return ref
-    return None
+    return names
 
 
 def _default_tip(repo: object) -> str | None:
@@ -725,6 +871,7 @@ def dispatch_header(req: dict, info: dict | None, engine: str, purpose: str | No
         "head_sha": info["head_sha"] if info else None,
         "card_base": info["card_base"] if info else None,
         "config": config_fingerprint(repo, info["card_base"]) if info else None,
+        ENGINE_COMMIT_KEY: engine_state(),
         "started_at": started_at or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     return _fence(json.dumps(header, indent=2), DISPATCH_VERSION)
@@ -966,13 +1113,16 @@ def render(req: dict, lenses_dir: str | None = None, allow_rationale: bool = Fal
            dispatch_id: str | None = None, started_at: str | None = None,
            evidence_path: str | None = None) -> str:
     """The brief, or a RequestError naming every problem. Byte-stable for
-    the same request and lens files. `delta` is what review_rounds derives
+    the same request, lens files and engine root state. `delta` is what review_rounds derives
     for a re-review and keeps out of the saved request: {"diff": the range's
     diff text, or None with "note" and "stat" when it was too large,
     "locators": lines, "symbols": lines}; the brief's format lives here and
     nowhere else. The first block is the dispatch header; its dispatch_id and
-    started_at are minted here, so two renders differ in exactly those (and
-    tests pass them in). `evidence_path` is the pinned head's worktree, made by
+    started_at are minted here, so two renders differ in those (and tests
+    pass them in), and in its engine_commit, which engine_state reads at
+    render from the engine root's HEAD, its machinery paths' work tree and
+    whether it is the running code, none of them the request or the lens
+    files (ADR-065 §5 rule 8). `evidence_path` is the pinned head's worktree, made by
     the caller (prepare_evidence), so that rendering has no side effect."""
     rationale = rationale_findings(req)
     if (problems := refusals(req, allow_rationale, lenses_dir, engine)):

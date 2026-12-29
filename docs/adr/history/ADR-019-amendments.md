@@ -481,3 +481,9 @@ What follows: an EL 10 break still merges green (`platform-almalinux`
 stays outside `ci-ok`), and is filed at the next 17:00 UTC read whatever
 else is open for the stripped run. j80 (from develop-qzapp/user j1037,
 REQUEST 01a24d81).
+
+### Amendment 2026-12-28 — A scheduled-red job is closed by done or dropped, and §6 says so
+
+What changed: the 2026-11-21 and 2026-12-12 notes said scheduled-red files nothing while a job for the red is "open", the first adding "in any state". `tools/fabric/github/scheduled_red.py` counts a job as open in any state but `done` or `dropped`: `done` or `dropped` closes it. A red that comes after a job was dropped, whatever the reason for the drop, files a new job, and so does one after a job is done. Every other state keeps the red covered.
+
+Why: review of #462 (F2) found the notes silent on `dropped`. An owner who drops the job for a red expects either silence or a new job at the next red, and the code files the new job. The code is unchanged. §6 held no sentence on scheduled-red, though the rows of 2026-11-21 and 2026-12-12 cite it; it now has a bullet that says one job per red run, naming each failed job no open job covers, and when a job covers a failed job.

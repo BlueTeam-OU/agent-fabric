@@ -13,7 +13,7 @@ one of:
               input or elicitation dialog; with it `reason`, "permission"
               or "question" (fleet-deck-attention s3)
     idle      the session started, a turn ended, or it sat waiting
-    (gone)    the session ended: its entry is removed
+    (gone)    the session ended cleanly: its entry is removed
 
 and, per session, `transcript`, the path the payload names (the control
 agent reads its modification time, never its content, and the path stays
@@ -25,6 +25,15 @@ every tool call and writes nothing while the session stays working. The
 rewrite is identity.atomic_write's, the state layer's one writer (ADR-003
 rule 1), and so is the state directory it is under; the lock file
 beside it, session-state.json.lock, is a lock and never state (ADR-003 §2).
+
+A session that ended and did not mean to keeps its entry, with `ended`, the SessionEnd reason: Claude Code runs SessionEnd on a
+SIGTERM (a shutdown, a kill) and on a closed terminal with reason "other", where /exit says "prompt_input_exit" (read back
+2026-12-27). Dropping that entry made a reboot read as a clean exit; kept, its process is gone like a SIGKILLed session's, which
+is what tools/fabric/last_session.py reads to tell an interrupted session from a finished one. An entry is kept only for a
+reason outside ENDED_CLEAN ("other", or one the harness has not named yet) and only when it names a pid, since a session
+wrongly kept is resumed once and `--fresh` is the way out, where one wrongly dropped is lost. An entry with no pid is dropped
+whatever the reason: alive() keeps an entry that names no process, so it would never go. That session then reads as a clean
+end. A SessionEnd with no reason is dropped, as before.
 
 Beside the state, the session's own process (session_proc's nearest
 session) and its start time: a session killed or crashed
@@ -57,6 +66,9 @@ FILE = "session-state.json"
 # AGENT_FABRIC_ROOT: the hook that runs is the tree's, and so is its writer.
 IDENTITY = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "identity.py")
 LOCK_WAIT_S = 1.0
+# The SessionEnd reasons that are a person ending the session, or the harness replacing it with another (Claude Code 2.1.332's
+# set); every other reason is an interruption and keeps the entry when it names a pid (see above).
+ENDED_CLEAN = {"prompt_input_exit", "clear", "logout", "resume", "bypass_permissions_disabled"}
 NEEDS_A_PERSON = {"permission_prompt", "worker_permission_prompt", "elicitation_dialog",
                   "elicitation_url_dialog", "agent_needs_input"}
 
@@ -220,7 +232,14 @@ def record(payload: dict, directory: str | None = None, now: float | None = None
             forget(directory, sid)
             if sid not in sessions and not pruned:
                 return False
-            sessions.pop(sid, None)
+            ended = payload.get("reason")
+            # Kept only for a process the deck can later find dead (alive() reads pid, start): an entry
+            # with no pid would stay "alive" for ever, since alive() keeps what names no process.
+            if (sid in sessions and isinstance(ended, str) and ended and ended not in ENDED_CLEAN
+                    and isinstance(current.get("pid"), int)):
+                sessions[sid] = {**current, "ended": ended[:64]}
+            else:
+                sessions.pop(sid, None)
         else:
             # A resumed session keeps its id under a new process: the
             # process is part of what changes, or its entry would point

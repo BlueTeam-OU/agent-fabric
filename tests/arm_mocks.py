@@ -177,9 +177,11 @@ def review_mock(s: str, a: list[str], stdin: str) -> tuple[int, str, str]:
     if rc == 2:
         return 2, "", ""
     blind = rd("blind") if rd("blind") is not None else ("abcdef01" if rc == 0 else "")
-    # An entry is a sha8, or <sha8>:<engine> for a review posted by that engine (none: the review class's).
+    # An entry is a sha8, or <sha8>:<engine> for a review posted by that engine (none: the review class's), and
+    # <sha8>:<engine>:<engine_commit> for one whose marker names the engine that rendered it (gate 4d).
     rows = lambda t: [{"login": "someone", "commit_sha8": x.split(":")[0], "at": "2026-09-25T00:00:00Z",
-                       **({"engine": x.split(":")[1]} if ":" in x else {})} for x in (t or "").split() if x]
+                       **({"engine": x.split(":")[1]} if ":" in x else {}),
+                       **({"engine_commit": x.split(":")[2]} if x.count(":") > 1 else {})} for x in (t or "").split() if x]
     out = {"state": "OPEN", "head": "abcdef0123456789", "head_reviewed": rc == 0,
            "independent": {"count": len(rows(rd("independent"))), "rows": rows(rd("independent"))},
            "unresolved_threads": json.loads(rd("unresolved", "0")),

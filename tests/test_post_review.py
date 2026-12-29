@@ -329,9 +329,130 @@ def main() -> int:
     fields = json.loads(made.split("\n", 1)[1].rsplit("\n", 1)[0])
     got, refusal = post_review.report_range(made + "\nF1")
     if "config" in fields:
-        check("the renderer's own header is read into the v2 marker", refusal == "" and got == review_coverage.Marker(B, H, C, fields["config"]))
+        check("the renderer's own header is read into the v2 marker", refusal == "" and got == review_coverage.Marker(B, H, C, fields["config"], fields["engine_commit"]))
     else:
         check("a renderer whose header lacks the fields posts v1", (got, refusal) == (None, ""))
+
+    print("the engine the headers name goes into the marker, and they agree on it (agent-fabric ADR-065 §5 rule 8)")
+    E = "5" * 40
+    key = review_brief.ENGINE_COMMIT_KEY
+    check("every header naming one engine: the marker carries it",
+          post_review.report_range(ranged(**{key: E}) + ranged(**{key: E}) + "F1") == (review_coverage.Marker(B, H, C, K, E), ""))
+    check("a dirty or unknown engine is carried as written", all(
+        post_review.report_range(ranged(**{key: v}) + "F1") == (review_coverage.Marker(B, H, C, K, v), "")
+        for v in (E + review_brief.DIRTY, review_brief.ENGINE_UNKNOWN)))
+    for label, text, why in (
+        ("two engines", ranged(**{key: E}) + ranged(**{key: "6" * 40}), "different engines"),
+        ("one header with an engine and one without", ranged(**{key: E}) + ranged(), "different engines"),
+        ("an engine and another range", ranged(**{key: E}) + ranged(base_sha=C, **{key: "6" * 40}), "different ranges"),
+        ("an abbreviated engine", ranged(**{key: E[:12]}), key), ("a number for the engine", ranged(**{key: 5}), key),
+        ("an engine marked otherwise than -dirty", ranged(**{key: E + "-modified"}), key),
+    ):
+        got, refusal = post_review.report_range(text + "F1")
+        check(f"{label}: refused", got is None and why in refusal)
+
+    print("machinery_refusal: a machinery PR's review is posted only from a clean engine on main")
+
+    class Files:
+        listed: object = []
+        read: list = []
+
+        def __init__(self, repo, pr):
+            self.repo = repo
+
+        def files(self):
+            Files.read.append(self.repo)
+            if isinstance(Files.listed, Exception):
+                raise Files.listed
+            return Files.listed
+
+    saved = (post_review.evidence.PrEvidence, review_brief.engine_problem, review_brief.FABRIC_ROOT)
+    asked: list = []
+    # The rule judges only the engine's own repository, its root's origin: these cases post to o/r, so the engine
+    # root is one whose origin names o/r, and the cases judge what they judged before the rule had that scope.
+    engines = tempfile.mkdtemp()
+    genv = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for name, url in (("o-r", "git@github.com:o/r.git"), ("other", "https://github.com/BlueTeam-OU/agent-fabric.git"),
+                      ("no-origin", None)):
+        subprocess.run(["git", "init", "-q", os.path.join(engines, name)], check=True, capture_output=True, env=genv,
+                       timeout=30)
+        if url:
+            subprocess.run(["git", "-C", os.path.join(engines, name), "remote", "add", "origin", url], check=True,
+                           capture_output=True, env=genv, timeout=30)
+    review_brief.FABRIC_ROOT = os.path.join(engines, "o-r")
+    post_review.evidence.PrEvidence = Files
+    fallbacks: list = []
+    review_brief.engine_problem = lambda engine, fallback=None, root=None: (
+        asked.append(engine) or fallbacks.append((fallback, root)) or ("" if engine == E else f"bad {engine}"))
+    try:
+        for label, listed, engine, refused in (
+            ("a machinery PR, a clean engine on main: posts", [{"filename": "tools/fabric/github/arm.py"}], E, False),
+            ("a machinery PR, an engine engine_problem refuses: refused", [{"filename": "tools/fabric/github/arm.py"}],
+             E + review_brief.DIRTY, True),
+            ("a machinery PR whose marker names no engine: refused", [{"filename": "runtime/claude-code/review/lenses/x.md"}],
+             None, True),
+            ("a file renamed out of the set: refused", [{"filename": "elsewhere.py", "previous_filename": "tools/fabric/errors.py"}],
+             None, True),
+            ("a PR outside the set: posts whatever the engine", [{"filename": "docs/x.md"}], None, False),
+            ("a file list that cannot be read, no engine: refused", gh.GhError("gh api", "HTTP 502"), None, True),
+            ("a file list that cannot be read, a clean engine: posts", gh.GhError("gh api", "HTTP 502"), E, False),
+        ):
+            Files.listed, asked[:] = listed, []
+            refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, engine))
+            check(label, bool(refusal) is refused and (not refused or (post_review.MACHINERY_RULE in refusal
+                                                                       and "clean control plane at main" in refusal)))
+        cut = lambda *names: post_review.evidence.Incomplete("files", 3000, 3000, tuple({"filename": n} for n in names))
+        for label, listed, engine, says in (
+            ("a list cut at GitHub's cap whose listed part meets the set, no engine: refused as a machinery change",
+             cut("docs/x.md", "tools/fabric/review_lines.py"), None, "changes the review machinery"),
+            ("a cut list whose listed part does not, no engine: refused, the rest unknown, no retry offered",
+             cut("docs/x.md"), None, "could not be read whole"),
+            ("a list GitHub failed to give, no engine: refused, the retry offered", gh.GhError("gh api", "HTTP 502"), None,
+             "post again once GitHub lists its files"),
+        ):
+            Files.listed = listed
+            refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, engine))
+            check(label, says in refusal and ("post again" in refusal) is isinstance(listed, gh.GhError))
+        Files.listed = cut("tools/fabric/review_lines.py")
+        check("…a cut list that meets the set, a clean engine on main: posts",
+              post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, E)) == "")
+        Files.listed, fallbacks[:] = [{"filename": "tools/fabric/github/arm.py"}], []
+        post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, E))
+        check("the engine is read in the engine root, the PR's clone only its fallback",
+              fallbacks == [("/clone", None)])
+        Files.listed = [{"filename": "docs/x.md"}]
+        asked[:] = []
+        post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
+        check("outside the set the engine is not even read", asked == [])
+
+        print("machinery_refusal: only a PR of the engine's own repository is judged")
+        machinery_pr = [{"filename": "tools/fabric/github/arm.py"}]
+        check("the engine root's origin is matched case-blind: O/R is o/r", review_brief.machinery_applies("O/R"))
+        review_brief.FABRIC_ROOT = os.path.join(engines, "other")
+        for label, listed, engine in (
+            ("another repository's machinery-path PR, no engine: posts", machinery_pr, None),
+            ("…a dirty engine: posts", machinery_pr, E + review_brief.DIRTY),
+            ("…its file list failing at GitHub: posts", gh.GhError("gh api", "HTTP 502"), None),
+        ):
+            Files.listed, Files.read[:], asked[:] = listed, [], []
+            refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, engine))
+            check(f"{label}, its files never asked for nor its engine read",
+                  refusal == "" and Files.read == [] and asked == [])
+        review_brief.FABRIC_ROOT = os.path.join(engines, "no-origin")
+        Files.listed, Files.read[:] = machinery_pr, []
+        refusal = post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
+        check("an engine root whose origin cannot be read: the rule applies, the files asked for, no engine refused",
+              post_review.MACHINERY_RULE in refusal and Files.read == ["o/r"])
+        review_brief.FABRIC_ROOT = os.path.join(engines, "absent")
+        check("…an engine root that is no directory: it applies too", review_brief.machinery_applies("o/r"))
+        review_brief.FABRIC_ROOT = os.path.join(engines, "o-r")
+        Files.listed, Files.read[:] = machinery_pr, []
+        post_review.machinery_refusal("/clone", "o/r", "7", review_coverage.Marker(B, H, C, K, None))
+        check("…and the engine's own repository's files are asked for (the control of the cases that ask nothing)",
+              Files.read == ["o/r"])
+    finally:
+        post_review.evidence.PrEvidence, review_brief.engine_problem, review_brief.FABRIC_ROOT = saved
+        shutil.rmtree(engines, ignore_errors=True)
     # j837: post-review takes the adjudication path by the header's purpose alone, so the second engine's purpose
     # (review_codex passes second-engine-review for every mode) must not replace an adjudication's.
     def purpose_of(mode: str, passed: str | None) -> tuple:

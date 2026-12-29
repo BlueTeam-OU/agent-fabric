@@ -32,6 +32,7 @@
     "fabric-history": "bin/fabric-history",
     "fabric-reflect": "bin/fabric-reflect",
     "fabric-reflect-jobs": "bin/fabric-reflect-jobs",
+    "fabric-memory": "bin/fabric-memory",
     "fabric-memory-check": "bin/fabric-memory-check",
     "fabric-memory-mcp": "bin/fabric-memory-mcp",
     "fabric-review-mcp": "bin/fabric-review-mcp",
@@ -151,6 +152,7 @@
         "command": "fabric-locale"
       },
       "memory": {
+        "command": "fabric-memory",
         "verbs": {
           "check": "fabric-memory-check",
           "mcp": "fabric-memory-mcp"

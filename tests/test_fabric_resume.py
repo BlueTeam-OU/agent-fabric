@@ -514,8 +514,9 @@ def main() -> int:
         check("a folder outside ~/projects and in no git copy does not count: resumed from the working copy, said",
               suffix == ["--resume", SID] and start == wc_dir and f"{plain}, is neither" in said, (suffix, start, said))
         suffix, start, said = plan_for([os.path.join(tmp, "gone-folder")])
-        check("positive control: a folder that is gone starts fresh in the working copy, as before",
-              suffix == [] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
+        check("positive control: a folder that is gone starts fresh in the working copy, as before, and says --fresh so that the "
+              "launcher does not resume the session it has just said it leaves (PR 950 F1)",
+              suffix == ["--fresh"] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
         gone_a, gone_b = os.path.join(projects, "gone-a"), os.path.join(projects, "gone-b")
         suffix, start, said = plan_for([gitcopy, gone_b, gone_a])
         check("two gone folders before the one picked are both named, not only the newest",

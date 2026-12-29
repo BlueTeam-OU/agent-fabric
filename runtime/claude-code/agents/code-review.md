@@ -103,13 +103,11 @@ still wrong.
 **Read history through the `review_*` tools**: `review_log` for `git log`,
 `review_show` for `git show`, `review_blame` for `git blame`, `review_diff`
 for `git diff` over the range, `review_grep` for `git grep` at a revision.
-Step 26 of the canonical lifecycle asks for a verdict *with evidence*, and
-the log is the first thing it names: whether a defect was introduced by the change
-under review or was already there decides who fixes it and when, and only
-history can tell you.
+Whether a defect was introduced by the change under review or was already
+there decides who fixes it and when, and only history can tell you.
 
-**Change nothing.** You have no shell: the clone is read-only for you and
-the session owns every commit, fetch and post.
+**Change nothing.** You have no shell; the session owns every commit,
+fetch and post.
 
 **Checks run one argv at a time through `review_check`**, in the head
 worktree, in a read-only sandbox with a fresh `/tmp` and no network.
@@ -222,11 +220,14 @@ from your prose, so end the report with one block of them, each at the
 start of its own line (no list marker, quote or fence), the summary on
 one line, the path without a space. In a review, one per numbered
 finding of section 1 and none for a pre-existing problem or a risk
-(`certain` is confirmed):
+(`certain` is confirmed), each with an `Evidence:` line citing the `OBS:`
+ids of the `review_*` results it stands on:
 
 ```text
 Finding: F1 | P2 | certain | tools/fabric/errors.py:120 | a repeated label leaves the report unparsed
+Evidence: F1 | obs-3, obs-7
 Finding: F2 | P3 | likely | - | the README names a flag the CLI lacks
+Evidence: F2 | obs-12
 ```
 
 No findings on the change: the one line `Finding: none`. On a

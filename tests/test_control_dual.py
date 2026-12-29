@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tests"))
 from control import agentd, ctl, js  # noqa: E402
+from control.gzcoord import ApiError  # noqa: E402
 from control.sign import generate_operator_key  # noqa: E402
 from gzcoord.carrier import control_link as link  # noqa: E402
 from test_gzcoord_carrier_control_link import PEERS, ROWS, Node, Scratch, until  # noqa: E402
@@ -50,7 +51,7 @@ class FakeRelay:
     def __call__(self, path: str, **init):
         self.calls.append(path)
         if self.down:
-            raise ConnectionRefusedError("relay is down")
+            raise ApiError("relay is down", connection_refused=True)   # the shape gzcoord.api raises for a refused connection
         if path == "/api/send":
             with self.lock:
                 self.sent.append(js.json_parse(js.json_parse(init["body"])["content"]))
@@ -130,13 +131,13 @@ class Harness(Scratch):
             return 1, "", "Failed to connect to bus: No such file or directory\n"
         return (0 if state == "active" else 3), state + "\n", ""
 
-    def run_ctl(self, *argv: str) -> int:
+    def run_ctl(self, *argv: str, call=None) -> int:
         """ctl.main in a thread; the accounts answer when their carrier hands them the request."""
         self.done = threading.Event()
         box: dict = {}
 
         def go() -> None:
-            box["rc"] = ctl.main(list(argv), registry=self.registry, call=self.relay, who=WHO, token="t", out=self.out.append, err=self.err.append,
+            box["rc"] = ctl.main(list(argv), registry=self.registry, call=call or self.relay, who=WHO, token="t", out=self.out.append, err=self.err.append,
                                 units_run=self.units_run)
             self.done.set()
         threading.Thread(target=go, daemon=True).start()
@@ -396,6 +397,36 @@ class Dual(Harness):
         self.assertEqual(rc, 3)
         self.assertTrue(any("relay" in e for e in self.err))
 
+    NO_ALICE = [r for r in ROWS if r["login"] != "alice"]
+
+    def test_with_the_relay_refusing_a_connection_an_account_with_no_roster_row_is_not_waited_for(self):
+        # Neither carrier can reach alice: the relay never took the post, the carrier has no row for her.
+        self.relay.down = True
+        self.boot("alice", "bob", op_rows=self.NO_ALICE)
+        t0 = time.monotonic()
+        box = self.run_ctl("all", "ping", "--json", "--timeout", "60")
+        self.answer("bob", self.request_of("bob"), relay=False)
+        self.assertEqual(self.finish(box), 1, self.err)
+        self.assertLess(time.monotonic() - t0, 30)
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "not sent", "bob": "ok"})
+
+    def test_a_relay_post_that_timed_out_may_be_stored_so_the_account_the_carrier_missed_is_still_waited_for(self):
+        # The post's outcome is unknown, not "never sent": alice may have been reached by it, and her answer would come by the carrier.
+        stored = self.relay
+
+        def timed_out(path, **init):
+            out = stored(path, **init)
+            if path == "/api/send":
+                raise ApiError("/api/send -> timed out", timed_out=True)
+            return out
+        self.boot("alice", "bob", op_rows=self.NO_ALICE)
+        t0 = time.monotonic()
+        box = self.run_ctl("all", "ping", "--json", "--timeout", "4", call=timed_out)
+        self.answer("bob", self.request_of("bob"), relay=False)
+        self.assertEqual(self.finish(box), 1, self.err)
+        self.assertGreaterEqual(time.monotonic() - t0, 3.5, "alice was waited for to the timeout")
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "no answer", "bob": "ok"})
+
     def test_an_account_the_roster_does_not_hold_is_sent_nothing_and_says_relay_only(self):
         self.boot("alice", op_rows=[r for r in ROWS if r["login"] != "alice"])
         box = self.run_ctl("alice", "ping", "--timeout", "10")
@@ -614,6 +645,31 @@ class Interweave(Harness):
         self.assertEqual(rows["alice"]["control_agent"], "control agent inactive: asked through hostexec")
         self.assertNotIn("control_agent", rows["bob"])
         self.assertTrue(any("control agent inactive on alice" in e and "bin/fabric-op" in e for e in self.err), self.err)
+
+    def test_an_account_with_no_roster_row_is_not_waited_for_and_is_named_not_sent(self):
+        # The carrier alone has no relay copy: alice cannot answer, and the --timeout (an upgrade's is ~50 min) was spent on that silence.
+        self.boot("alice", "bob", op_rows=[r for r in ROWS if r["login"] != "alice"])
+        t0 = time.monotonic()
+        box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "60")
+        req = self.request_of("bob")
+        self.nodes["bob"].carrier.reply(req, self.upgraded(req, "bob"))
+        self.assertEqual(self.finish(box), 1, "a run that did not reach an account is failed, as an account that was silent is")
+        self.assertLess(time.monotonic() - t0, 30, "the wait ended with bob's answer, not at the 60 s timeout")
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "not sent", "bob": "ok"})
+        self.assertTrue(any("not sent to h/alice (no roster row)" in e for e in self.err), self.err)
+        self.assertEqual(self.nodes["alice"].requests, [])
+
+    def test_a_send_whose_outcome_is_unknown_is_not_called_not_sent(self):
+        # Only a send that certainly never went is not waited for: with that certainty gone the whole wait is given, as before.
+        self.boot("alice", "bob", op_rows=[r for r in ROWS if r["login"] != "alice"])
+        t0 = time.monotonic()
+        with mock.patch.object(link, "never_sent", return_value=False):
+            box = self.run_ctl("all", "upgrade", "fabric", "--json", "--timeout", "4")
+            req = self.request_of("bob")
+            self.nodes["bob"].carrier.reply(req, self.upgraded(req, "bob"))
+            self.assertEqual(self.finish(box), 1, self.err)
+        self.assertGreaterEqual(time.monotonic() - t0, 3.5)
+        self.assertEqual({r["account"]: r["status"] for r in self.rows()}, {"alice": "no answer", "bob": "ok"})
 
     def test_the_table_row_of_an_account_asked_through_hostexec_says_why(self):
         self.boot("alice")

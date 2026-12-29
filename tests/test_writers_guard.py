@@ -19,7 +19,7 @@ from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the sc
 own_instance_tree()
 import corpus_place  # noqa: E402
 import layout  # noqa: E402
-from assembler.slices import parse_slice  # noqa: E402
+from assembler.slices import decode_scalar, parse_slice  # noqa: E402
 from gzcoord.carrier import roster  # noqa: E402
 from lint_rules import docs  # noqa: E402
 from github import review_coverage, writers_guard as wg  # noqa: E402
@@ -44,6 +44,11 @@ SLICES = (
     "---\norigin:\n  - agent: a\n    host: h\n---\n## A\n",
     "---\nk: v\n  - item\n---\n## A\n",
     "---\nk:\n  - item\n---\n## A\n",
+    # a quoted empty value is empty to parse_slice (decode_scalar): the indented line continues no mapping, and the file is a slice
+    '---\norigin: ""\n    k: v\n---\n## A\n',
+    '---\norigin: ""\n  - agent: a\n---\n## A\n',
+    '---\norigin: "x"\n    k: v\n---\n## A\n',
+    '---\ntags: ""\n  - y\n---\n## A\n',
 )
 ENTRIES = (None, {}, {"memory": None}, {"memory": ".agent-fabric/memory"}, {"memory": "projects/acme/memory"},
            {"memory": "projects/other/memory"}, {"memory": ""}, {"memory": 3}, "str", [])
@@ -60,6 +65,11 @@ class Parity(unittest.TestCase):
         self.assertEqual((wg.WORKING_COPY, wg.OPERATOR), (corpus_place.WORKING_COPY, corpus_place.OPERATOR))
         self.assertEqual(wg.PROJECT_MEMORY_SEGMENTS, tuple(layout.PROJECT_MEMORY_SUBDIR.split(os.sep)))
 
+    def test_decode_scalar(self):
+        for text in ("", "  x ", '""', '"a\\"b"', '"unterminated', "'q'", '"\\u00e9"'):
+            with self.subTest(text=text):
+                self.assertEqual(wg.decode_scalar(text), decode_scalar(text))
+
     def test_sections(self):
         """The copy answers as parse_slice does: the same headings, or SliceUnreadable where parse_slice raises."""
         unreadable = 0
@@ -73,7 +83,7 @@ class Parity(unittest.TestCase):
                         wg.section_headings(text)
                 else:
                     self.assertEqual(wg.section_headings(text), want)
-        self.assertGreaterEqual(unreadable, 3, "the positive control: parse_slice raises on some of the cases")
+        self.assertGreaterEqual(unreadable, 5, "the positive control: parse_slice raises on some of the cases")
 
     def test_registry_form(self):
         for entry in ENTRIES:
@@ -156,7 +166,7 @@ class Closure(unittest.TestCase):
         tree = ast.parse(Path(wg.__file__).read_text(encoding="utf-8"))
         imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
-        self.assertLessEqual(imported, {"__future__", "re"})
+        self.assertLessEqual(imported, {"__future__", "json", "re"})
 
 
 if __name__ == "__main__":
