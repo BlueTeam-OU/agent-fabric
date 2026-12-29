@@ -287,13 +287,27 @@ def apply(candidates: list[dict], mem_dir: str) -> list[str]:
 VERBS = {"tidy": "delete own memories a drain applied or replaced, once origin/main shows it"}
 
 
-def main(argv=None) -> int:
+def _tidy_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--apply", action="store_true", help="delete (default: a dry run)")
+    parser.add_argument("--json", action="store_true")
+
+
+# Each verb's options, keyed like VERBS: the parser is built from VERBS, so a verb added there cannot be missing from the
+# parser lint's own-verb check judges against, and the assert makes a verb without options fail at import.
+_OPTIONS = {"tidy": _tidy_options}
+assert _OPTIONS.keys() == VERBS.keys(), "every verb in VERBS has its options, and no other"
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="fabric-memory", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="verb", required=True)
-    tidy = sub.add_parser("tidy", help=VERBS["tidy"])
-    tidy.add_argument("--apply", action="store_true", help="delete (default: a dry run)")
-    tidy.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
+    for verb, text in VERBS.items():
+        _OPTIONS[verb](sub.add_parser(verb, help=text))
+    return ap
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
     import status
     root = roots.engine_root()
     os.environ["AGENT_FABRIC_ROOT"] = root
