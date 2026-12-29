@@ -241,5 +241,5 @@ readable only until another session writes, so a plain launch resumes
 only while no other session has started or changed state since the
 interruption.
 
-The limit was always in the code; the record now says it. Recorded by
+The pid condition is new (6e7e19155); the prune by the next write was always in the code, and the record now says both. Recorded by
 fabric-coordinator, job j1680.

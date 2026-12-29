@@ -193,11 +193,15 @@ Why these choices:
    A peer's board is the operator's read; every other login asks the
    peer's control agent the public `job-state` op, which answers the
    state of one job, by its id or by the request it was taken from, to
-   the sender of that request and to no one else, and carries no title,
-   list or other job. A state or `absent` stands where the board's row
-   did; a refusal is a board not read, so a `job:` blocker stays unknown
-   and a `request:` one reads the REPLY's body; an op that cannot be
-   asked at all falls back to the board. A `job:` blocker on this
+   the sender of that request: an open state, or `closed` for a job done
+   or dropped. Any other asker is told `absent`, the answer for no job,
+   and it carries no title, list or other job. A state, `closed` or
+   `absent` stands where the board's row did: `closed` clears the
+   blocker, and so do `done` and `dropped` from a peer not yet
+   upgraded; a `request:` blocker is this login's own REQUEST, so its
+   asker is the sender. A refusal is a board not read, so a `job:`
+   blocker stays unknown and a `request:` one reads the REPLY's body; an
+   op that cannot be asked at all falls back to the board (A 2026-12-28). A `job:` blocker on this
    login's own list (`job:<me>/j<n>`) is read from that list as stored,
    never through the op or the board, since the op answers only the
    sender of a job's request (A 2026-11-21). A re-point onto a job that waits on
@@ -523,3 +527,4 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-12-09 | A commit on origin is a delivery | §5 rule 10 step 1 and rule 14 row R7: a commit that a live branch of origin holds and the default branch does not is `delivered` evidence; one only in the clone is refused with the reason; one on the default branch is `done`, not delivered; built in #833 (python-dev-02's j223) |
 | 2026-12-09 | A handover is transactional | §5 rule 2 adds `handing-over`; rule 14 rows for `hand` and the handover's settling: the job leaves the giver's list only on the carrier-verified taker's `ACCEPTED`, returns to `queued` on `DECLINED` or a 48 h expiry, unknown settles nothing; rule 11: `accept` and `decline` give the taker's verdict; rule 13: they work under a hold; built in #845 (python-dev-04's j206) |
 | 2026-12-18 | Build output nobody uses is swept | §5 rule 10 step 1: a 15-minute user timer on every account runs `fabric-jobs tidy --idle`, removing build output no process holds and nothing changed under for 3 h (15 min under 10% free), open jobs ignored; built in #908 (python-dev-02's j250) |
+| 2026-12-28 | job-state tells a closed job as `closed`, and a non-sender `absent` | §5 rule 8: the op answers its request's sender an open state or `closed` (done and dropped alike), any other asker `absent` as for no job, never a refusal; a blocker clears on `closed`, and on `done` or `dropped` from an older peer (#957 F3, python-dev-03's j270) |

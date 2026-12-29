@@ -590,7 +590,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
-- A 2026-12-28 — §6 states scheduled-red: one job per failed job of a red scheduled run, covering that red in any state but done or dropped; a red after a drop or a done files a new job.
+- A 2026-12-28 — §6 states scheduled-red: one job per red scheduled run, naming each failed job no open job covers, and covering those in any state but done or dropped; a red after a drop or a done files a new job.
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -1121,6 +1121,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
 - A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
 - A 2026-12-18 — idle sweep: a 15-minute user timer runs tidy --idle, removing build output no process holds and unchanged 3 h (15 min under 10% free), open jobs ignored (r10).
+- A 2026-12-28 — job-state answers its request's sender an open state or `closed` (done and dropped alike), anyone else `absent`, never a refusal; a blocker clears on `closed`, or `done`/`dropped` from an older peer (r8).
 - Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline, idle sweep, tidy --idle.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)

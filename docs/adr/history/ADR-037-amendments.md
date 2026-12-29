@@ -309,3 +309,7 @@ Written by fabric-coordinator as job j1393.
 Rejected: a run triggered by the coordinator's disk alarm on every account, since a walk of 100 GB must not share the control agent's loop and a cross-account push adds a path that can fail; each timer run reads the disk itself, so a low disk is answered within 15 minutes. Accepted cost: a `node_modules` installed over 3 hours ago in a quiet checkout is removed too, and reinstalled when next needed.
 
 Built by python-dev-02 as j250 (#908, its bootstrap install folded on #906). Written by fabric-coordinator as job j1556.
+
+### Amendment 2026-12-28 — job-state tells a closed job as `closed`, and a non-sender `absent`
+
+Review of #957 (F3) found ADR-029 rule 4 claiming `job-state` told nothing a relay-token holder could not already obtain, while the op told `done` from `dropped` and refused a non-sender, so that a refusal said the job existed. The owner chose on 2026-12-28 to narrow the answer: the request's sender is told an open state or `closed`, done and dropped alike, and any other asker `absent`, the answer for no job, never a refusal. A blocker clears on `closed`, and still on `done` or `dropped` from a peer not yet upgraded. A `request:` blocker is a REQUEST this login sent, so it asks as the sender. That the sender is unverified, and what an asker who writes the sender's address still learns, is left open as a deferred finding of #957 (F3). Rule 8 here said the old answer until re-review of #957 (F12). Built by python-dev-03 as j270 (folded on #957). Written by fabric-coordinator as job j1693.
