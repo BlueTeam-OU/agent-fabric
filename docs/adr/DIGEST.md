@@ -312,6 +312,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   interrupted (entry kept, process gone, no `fresh` marker); a SessionEnd
   that is not a clean exit keeps the entry; unknown never resumes;
   `--fresh` starts new (rule 4).
+- A 2026-12-28 — an unclean SessionEnd keeps the entry only when it names
+  a pid, and any session's next write prunes it as dead; with no pid it
+  is removed, so the next launch reads a clean end (rule 4).
 - Keywords: interrupted session, --fresh, SessionEnd reason, coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
@@ -587,6 +590,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
+- A 2026-12-28 — §6 states scheduled-red: one job per red scheduled run, naming each failed job no open job covers, and covering those in any state but done or dropped; a red after a drop or a done files a new job.
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -887,6 +891,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-22 — `tokens` gains `days_series` per UTC day and the
   account at request time (`account_log`, else `unknown`), cache use,
   `concurrency`; `--by day|account`; older agentd reads `unknown` (§2).
+- A 2026-12-28 — `clone` gets its §2 row (one `project` argument, clone or
+  present, then bootstrap, restart deferred; statuses cloned, present, failed,
+  refused; a renamed id cloned under its current one); `job-state` says `closed`
+  for done and dropped, and `absent` to any asker but the request's sender,
+  whether the job exists or not (rule 4).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
@@ -1112,6 +1121,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
 - A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
 - A 2026-12-18 — idle sweep: a 15-minute user timer runs tidy --idle, removing build output no process holds and unchanged 3 h (15 min under 10% free), open jobs ignored (r10).
+- A 2026-12-28 — job-state answers its request's sender an open state or `closed` (done and dropped alike), anyone else `absent`, never a refusal; a blocker clears on `closed`, or `done`/`dropped` from an older peer; on a REQUEST only received, `absent` is a board not read (r8).
 - Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline, idle sweep, tidy --idle.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
@@ -1339,9 +1349,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
 - A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - A 2026-12-10 — CI's signing check reads the operator checkout too, same step; with no operator it answers exit 4, set aside where gated elsewhere; a named operator without signing.json refuses, exit 1 (r7).
-- A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
+- A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI probes set AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, tests/stripped_run.py's ci_env sets it for every file it runs, and each such check says it was skipped.
 - A 2026-12-13 — step D: unexported, operator_root() is the login's clone <home>/projects/blueteam-fabric (home from the password database); no engine tree selects it; indexes link the operator's files through ../blueteam-fabric/, readers take the old spelling until re-rendered; operator/ and its shims leave agent-fabric (§5 rule 1).
 - A 2026-12-24 — rules 9, 7: arm.py's import closure is judged in agent-fabric's authority step by main's arm_closure_boundary.py against the operator's arm.json, the branch read as data, links refused; rule 7 lists it and branch_size among the checkout's readers.
+- A 2026-12-28 — rule 9: the marker is set by the CI probes and by tests/stripped_run.py's ci_env for every file it runs, not by a probe alone.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,

@@ -16,7 +16,8 @@ What an interrupted session leaves, read back on Claude Code 2.1.332 (2026-12-27
 So the rule is the entry's: **the last session, the binding's `session`, has an entry in session-state.json whose process is
 gone** — and not a restart marker that says fabric-fresh ended it on purpose. An entry whose process is alive is a session
 running, never an interrupted one; no entry is a clean exit; an entry that names no process, or a file that cannot be read, is
-unknown, and unknown is never "interrupted": the launch starts fresh, as it did before this rule, and says why.
+unknown, and unknown is never "interrupted": the launch starts fresh, as it did before this rule, and says why. An
+interrupted session whose entry named no pid leaves no entry (the hook drops it) and reads as a clean end.
 
 The record must be read before the new session starts: its SessionStart hook rewrites the binding's `session` and prunes the dead
 entries of session-state.json.

@@ -27,22 +27,24 @@ CONTRACT, frozen from jobs.mjs:
                              {"status": "added" or "listed", "job", ["warning"]} or
                              {"status": "refused", "reason"}
   job_state(request, home, root, run)
-                             {"status": "ok", "id", "state"} (state: a job state, or "absent")
+                             {"status": "ok", "id", "state"} (state: a job state, "closed", or "absent")
                              or {"status": "refused", "reason"}
 
 JOB-STATE (PUBLIC, control/ops PUBLIC_OPS): a placed account asks this
 account about exactly one job, by `args` {job: "j<n>"} or {request: "<message
 id>"} (the job whose title ends "(REQUEST <id>)", work/request_title.py),
 and gets that job's id and state: queued, active, paused, blocked,
-delivered, done, dropped, or "absent" when the list holds no such job. It
-never carries a title, a list or another job.
+delivered, "closed" (done or dropped, never told apart: which of the two it
+was is the owner's own business, and the channel does not show it), or
+"absent". It never carries a title, a list or another job.
 WHO MAY ASK: the sender of the REQUEST the job was taken from, the job's
 `source.from`, and only of a job whose source kind is `request` (a job from a
-pool, an owner or self is asked of by nobody, though it may carry a `from`);
-any other asker is refused, the same words for every job that
-exists, so a refusal names nothing. "absent" is said to anyone: an id with no
-job carries nothing to protect, and a job that left the list reads as closed
-only to a waiter that saw it open (jobsparts/blockers.py).
+pool, an owner or self is asked of by nobody, though it may carry a `from`).
+For any other asker a job that exists answers "absent", the very answer of an
+id with no job, so the answer tells a token holder nothing that `jobs` or the
+channel did not already show: not that the job exists, and not how it ended. A
+job that left the list reads as closed only to a waiter that saw it open
+(jobsparts/blockers.py).
 WHAT IS NOT CHECKED, and why: the second reader the owner's request allowed,
 a login that names the job in its own blocker. A blocker is held in that
 login's own job list and in no record this account can read (the state stream
@@ -304,5 +306,7 @@ def job_state(request: dict, home: str | None = None, root: str | None = None, r
     source = found.get("source")
     sender = source.get("from") if isinstance(source, dict) and source.get("kind") == "request" else None
     if not (isinstance(asker, str) and isinstance(sender, str) and sender == asker):
-        return {"status": "refused", "reason": "job-state answers the sender of the request the job was taken from"}
-    return {"status": "ok", "id": found.get("id"), "state": found.get("state")}
+        # The same answer as no job at all (see WHO MAY ASK): a refusal would tell the asker the job exists.
+        return {"status": "ok", "id": args.get("job"), "state": "absent"}
+    state = found.get("state")
+    return {"status": "ok", "id": found.get("id"), "state": "closed" if state in ("done", "dropped") else state}
