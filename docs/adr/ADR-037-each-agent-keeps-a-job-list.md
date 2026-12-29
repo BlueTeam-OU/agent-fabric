@@ -198,8 +198,9 @@ Why these choices:
    and it carries no title, list or other job. A state, `closed` or
    `absent` stands where the board's row did: `closed` clears the
    blocker, and so do `done` and `dropped` from a peer not yet
-   upgraded; a `request:` blocker is this login's own REQUEST, so its
-   asker is the sender. A refusal is a board not read, so a `job:`
+   upgraded. `absent` ends a `request:` wait only on a REQUEST this
+   login sent; on one it only received, where the op tells it nothing,
+   `absent` is a board not read. A refusal is a board not read, so a `job:`
    blocker stays unknown and a `request:` one reads the REPLY's body; an
    op that cannot be asked at all falls back to the board (A 2026-12-28). A `job:` blocker on this
    login's own list (`job:<me>/j<n>`) is read from that list as stored,
