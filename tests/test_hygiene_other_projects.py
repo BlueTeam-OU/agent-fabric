@@ -48,7 +48,9 @@ WITHHELD = ["alpha.docs", "alpha-docs-site", "beta", "beta-svc", "betaold", "gam
 KEPT = [OWN, "alpha-app", layout.FABRIC_PROJECT_ID, layout.OPERATOR_PROJECT_ID, "operator-data",
         "acme-settings", "x-settings",
         # Only whole tokens: a name inside a longer word is not the name.
-        "betamax", "subgamma", "gamma2", "deltacore"]
+        "betamax", "subgamma", "gamma2", "deltacore",
+        # "_" joins a token, as it does to \b: an identifier or a path segment that contains a name is code.
+        "beta_client", "gtfs_beta", "tools/gtfs_gamma/feed.py", "DELTA_CORE_URL"]
 
 
 def main() -> int:
@@ -196,6 +198,9 @@ def main() -> int:
         refused("has no \"projects\" object of objects", asking)
         write(registry, {"projects": {"beta": "x"}})
         refused("has no \"projects\" object of objects", asking)
+        for field, value in (("renamed_from", "bxa"), ("remotes", "https://git.example/org/beta.git"), ("moved_from", {})):
+            write(registry, {"projects": {**REGISTRY["projects"], "beta": {field: value}}})
+            refused(f"gives 'beta' a {field} that is not a list", asking)
         os.remove(registry)
         hyg(OWN, plain)
         check("no key and no registry: loads", shape(for_project=OWN) == before[1])

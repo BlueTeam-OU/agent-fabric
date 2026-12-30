@@ -477,7 +477,18 @@ withheld everywhere else — the fabric's corpus and every other project.
 own slices only, and every other project's slices may say it (gzapp's
 corpus stays valid wherever the app runs, while a brand's may be about
 a real place); the fabric's domain slices, read in every project, still
-withhold it. The fabric's own list may not use either scope, and a list that cannot be
+withhold it.
+
+A project's list may also carry `"other_projects": {"allow": [...]}`:
+every other project the registry holds is withheld in that project's own
+slices — its id, its former ids and its repositories' names, derived at
+each load so a project registered tomorrow is withheld too — except the
+fabric, the operator, its own client's settings project and the ids in
+`allow`, which names the projects it really works with. It holds in no
+other set: the fabric's domain slices may name any project. A list that
+asks for it with no readable registry, or allows an id the registry does
+not know, is refused like a broken list (agent-fabric ADR-013 §2).
+The fabric's own list may not use either scope, and a list that cannot be
 read, or carries a key or flag it does not know, stops the drain and is
 a lint finding: nothing is judged clean against a broken list. A
 substitution note names the entry's label and the place, never the text

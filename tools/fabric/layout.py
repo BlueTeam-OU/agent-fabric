@@ -717,6 +717,12 @@ def _other_projects_pattern(path: str, owner: str, spec: object) -> tuple | None
     projects = registry.get("projects") if isinstance(registry, dict) else None
     if not isinstance(projects, dict) or not all(isinstance(e, dict) for e in projects.values()):
         raise HygieneError(f"{where} needs the projects registry, and {registry_path} has no \"projects\" object of objects")
+    # names() reads these as lists: a string there would be iterated letter by letter and withhold "a" everywhere.
+    for pid, entry in projects.items():
+        for field in ("renamed_from", "remotes", "moved_from"):
+            if entry.get(field) is not None and not isinstance(entry[field], list):
+                raise HygieneError(f"{where} needs the projects registry, and {registry_path} gives {pid!r} a "
+                                   f"{field} that is not a list")
     # Current ids only: an old id allowed would be the stale spelling this key exists to stop trusting.
     strays = [a for a in allow if a not in projects]
     if strays:
@@ -755,11 +761,13 @@ def _other_projects_pattern(path: str, owner: str, spec: object) -> tuple | None
         # the text around it spells the exempt name: refusing equal names alone left "another project.docs" behind.
         guards = []
         for e in sorted(exempt):
-            for m in re.finditer(r"(?<![a-z0-9])" + re.escape(n.lower()) + r"(?![a-z0-9])", e):
+            for m in re.finditer(r"(?<![a-z0-9_])" + re.escape(n.lower()) + r"(?![a-z0-9_])", e):
                 head, tail = e[:m.end()], e[m.end():]
-                guards.append(f"(?!(?<={re.escape(head)}){re.escape(tail)}(?![A-Za-z0-9]))")
+                guards.append(f"(?!(?<={re.escape(head)}){re.escape(tail)}(?![A-Za-z0-9_]))")
         alternatives.append(re.escape(n) + "".join(guards))
-    compiled = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(alternatives) + r")(?![A-Za-z0-9])", re.I)
+    # "_" is a token character as it is to \b in the engine's own patterns: an identifier or a path segment that only
+    # contains a project's name (beta_client, tools/gtfs_beta/) is code, not a citation (memory/README.md, Hygiene).
+    compiled = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(alternatives) + r")(?![A-Za-z0-9_])", re.I)
     return (compiled, spec.get("label") or OTHER_PROJECTS_LABEL, spec.get("refer_as") or OTHER_PROJECTS_REFER_AS)
 
 
