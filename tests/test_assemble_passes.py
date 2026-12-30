@@ -808,6 +808,185 @@ def test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_
     assert "dropped earlier under this stamp" not in proc.stderr, proc.stderr
 
 
+# --- the second guard: a claim that brings back a LINE a curation took out (j273) ---
+
+KEPT = "The finding stays as the first curation left it, in the first paragraph."
+GONE = "A second line that a later review found wrong and took out of the section."
+TAIL = "A third paragraph, long enough to count, stays after the curation too."
+LONG = "Original text of the finding that the author wrote and a later curation re-wrapped across more lines."
+
+
+def removing(line: str):
+    def curate(path: str) -> None:
+        text = ta.read(path).replace(f"{line}\n\n", "", 1)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    return curate
+
+
+def three_paragraphs() -> dict:
+    return claim("t", "Status v1 of the thing", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h1")
+
+
+def curated_three(tmp: str, curate=None, original: dict | None = None):
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", [original or three_paragraphs()])
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    wc = ta.working_copy(out)
+    git(wc, "init", "-q")
+    git(wc, "add", "-A")
+    git(wc, "commit", "-q", "--no-verify", "-m", "drain")
+    (path,) = slice_files(wc)
+    (curate or removing(GONE))(path)
+    git(wc, "add", "-A")
+    git(wc, "commit", "-q", "--no-verify", "-m", "review answer")
+    return drain, claims_dir, out, path
+
+
+def listed_rows(out: str) -> list[str]:
+    return json.loads(ta.read(ta.report_path(out)))["superseded_harvests"]
+
+
+def test_a_same_agent_update_that_carries_a_curated_out_line_is_not_written(tmp: str) -> None:
+    drain, claims_dir, out, path = curated_three(tmp)
+    curated = ta.read(path)
+    assert GONE not in curated and KEPT in curated, "precondition: the curation removed the line"
+    update = claim("t", "A retitled status of the thing", f"{KEPT}\n\n{GONE}\n\n{TAIL}\n\nA new paragraph the author added since the drain.", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == curated, "the update was written over the curated section"
+    rows = [n for n in listed_rows(out) if "memory 't'" in n and "not written" in n]
+    assert len(rows) == 1 and "second line that a later review found wrong" in rows[0] and "merge_target" in rows[0], rows
+    records = json.loads(ta.read(ta.report_path(out)))["obsolete_memories"]
+    assert [r["memory"] for r in records] == ["t"] and records[0]["heading"] == "A retitled status of the thing", records
+
+
+def test_the_same_update_without_the_curated_out_line_is_written(tmp: str) -> None:
+    """The positive control of the case above: the line is the only difference."""
+    drain, claims_dir, out, path = curated_three(tmp)
+    update = claim("t", "A retitled status of the thing", f"{KEPT}\n\n{TAIL}\n\nA new paragraph the author added since the drain.", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    text = ta.read(path)
+    assert "A new paragraph the author added" in text and "A retitled status of the thing" in text and GONE not in text, text
+    assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+
+
+def test_a_merge_target_names_the_older_text_and_is_written(tmp: str) -> None:
+    drain, claims_dir, out, path = curated_three(tmp)
+    update = claim("t", "A retitled status of the thing", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h4", "Status v1 of the thing")
+    ta.set_claims(claims_dir, "alpha", [update])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert GONE in ta.read(path), "the author named the section: the older text is theirs to write"
+    assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+
+
+def rewrap(path: str) -> None:
+    text = ta.read(path).replace(LONG, LONG.replace(" that the author", "\nthat the author").replace(" a later", "\na later"))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def test_a_curation_that_only_rewraps_does_not_hold_a_later_update_of_the_text(tmp: str) -> None:
+    original = claim("t", "Status v1 of the thing", f"{LONG}\n\n{TAIL}", "h1")
+    for wrapping in ("as the curation left it", "as the author wrote it"):
+        with tempfile.TemporaryDirectory() as sub:
+            drain, claims_dir, out, path = curated_three(sub, rewrap, original)
+            assert "\nthat the author" in ta.read(path), "precondition: the curation re-wrapped the paragraph"
+            text = LONG.replace(" that the author", "\nthat the author").replace(" a later", "\na later") if wrapping.startswith("as the curation") else LONG
+            update = claim("t", "A retitled status of the thing", f"{text}\n\n{TAIL}\n\nA new paragraph the author added since the drain.", "h4")
+            ta.set_claims(claims_dir, "alpha", [update])
+            proc = ta.run_assemble(drain, claims_dir, out)
+            assert proc.returncode == 0, proc.stderr
+            assert "A new paragraph the author added" in ta.read(path), f"held, the text {wrapping}"
+            assert not [n for n in listed_rows(out) if "memory 't'" in n], (wrapping, listed_rows(out))
+
+
+def test_a_new_line_no_commit_held_and_a_short_label_are_never_reinstated(tmp: str) -> None:
+    drain, claims_dir, out, path = curated_three(tmp, removing("**Why:**"), claim("t", "Status v1 of the thing", f"{KEPT}\n\n**Why:**\n\n{TAIL}", "h1"))
+    update = claim("t", "A retitled status of the thing", f"{KEPT}\n\n**Why:**\n\n{TAIL}\n\nA new paragraph the author added since the drain.", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    assert "A new paragraph the author added" in ta.read(path), "a bold label alone held the update"
+
+
+def test_the_curated_out_clause_of_a_retitled_rewrite_holds_it(tmp: str) -> None:
+    """The shape of the 2026-12-28 drain of a project (the first of its two cases), in invented words: the memory was
+    distilled twice, a curation cut the tail clause of one sentence ("with the earlier rounds as `previous_findings`") and
+    left the rest, and the same agent's rewrite, under a new title and with a new paragraph, kept the clause."""
+    head = "After folding main into a branch, a review range from before the fold lists paths the branch did not change"
+    cut = ("**How to apply:** once main is folded, the range is `origin/main..HEAD`, which holds the branch's own\n"
+           "changes only; a re-review reads the earlier round from its last posted review. Fold first, then review once.")
+    old = cut.replace("; a re-review reads the earlier round from its last posted review.",
+                      ", with the earlier rounds as `previous_findings`.")
+    first = "I re-reviewed from a base older than the fold. The range then listed thirty-four paths main had brought in."
+    rewrite = (f"{first}\n\n{old}\n\n**Update:** the brief now refuses a re-review whose range does not start at the last "
+               "posted review's head, so a fresh review over the new range starts a chain of its own.")
+    assert "previous_findings" in old and "previous_findings" not in cut, "precondition"
+
+    def curate(path: str) -> None:
+        text = ta.read(path).replace(old, cut)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    drain, claims_dir, out, path = curated_three(tmp, curate, claim("t", head, f"{first}\n\n{old}", "h1"))
+    curated = ta.read(path)
+    assert cut in curated, "precondition: the curation was applied"
+    ta.set_claims(claims_dir, "alpha", [claim("t", "After folding main, a re-review range lists main's paths; start a fresh review", rewrite, "h4")])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == curated, "the retitled memory was written over the curated section"
+    rows = [n for n in listed_rows(out) if "memory 't'" in n and "not written" in n]
+    assert len(rows) == 1 and "previous_findings" in rows[0], rows
+    ta.set_claims(claims_dir, "alpha", [claim("t", "After folding main, a re-review range lists main's paths; start a fresh review",
+                                              rewrite.replace(old, cut), "h4")])
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    assert "posted review's head" in ta.read(path) and "previous_findings" not in ta.read(path), "the control: without the clause it is written"
+
+
+def test_a_line_another_section_lost_is_not_reinstated_by_a_claim_for_this_one(tmp: str) -> None:
+    two = [claim("t", "Alpha status of the thing", f"{KEPT}\n\n{TAIL}", "h1"),
+           claim("t", "Beta notes on another matter", f"A beta paragraph that stays.\n\n{GONE}\n\nAnother beta paragraph that stays.", "h4")]
+    if True:
+        drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+        ta.with_agents(drain, AGENTS)
+        ta.set_claims(claims_dir, "alpha", two)
+        assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+        wc = ta.working_copy(out)
+        git(wc, "init", "-q")
+        git(wc, "add", "-A")
+        git(wc, "commit", "-q", "--no-verify", "-m", "drain")
+        (path,) = [f for f in slice_files(wc) if GONE in ta.read(f)]
+        removing(GONE)(path)
+        git(wc, "add", "-A")
+        git(wc, "commit", "-q", "--no-verify", "-m", "review answer")
+        assert GONE not in ta.read(path), "precondition"
+        update = claim("t", "Alpha status of the thing", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h6")
+        ta.set_claims(claims_dir, "alpha", [update])
+        proc = ta.run_assemble(drain, claims_dir, out)
+        assert proc.returncode == 0, proc.stderr
+        assert GONE in "".join(ta.read(f) for f in slice_files(wc)), "the line is Beta's, never Alpha's, and was held"
+        assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+
+
+def test_what_counts_as_a_unit(_tmp: str) -> None:
+    sys.path.insert(0, os.path.join(HERE, "..", "tools", "fabric"))
+    from assembler import shapes
+    text = ("**Why this was curated out of the section:**\n\nShort one.\n\nA first sentence that is long enough. A second sentence that is "
+            "long enough too,\nwrapped over two lines.\n\n- a list item long enough to count as one\n- another list item long enough\n\n"
+            "| a | table row long enough to count |\n\n```\ncode line long enough to be counted\n```\n\n"
+            "*References: a-very-long-reference-name, another*\n\n*Anchors: `x:y::z`, `x:y::w`*\n\n*Observed 2026-10-25 (devex-tooling)*\n")
+    assert shapes.section_units(text) == [
+        "A first sentence that is long enough.", "A second sentence that is long enough too, wrapped over two lines.",
+        "a list item long enough to count as one", "another list item long enough", "| a | table row long enough to count |",
+        "code line long enough to be counted"], shapes.section_units(text)
+    wrapped = text.replace("long enough too,\nwrapped", "long enough\ntoo, wrapped")
+    assert shapes.section_units(wrapped) == shapes.section_units(text), "a re-wrap moved a unit"
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -850,6 +1029,14 @@ def main() -> int:
         test_a_replay_of_the_dropping_bundle_under_its_stamp_without_decisions_raises_nothing,
         test_the_refusal_lists_a_claim_dropped_under_its_stamp_that_the_heading_key_would_reach,
         test_a_carried_pivot_does_not_take_a_heading_key_answer_given_for_another_pair,
+        test_a_same_agent_update_that_carries_a_curated_out_line_is_not_written,
+        test_the_same_update_without_the_curated_out_line_is_written,
+        test_a_merge_target_names_the_older_text_and_is_written,
+        test_a_curation_that_only_rewraps_does_not_hold_a_later_update_of_the_text,
+        test_a_new_line_no_commit_held_and_a_short_label_are_never_reinstated,
+        test_the_curated_out_clause_of_a_retitled_rewrite_holds_it,
+        test_a_line_another_section_lost_is_not_reinstated_by_a_claim_for_this_one,
+        test_what_counts_as_a_unit,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}
