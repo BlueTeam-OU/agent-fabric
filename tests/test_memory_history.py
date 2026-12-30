@@ -133,6 +133,20 @@ def main() -> int:
         e = read(corpus, sess, ident(corpus, "rule E"), history=True)
         check("a heading changed by a commit that left the drain report as it was is not called created: the walk says it cannot tell",
               "not followed further back" in e and "never replaced" not in e and "wrote no readable drain report" in e, e)
+        import committed_tree  # noqa: E402
+        real_git = committed_tree.git
+
+        def failing_parent_lookup(directory, args, timeout, stdin=None):
+            if any(str(a).endswith("^1") for a in args):
+                raise committed_tree.CommittedTreeError("git did not run (test)")
+            return real_git(directory, args, timeout, stdin)
+        committed_tree.git = failing_parent_lookup
+        try:
+            broken = read(corpus, sess, ident(corpus, "rule E"), history=True)
+        finally:
+            committed_tree.git = real_git
+        check("a git failure reading the parent's report is not read as 'no report there': the reply says history is not available, never 'first written'",
+              "not available" in broken and "never replaced" not in broken and "first written" not in broken, broken)
         write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule E": "C new, by hand", "rule H": "added by a drain"}))
         write(wc, f"{CORPUS}/last-drain-report.json", json.dumps({"retitles": []}))
         commit(wc, "2026-12-21T12:00:00")
