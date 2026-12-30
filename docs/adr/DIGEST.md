@@ -71,7 +71,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | the reviewer's own accuracy; calibrating the review class; owner labels; seeded defects; a review routing change's evidence | ADR-066 |
 | one owning module per mechanism; a reimplementation; tools/fabric/mechanisms.json; a checker and its exceptions | ADR-067 |
 | the fabric command; fabric <noun> <verb>; fabric help; one front door for the bin/ commands; a second spelling of a guarded command | ADR-068 |
-| gateway failover alternatives; plan schema 2; session-level failover; a model served in place of the routed one; failover.json | ADR-072 |
+| gateway failover alternatives; plan schema 2; session-level failover; a model served in place of the routed one; failover.json; hold_idle_seconds, a route hold | ADR-072 |
 
 ### ADR-000 — The enduring organization (Accepted)
 
@@ -1952,7 +1952,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   required engine; a served divert is named on the review (§5 rules 4, 5).
 - The Codex review's plan declares none; failure class and health stay the
   gateway's (§5 rules 7, 9).
-- Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
+- A 2026-12-30 — a route with `failover` holds the alternative for the prompt cache's lifetime where its entry names one, read by a live check; none on the review's model's route, so none for the default session sharing it (§5 rule 10).
+- Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health, hold_idle_seconds, route hold, prompt cache lifetime.
 
 ### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts; the hypervisor account is fenced with production (Accepted)
 

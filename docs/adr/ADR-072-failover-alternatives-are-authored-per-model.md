@@ -180,15 +180,43 @@ its order the route's order is what keeps the shared route lawful.
 9. **The gateway decides the rest.** Which failure moves a request, the
    health thresholds and times, and the failure class a further attempt
    admits are the gateway's (gateway ADR-006, ADR-007); this record adds
-   nothing a plan could say about them.
+   nothing a plan could say about them but the hold of rule 10.
+10. **A hold keeps a session's prompt cache (A 2026-12-30).** A route that
+   carries `failover` under rule 3 also carries
+   `failover.hold_idle_seconds` (gateway ADR-007 §2.9 and rule 28) when
+   its model's entry in `routing/policies/failover.json` names one, for
+   the session's route and every class's alike; without one it carries
+   none. The value is the lifetime of the prompt cache the route's
+   requests ask for, an integer from 1 to 3600, authored per provider and
+   routed model beside the entry's alternatives, and admitted only with a
+   live check under `docs/live-checks/` that read, through the gateway,
+   the cache lifetime the harness's requests on that model ask for; where
+   they ask for more than one, the longest. A harness pin that changes
+   the lifetime re-opens the check, as rule 2's changes do. The route of
+   the model the review class resolves to (rule 4) carries no hold: a
+   hold would keep reviews on a divert after the routed model is healthy
+   again, and ADR-055 rule 3 allows a divert only narrowly. That route is
+   shared, so where the default session rides the review's model (on the
+   anthropic column, `claude-opus-5-5`), the default session has no hold
+   either; the strictest user binds a shared route (§4). Lint refuses a
+   hold on the review model's entry, a value outside 1 to 3600 or not an
+   integer, and a hold that names no live check. The key is written only
+   in a schema 2 plan under rule 6: the first released gateway listing
+   schema 2, 0.4.0, also reads the key, and the fleet installs releases
+   only, by version and digest. A build that lists schema 2 and refuses
+   the key refuses the plan (exit 3) and the launch stops; nothing is
+   served without it unnoticed.
 
 ## 6. Consequences
 
 - A capacity spell on a model with an entry no longer fails every request
   of the sessions riding it: the gateway sets the model aside and serves
-  from the next, and comes back on its own probe.
+  from the next, and comes back on its own probe; on a route with a hold
+  (rule 10), only once the route has been idle that long, or a new plan
+  generation starts.
 - A session may be answered by a model it was not launched on, for as long
-  as the gateway's health keeps its own aside. The harness still believes
+  as the gateway's health keeps its own aside or the route's hold keeps the
+  alternative (rule 10). The harness still believes
   its launched model; the response and the transcript name the one that
   served.
 - The review may divert without a run choosing to, under rule 3's
@@ -230,6 +258,10 @@ checks rule 5 rests on: a review-subagent transcript records each
 response's model on the anthropic column (seen on a recent review,
 not yet on the gateway path), and how OpenRouter's response
 spells the model against the composite selector (not yet read).
+The hold (rule 10) joins that build: its key in the file, its lint, the
+compiler writing it, and per model a live check of the cache lifetime
+the harness asks for; none is built, so no generated plan carries a hold
+(A 2026-12-30).
 
 ## References
 
@@ -237,8 +269,18 @@ spells the model against the composite selector (not yet read).
   (the account switch), ADR-053 (the second review engine), ADR-055 (model
   availability, rules 1, 3, 4, 7 and §7).
 - agent-fabric-gateway ADR-004 rule 17, ADR-006 §2.7, §8 and rules 15, 16,
-  18, 20, ADR-007 §2.3, §2.4, §2.7 and §8, and
-  `architecture/contracts/plan-v0/README.md` "Schema 2".
+  18, 20, ADR-007 §2.3, §2.4, §2.7, §2.9, §8 and rule 28, and
+  `architecture/contracts/plan-v0/README.md` "Schema 2" and its "The
+  hold"; agent-fabric-gateway release 0.4.0 (2026-12-23), the first that
+  reads schema 2 and the hold.
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-072-amendments.md](history/ADR-072-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-30 | A hold keeps a session's prompt cache | §5 rule 10 (new), rule 9, §6, §8: a route with `failover` carries `hold_idle_seconds` where its entry names one, the cache lifetime a live check read; none on the review's model's route |
 - `tools/fabric/gateway_plan.py`, `routing/capabilities.json`,
   `routing/policies/availability.json`, `routing/policies/review-grade.json`,
   `policies/arming.json`.
