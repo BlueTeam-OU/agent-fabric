@@ -53,7 +53,10 @@ unset _FABRIC_LEASE_PIPE_IGNORED
 [[ "$(trap -p PIPE)" == *"''"* ]] && export _FABRIC_LEASE_PIPE_IGNORED=1
 py={prefix}/bin/fabric-python
 shim={directory}/cpu_shim.py
-[[ -x $py && -r $shim ]] || {{ echo "{tool}: the cpu lease shim is not installed at $shim; running /usr/bin/{tool} without a slot" >&2; exec /usr/bin/{tool} "$@"; }}
+# The fallback honours AGENT_FABRIC_CPU_TOOLS as cpu_shim.py reads it (empty counts as unset): a rustup account's
+# ~/.local/bin/cargo wrapper sets it, and /usr/bin/cargo would build without that account's toolchains and targets.
+real=${{AGENT_FABRIC_CPU_TOOLS:-/usr/bin}}/{tool}
+[[ -x $py && -r $shim ]] || {{ echo "{tool}: the cpu lease shim is not installed at $shim; running $real without a slot" >&2; exec "$real" "$@"; }}
 exec "$py" -I "$shim" {tool} "$@"
 """
 
