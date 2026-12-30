@@ -15,6 +15,16 @@ from assembler.shapes import report_home
 from assembler.targets import existing_sections, is_budget_part, slice_candidates, is_carried, topics_on_disk
 
 
+def claim_source_file(claim: dict[str, Any], topic: str) -> str:
+    """The memory file a claim was drawn from. A claim that names it (schema `source_file`) is believed; one that does not
+    falls back to its memory's topic, which is a guess a renamed frontmatter name makes wrong. A blank or non-string value
+    is no name, never a file called "None"."""
+    named = claim.get("source_file")
+    if isinstance(named, str) and named.strip():
+        return named
+    return f"{claim.get('topic') or topic}.md"
+
+
 def clip_description(run: Run, description: str, where: str) -> str:
     """The description is the retrieval cue an index shows; the schema
     caps it. A cue that runs on is clipped at a word boundary and the
@@ -709,8 +719,10 @@ def write_role(run: Run, role: str) -> None:
                 if len(claim["body"]) > limit:
                     run.oversized_details.append({
                         **ident,
-                        # The harvest names a claim's topic after the memory (its frontmatter name, else the file's stem).
-                        "source_file": f"{claim.get('topic') or topic}.md",
+                        # The distiller's own file name when the claim carries one (claims.schema.json source_file); else the
+                        # harvest names a claim's topic after the memory (its frontmatter name, else the file's stem), which
+                        # is the file's name only when the two agree.
+                        "source_file": claim_source_file(claim, topic),
                         "tokens": len(claim["body"]) // CHARS_PER_TOKEN,
                         "budget": run.args.budget,
                     })
