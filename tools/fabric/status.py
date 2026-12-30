@@ -70,7 +70,7 @@ session, binding_updated, launched_role, launch_prompt_digest, drift (a
 list or null), session_effort ({asked, reported, launched} or null),
 undrained_memories ({drainable, no_roles_class, oldest_ms, bound_days, since, dir} or null), obsolete_memories (a list of
 {file, memory, slice, heading, report, action} or null: this agent's own memory files a committed drain report names as
-replaced by a correction and not written; "update or delete" each, and it leaves the list), jobs
+replaced by a correction or taken out by a curation, and not written; "update or delete" each, and it leaves the list), jobs
 ({active, queued, blocked, delivered} or {error}), api ({provider, path,
 base_url_host, session_model, launch_profile, pins, credentials,
 claude_sign_in}), capabilities ({class: line}), engines ({"<provider> <class>":
@@ -291,7 +291,7 @@ def drain_reports(ctx, root, harvest):
 def obsolete_memories(ctx, root, read_report=read_report_file):
     """This agent's own memory files that a committed drain report names as obsolete, or None when it cannot be said.
 
-    A drain leaves a memory unwritten when a correction replaced its text, and names it in the report's
+    A drain leaves a memory unwritten when a correction replaced its text or a curation took it out, and names it in the report's
     `obsolete_memories`; the file stays in its author's home until the author updates or deletes it. The match is the
     harvest's own content hash (name + body), so a file changed since the drain is a different text and is not listed,
     and a row names this login on this host or it is not read at all: nobody's memory but the caller's. Both reports a

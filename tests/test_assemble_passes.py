@@ -1082,6 +1082,17 @@ def test_an_item_of_an_open_list_a_curation_took_out_is_still_held(tmp: str) -> 
     assert len(rows) == 1 and "Second reason" in rows[0], rows
 
 
+def test_a_nested_list_and_a_renumbered_list_stay_a_unit_per_item(_tmp: str) -> None:
+    sys.path.insert(0, os.path.join(HERE, "..", "tools", "fabric"))
+    from assembler import shapes
+    nested = ("- Steps for the release of the tool:\n1. tag the release in the repository\n2. push the tag to the remote\n"
+              "- Announce the release in the channel")
+    assert shapes.section_units(nested) == ["Steps for the release of the tool:", "tag the release in the repository",
+                                            "push the tag to the remote", "Announce the release in the channel"], shapes.section_units(nested)
+    skipped = "1. First thing without a stop here\n3. Third thing without a stop here"
+    assert shapes.section_units(skipped) == ["First thing without a stop here", "Third thing without a stop here"], shapes.section_units(skipped)
+
+
 def test_a_file_an_earlier_correction_was_applied_into_is_no_one_memorys_to_rewrite(tmp: str) -> None:
     """The collision pass writes a no-cue claim there as a new section (ADR-050 rule 11): nothing is replaced, nothing reinstated.
     The positive control is the same drain without the correction record, held."""
@@ -1156,6 +1167,7 @@ def main() -> int:
         test_a_list_straight_under_a_lead_in_line_is_a_unit_per_item,
         test_a_curation_that_only_rewraps_an_item_of_an_open_list_does_not_hold_a_later_update,
         test_an_item_of_an_open_list_a_curation_took_out_is_still_held,
+        test_a_nested_list_and_a_renumbered_list_stay_a_unit_per_item,
         test_a_file_an_earlier_correction_was_applied_into_is_no_one_memorys_to_rewrite,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).

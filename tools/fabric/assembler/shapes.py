@@ -427,22 +427,18 @@ def _opens_list(line: str) -> bool:
     return line.endswith((":", ".", "!", "?")) or bool(_LABEL.fullmatch(line))
 
 
-def _continues_list(line: str, last: str) -> bool:
-    """Whether the marker line `line` is the next item of the open list whose latest item began with the marker line `last`: the
-    same bullet character, or the next number (or the same one, as "1. 1. 1." lists do) with the same delimiter. Any other marker
-    inside an item ("to\n34. Then", "found\n+ x" in a "-" list) is a re-wrap's line break and the item runs on."""
-    now, before = _LIST_MARK.match(line), _LIST_MARK.match(last)
-    if not (now and before):
-        return False
-    a, b = now.group().strip(), before.group().strip()
-    if not a[0].isdigit() or not b[0].isdigit():
-        return a == b
-    return a[-1] == b[-1] and int(a[:-1]) - int(b[:-1]) in (0, 1)
+def _marker_kind(line: str) -> str:
+    """The kind of list marker a line opens with: one bullet character, or a number's delimiter ("1." and "34." are one kind)."""
+    mark = _LIST_MARK.match(line)
+    assert mark, line
+    word = mark.group().strip()
+    return "#" + word[-1] if word[0].isdigit() else word
 
 
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
 # A list marker after a stop, a colon or a bold lead-in starts a unit too, in the joined paragraph as _opens_list does line by
-# line: the two rules split at the same places, so a re-wrap moves no unit. Every unit loses a leading marker for the same reason.
+# line: the two rules split at the same places, so a re-wrap moves no unit, except that a re-wrap which puts a marker of a kind the
+# open list already uses at a line start is told from the next item by nothing (the list's items carry no closing stop). Every unit loses a leading marker for the same reason.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])|(?:(?<=[.!?:])|(?<=\*\*))\s+(?=(?:[-*+]|\d+[.)])\s)")
 
 
@@ -452,14 +448,15 @@ def section_units(text: str) -> list[str]:
     paragraph: list[str] = []
     fenced = False
     in_table = False
-    item = ""      # the marker line that opened the latest item of the open list
+    kinds: set[str] = set()      # the marker kinds that opened an item of the open list, nested sublists included
 
-    def flush() -> None:
-        nonlocal item, in_table
+    def flush(keep_list: bool = False) -> None:
+        nonlocal in_table
         if paragraph:
             found.extend(_LIST_MARK.sub("", " ".join(u.split())) for u in _SENTENCE_END.split(" ".join(paragraph)))
             paragraph.clear()
-        item = ""
+        if not keep_list:
+            kinds.clear()
         in_table = False
     for raw in text.split("\n"):
         line = raw.strip()
@@ -470,17 +467,17 @@ def section_units(text: str) -> list[str]:
             found.append(line)
         elif not line:
             flush()
-        # A list marker opens a unit at the start of a block, as the next item of an open list, or after a lead-in or a finished sentence
+        # A list marker opens a unit at the start of a block, with a kind of marker the open list already uses, or after a lead-in or a finished sentence
         # (_opens_list); a table row at the start of a block or inside a table. Elsewhere it is a re-wrap's line break inside
         # a sentence ("to\n34. Then", "slice\n- it never", "found\n| x"), and the paragraph runs on.
         elif line.startswith("|") and (not paragraph or in_table):
             flush()
             found.append(line)
             in_table = True
-        elif _LIST_MARK.match(line) and (not paragraph or _opens_list(paragraph[-1]) or (item and _continues_list(line, item))):
-            flush()
+        elif _LIST_MARK.match(line) and (not paragraph or _opens_list(paragraph[-1]) or _marker_kind(line) in kinds):
+            flush(keep_list=True)
             paragraph.append(_LIST_MARK.sub("", line))
-            item = line
+            kinds.add(_marker_kind(line))
         else:
             paragraph.append(line)
     flush()
