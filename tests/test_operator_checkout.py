@@ -634,7 +634,7 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
 
     def run_it(self, f: Fx, **extra: str) -> tuple[str, BaseException | None]:
         err, raised = io.StringIO(), None
-        # A session launched after a pull carries AGENT_FABRIC_PULLED=1 (launch.py re-execs with it) and
+        # A session launched after a pull carries AGENT_FABRIC_PULLED=<pulls>:<commit> (launch.py re-execs with it) and
         # AGENT_FABRIC_ALLOW_STALE is the owner's; both change the verdict's action, so the case owns them.
         # patch.dict restores whatever the runner had.
         with env(), mock.patch.dict(os.environ, extra), redirect_stderr(err), redirect_stdout(err), mock.patch.object(launch, "reexec", side_effect=self.Reexec):
@@ -668,14 +668,93 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertIsInstance(raised, self.Reexec)
         self.assertEqual(f.head(), pin)
 
-    def test_positive_control_a_pulled_marker_given_to_the_launcher_refuses_a_second_pull(self):
+    def test_a_target_that_moved_past_the_first_pass_is_pulled_again(self):
+        # 2026-12-09: the relaunch of a pulled launcher found the operator's pin five commits further on
+        # and was refused "still behind after a pull". Both the bare "1" an older launcher sets and the
+        # "<n>:<sha>" this one sets are a pull made, not a verdict.
+        for marker in ("1", None):
+            with self.subTest(marker=marker):
+                f = Fx(self)
+                first = f.engine_advance("two")
+                top = f.engine_advance("three")
+                value = marker or f"1:{first}"
+                said, raised = self.run_it(f, AGENT_FABRIC_PULLED=value)
+                self.assertIsInstance(raised, self.Reexec, said)
+                self.assertEqual(f.head(), top)
+                if marker is None:
+                    self.assertIn("pull 2 of at most", said)
+
+    def test_the_reexec_carries_the_count_and_the_commit_reached(self):
+        f = Fx(self)
+        top = f.engine_advance("two")
+        err = io.StringIO()
+        with env(), redirect_stderr(err), redirect_stdout(err), mock.patch.dict(os.environ, {"AGENT_FABRIC_PULLED": "1"}), \
+                mock.patch.object(launch, "reexec", side_effect=self.Reexec) as rx:
+            with self.assertRaises(self.Reexec):
+                launch.keep_fabric_current(f.engine, [])
+        self.assertEqual(rx.call_args[0][0]["AGENT_FABRIC_PULLED"], f"2:{top}")
+
+    def test_positive_control_the_bound_spent_refuses_another_pull(self):
         f = Fx(self)
         before = f.head()
         f.engine_advance("two")
-        said, raised = self.run_it(f, AGENT_FABRIC_PULLED="1")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"{launch.MAX_PULL_PASSES}:{before}")
         self.assertIsInstance(raised, launch.Refused)
         self.assertEqual(f.head(), before)
         self.assertIn("not relaunching again", str(raised))
+
+    def test_the_bound_is_enforced_across_a_chain_of_moving_targets(self):
+        f = Fx(self)
+        marker = ""
+        for n in range(launch.MAX_PULL_PASSES):
+            f.engine_advance(f"c{n}")
+            extra = {"AGENT_FABRIC_PULLED": marker} if marker else {}
+            err = io.StringIO()
+            with env(), mock.patch.dict(os.environ, extra), redirect_stderr(err), redirect_stdout(err), \
+                    mock.patch.object(launch, "reexec", side_effect=self.Reexec) as rx:
+                if not marker:
+                    os.environ.pop("AGENT_FABRIC_PULLED", None)
+                with self.assertRaises(self.Reexec):
+                    launch.keep_fabric_current(f.engine, [])
+            marker = rx.call_args[0][0]["AGENT_FABRIC_PULLED"]
+        f.engine_advance("one too many")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=marker)
+        self.assertIsInstance(raised, launch.Refused)
+        self.assertIn("not relaunching again", str(raised))
+
+    def test_the_bound_is_three_pulls_literally(self):
+        # The count is the contract the ADR-009 amendment will quote; written out so a changed constant is seen.
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"2:{before}")
+        self.assertIsInstance(raised, self.Reexec, said)
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"3:{before}")
+        self.assertIsInstance(raised, launch.Refused)
+
+    def test_a_mangled_marker_counts_as_the_bound_spent(self):
+        for bad in ("x", "0:abc", "-1:abc", ":abc", "\u00b2", "9" * 5000, "1:" + "z" * 40, "2:abc", "1000"):
+            with self.subTest(bad=bad):
+                f = Fx(self)
+                before = f.head()
+                f.engine_advance("two")
+                said, raised = self.run_it(f, AGENT_FABRIC_PULLED=bad)
+                self.assertIsInstance(raised, launch.Refused)
+                self.assertEqual(f.head(), before)
+                self.assertIn("cannot be read", str(raised))
+
+    def test_a_pull_that_leaves_head_unmoved_is_refused_not_relaunched(self):
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        with mock.patch.object(launch, "pull_ff", return_value=("ok", "")):
+            said, raised = self.run_it(f)
+        self.assertIsInstance(raised, launch.Refused, said)
+        self.assertEqual(f.head(), before)
+        self.assertIn("left HEAD", str(raised))
 
     def test_a_malformed_pin_ends_the_launch_and_moves_nothing(self):
         f = Fx(self)
