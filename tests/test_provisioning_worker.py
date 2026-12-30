@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -132,7 +133,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as etc, tempfile.TemporaryDirectory() as root:
         os.makedirs(f"{root}/runtime")
         with open(f"{root}/runtime/python.json", "w") as fh:
-            fh.write(open(f"{HERE}/runtime/python.json").read())
+            # A version no other file here carries, so a pin read from anywhere but this root cannot match the assertion below.
+            fh.write(json.dumps({**json.load(open(f"{HERE}/runtime/python.json")), "python": "9.8.7"}))
 
         def prepared(problem, *, rt=root):
             calls = []
@@ -169,6 +171,20 @@ def main() -> int:
                     fh.write(shape)
                 got = worker.pin_problem(odd)
                 check(f"a pin file of {shape} is a one-line problem, not a traceback", bool(got) and "unreadable" in got, str(got))
+        with tempfile.TemporaryDirectory() as pre:
+            pin = json.load(open(f"{HERE}/runtime/python.json"))
+            pin["builds"] = {platform.machine(): {"wheels": [{"sha256": "0"}]}}   # a wheel without name and version
+            os.makedirs(f"{pre}/runtime")
+            json.dump(pin, open(f"{pre}/runtime/python.json", "w"))
+            build = f"{pre}/lib/python-{pin['python']}+{pin['release']}~0123456789abcdef"
+            os.makedirs(f"{build}/bin")
+            open(f"{build}/bin/python3", "w").close()
+            os.makedirs(f"{pre}/bin")
+            os.symlink(f"{build}/bin/python3", f"{pre}/bin/fabric-python")
+            real_check = python_pin.check
+            with mock.patch.object(python_pin, "check", lambda p: real_check(p, prefix=f"{pre}/lib", link=f"{pre}/bin/fabric-python")):
+                got = worker.pin_problem(pre)
+            check("a pinned wheel without name or version is a one-line problem, not a KeyError", bool(got) and "unreadable" in got, str(got))
         with tempfile.TemporaryDirectory() as bad:
             stopped, text, calls, seen = prepared(None, rt=bad)
             check("an unreadable pin is a stop, never a pass: the check is not asked at all",

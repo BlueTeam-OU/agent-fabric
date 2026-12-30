@@ -28,6 +28,11 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             character.
   card      pre-commit also refuses, for EVERY committer, a commit that stages .agent-fabric/review-card.md over
             tools/fabric/review_card.py's CARD_CAP bytes. Exit 1, the size and the cap named.
+  corpus    pre-commit also refuses, for EVERY committer in every repository, a commit that writes under .agent-fabric/memory/
+            where the project's corpus is in the operator (the tree's pointer, or the registry beside the hooks), removes
+            that pointer while the registry does not return the project to the default, or, in the operator repository,
+            writes projects/<id>/memory/ its staged registry does not declare (guards/corpus_guard.py, ADR-075 §5 rule 5).
+            In the operator repository, projects/<id>/memory/ is guarded as .agent-fabric/ is in a managed project.
   secrets   pre-commit refuses, FIRST and for EVERY committer in every repository, a staged blob or path name that holds a
             value of the committing account's own secrets.env, and commit-msg a message that holds one
             (tools/fabric/guards/secret_values.py, ADR-012 §5 rule 9). Exit 1, the variable named, never the value.
@@ -88,9 +93,12 @@ sys.modules["fabric_cli"] = importlib.util.module_from_spec(_cli_spec)
 _cli_spec.loader.exec_module(sys.modules["fabric_cli"])
 from fabric_cli import checks as command_checks, table as command_table  # noqa: E402  a command is recognised through canonical(), as lint asks it (tools/fabric/cli/checks.py, ADR-068)
 import roots_bypass  # noqa: E402  the engine finds instance data only through roots, as lint asks it (tools/fabric/roots_bypass.py, ADR-045 §5 rule 1)
+import corpus_guard  # noqa: E402  where a project's corpus may be committed, as pre-push asks it (ADR-075 §5 rule 5)
 
 ITSELF = "agent-fabric itself"
 AGENT_FABRIC_DIR = ".agent-fabric/"
+OPERATOR_FENCE = ".agent-fabric/ and projects/<id>/memory/"
+OPERATOR_CORPORA = ":(glob)projects/*/memory/**"
 AMEND_PLACEHOLDER = "(amend or empty commit: the whole repository)"
 DEFAULT_OWNER = "fabric-coordinator"
 # The carve-out's pattern, verbatim what tools/fabric/guards/agent_fabric_dir_authority.py (CI's tripwire) holds too;
@@ -200,6 +208,14 @@ def same_repository(root: str) -> bool:
     return here == fabric
 
 
+def in_operator_repository(operator: str) -> bool:
+    """The commit is made in the operator repository whose clone is `operator`: that clone or a worktree of it, or another
+    clone of the same project, such as the checkout a drain commits in (assemble --operator)."""
+    if not os.path.isdir(operator):
+        return False
+    return same_repository(operator) or corpus_guard.is_operator_checkout(toplevel(), operator)
+
+
 def merge_head() -> str:
     r = _git("rev-parse", "-q", "--verify", "MERGE_HEAD")
     return r.stdout.strip() if r.returncode == 0 else ""
@@ -253,6 +269,11 @@ def guarded_change(fabric_root: str) -> tuple[str, list[str]]:
     itself = same_repository(fabric_root)
     what, prefix = (ITSELF, "") if itself else (AGENT_FABRIC_DIR, AGENT_FABRIC_DIR)
     scope = ["--", prefix] if prefix else []
+    operator = roots.operator_beside(fabric_root)
+    if not itself and in_operator_repository(operator):
+        # The operator repository holds the corpora of the projects that keep theirs there (ADR-075 §6): the same fence
+        # as a project's own .agent-fabric/, which is where those slices were.
+        what, scope = OPERATOR_FENCE, [*scope, OPERATOR_CORPORA]
     guarded = _names("diff", "--cached", "--no-renames", "--name-only", "--diff-filter=ACDMRT", *scope)
     head_of_merge = merge_head()
     if not head_of_merge:
@@ -837,11 +858,47 @@ def _check_secret_values(what: str, scan) -> None:
         raise Refuse(f"{what}: " + secret_values.refusal("this commit", found) + "\n  Not committed.")
 
 
+def _check_corpus_location(root: str) -> None:
+    """Whoever commits, in every repository: no slice into a tree whose project keeps its corpus in the operator, the pointer
+    not removed while the registry keeps it there, and in the operator repository no corpus its staged registry does not
+    declare (corpus_guard.refusals, agent-fabric ADR-075 §5 rule 5). The registry is the operator clone's beside the hooks,
+    as owner_role reads it; a commit that touches no corpus path is not asked about it."""
+    try:
+        changes = corpus_guard.name_status("diff", "--cached")
+    except corpus_guard.CannotJudge as e:
+        raise Refuse(f"pre-commit: cannot tell whether this commit writes a memory corpus ({e}) — not committed") from None
+    if not any(p == corpus_guard.POINTER or p.startswith(corpus_guard.CORPUS_PREFIX) or corpus_guard.OPERATOR_CORPUS.match(p)
+               for _s, p in changes):
+        return
+    top = toplevel()
+    operator = roots.operator_beside(root)
+    form, project = corpus_guard.form_of(roots.projects_registry(root=operator), top) if top else (None, None)
+    old = "HEAD"
+    if merge_head():
+        heads_path = _git("rev-parse", "--git-path", "MERGE_HEAD").stdout.strip()
+        staged = _git("write-tree")
+        try:
+            with open(heads_path, encoding="utf-8") as f:
+                heads = f.read().split()
+            if staged.returncode != 0:
+                raise OSError(staged.stderr.strip())
+            changes, old = corpus_guard.own_changes(["HEAD", *heads], staged.stdout.strip())
+        except (OSError, corpus_guard.CannotJudge) as e:
+            raise Refuse(f"pre-commit: cannot tell what this merge writes of its own in a memory corpus ({e}) — not committed") from None
+    before = corpus_guard.has_commit("HEAD") and corpus_guard.is_pointer(f"{old}:{corpus_guard.POINTER}")
+    after = corpus_guard.is_pointer(f":{corpus_guard.POINTER}")
+    forms = corpus_guard.staged_registry_forms() if in_operator_repository(operator) else None
+    lines = corpus_guard.refusals(changes, before, after, form, project, forms)
+    if lines:
+        raise Refuse("pre-commit: " + "\n  ".join(lines) + "\n  Not committed.")
+
+
 def pre_commit(root: str) -> int:
     _check_secret_values("pre-commit", secret_values.scan_staged)
     _check_decision_records(root)
     _check_hidden_unicode(root)
     _check_review_card()
+    _check_corpus_location(root)
     _check_state_writes(root)
     _check_context_reads(root)
     _check_evidence_caps(root)

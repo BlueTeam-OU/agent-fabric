@@ -63,7 +63,7 @@ done
 for v in OPENROUTER_API_KEY GH_TOKEN CLAUDE_BRIDGE_AUTH_TOKEN OPENAI_API_KEY CLAUDE_CODE_OAUTH_TOKEN DEMO_PORT_OFFSET; do
     echo "CLAUDE-HAS:$v=${!v+yes}"
 done
-for v in ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_BASE_URL AGENT_FABRIC_LAUNCH_SESSION_MODEL AGENT_FABRIC_LAUNCH_EFFORT AGENT_FABRIC_LAUNCH_PROVIDER AGENT_FABRIC_LAUNCH_PROFILE AGENT_FABRIC_LAUNCH_ROLE AGENT_FABRIC_LAUNCH_PROMPT_DIGEST AGENT_FABRIC_LAUNCH_CLAUDE_VERSION TZ AGENT_FABRIC_LAUNCH_TZ AGENT_FABRIC_OPERATOR_TZ AGENT_FABRIC_SEARCH_COUNTRY CLAUDE_CODE_DISABLE_TERMINAL_TITLE CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP TMPDIR AGENT_FABRIC_RESTARTING AGENT_FABRIC_PULLED; do
+for v in ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_BASE_URL AGENT_FABRIC_LAUNCH_SESSION_MODEL AGENT_FABRIC_LAUNCH_EFFORT AGENT_FABRIC_LAUNCH_CHANNEL AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE AGENT_FABRIC_LAUNCH_PROVIDER AGENT_FABRIC_LAUNCH_PROFILE AGENT_FABRIC_LAUNCH_ROLE AGENT_FABRIC_LAUNCH_PROMPT_DIGEST AGENT_FABRIC_LAUNCH_CLAUDE_VERSION TZ AGENT_FABRIC_LAUNCH_TZ AGENT_FABRIC_OPERATOR_TZ AGENT_FABRIC_SEARCH_COUNTRY CLAUDE_CODE_DISABLE_TERMINAL_TITLE CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP TMPDIR AGENT_FABRIC_RESTARTING AGENT_FABRIC_PULLED; do
     echo "CLAUDE-ENV:$v=${!v:-}"
 done
 '''
@@ -204,7 +204,7 @@ def main() -> int:
             # install-agent-files.sh is a shim for its module, which imports
             # fabric_writes (ADR-040 §5 rule 5).
             for f in ("routing.py", "workingcopy.py", "jobs.py", "layout.py", "launch_prompt.py",
-                      "install_agent_files.py", "fabric_writes.py", "launch_locale.py", "roots.py", "git.py", "gh.py", "gh_ledger.py", "registry_id.py", "hold_view.py", "by_path.py", "session_proc.py"):   # session_proc.py: jobsparts/base.py (leave_targets asks who the session is); by_path.py and work/: jobsparts/base.py loads the lifecycle owner; hold_view.py: jobsparts/base.py (the fleet hold); git.py and gh.py: jobsparts/vcs.py loads them (gh.py imports gh_ledger.py); registry_id.py: jobsparts/base.py
+                      "install_agent_files.py", "fabric_writes.py", "launch_locale.py", "roots.py", "corpus_place.py", "git.py", "gh.py", "gh_ledger.py", "registry_id.py", "hold_view.py", "by_path.py", "session_proc.py"):   # corpus_place.py: layout.py imports it; session_proc.py: jobsparts/base.py (leave_targets asks who the session is); by_path.py and work/: jobsparts/base.py loads the lifecycle owner; hold_view.py: jobsparts/base.py (the fleet hold); git.py and gh.py: jobsparts/vcs.py loads them (gh.py imports gh_ledger.py); registry_id.py: jobsparts/base.py
                 shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{fabric}/tools/fabric/")
             shutil.copytree(f"{ROOT}/tools/fabric/jobsparts", f"{fabric}/tools/fabric/jobsparts", ignore=shutil.ignore_patterns("__pycache__"))   # jobs.py's parts
             shutil.copytree(f"{ROOT}/tools/fabric/work", f"{fabric}/tools/fabric/work", ignore=shutil.ignore_patterns("__pycache__"))   # the owner of the lifecycle
@@ -362,15 +362,18 @@ def main() -> int:
                       "iaf.routing_run = lambda sub, *a, **k: run({'pins': PINS, 'efforts': EFFORTS}[sub])\n"
                       "session._install_agent_files = lambda: iaf\n"
                       "PINS = 'code-review opus z-ai/glm-5.2@preset/glm2claude-shim\\ncode-plan fable @preset/bare\\n'\n"
-                      "EFFORTS = 'code-low - unexpressible\\ncode-medium high raised\\ncode-high - unexpressible\\ncode-plan low approximated\\ncode-review - unknown-model\\ncode-extra high approximated\\n'\n"
+                      "EFFORTS = 'code-low - unexpressible\\ncode-medium high raised\\ncode-high - unexpressible\\ncode-plan low approximated\\ncode-review - unknown-model\\ncode-extra high approximated\\ncode-asked low approximated xhigh\\ncode-none - unexpressible medium\\ncode-unset - unset -\\n'\n"
                       "ef = lambda lvl, i, o='applied': {'level': lvl, 'intent': i, 'outcome': o, 'how': '', 'source': ''}\n"
                       "mk = lambda via: {'model': 'm', 'shim': None, 'composite': 'm', 'via': via, 'source': 'x', 'effort': ef('low', 'low')}\n"
                       "d = {'session': {'source': 'x'}, 'provider': 'openrouter', 'exports': {},\n"
-                      "     'classes': {k: mk('file' if k in ('code-review', 'code-plan', 'code-nopin') else 'export') for k in ('code-low', 'code-medium', 'code-high', 'code-plan', 'code-review', 'code-extra', 'code-nopin')}}\n"
+                      "     'classes': {k: mk('file' if k in ('code-review', 'code-plan', 'code-nopin') else 'export') for k in ('code-low', 'code-medium', 'code-high', 'code-plan', 'code-review', 'code-extra', 'code-nopin', 'code-asked', 'code-none', 'code-unset')}}\n"
                       "d['classes']['code-nopin'].update(model='CHECKOUT-MODEL', composite='CHECKOUT-MODEL', alias='opus')\n"
                       "d['classes']['code-low']['effort'] = ef(None, 'low', 'unexpressible'); d['classes']['code-medium']['effort'] = ef('high', 'medium', 'raised')\n"
                       "d['classes']['code-high']['effort'] = ef('low', 'xhigh', 'approximated')\n"
                       "d['classes']['code-extra']['effort'] = ef('low', 'xhigh', 'approximated')\n"
+                      "d['classes']['code-asked']['effort'] = ef('low', 'high', 'approximated')\n"
+                      "d['classes']['code-none']['effort'] = ef('low', 'low', 'applied')\n"
+                      "d['classes']['code-unset']['effort'] = ef('low', 'low', 'applied')\n"
                       "d['classes']['code-plan']['effort'] = ef('low', 'low', 'applied')\n"
                       "d['classes']['code-review']['effort'] = ef('low', 'low', 'applied')\n"
                       "pf = tempfile.NamedTemporaryFile(delete=False); pf.write(b'x\\n'); pf.close()\n"
@@ -391,6 +394,14 @@ def main() -> int:
                   "effort low (approximated; the asked level is not known here)" in rl("code-plan"), rr.stdout + rr.stderr)
             check("a managed snapshot row with the checkout's outcome and another level prints no asked level (F11)",
                   "effort high (approximated; the asked level is not known here)" in rl("code-extra"), rr.stdout + rr.stderr)
+            # A snapshot that emits the asked level (the fourth column) is read for it, never this checkout's: an equal
+            # (level, outcome) pair with another asked level is the case the pair alone could not tell apart (#693).
+            check("a managed snapshot's asked column wins over the checkout's, though the served pair is equal",
+                  "effort low (asked xhigh)" in rl("code-asked") and "asked high" not in rl("code-asked"), rr.stdout + rr.stderr)
+            check("a managed snapshot's asked column is printed for an unexpressible row the checkout disagrees on",
+                  "effort - (asked medium; this model expresses none)" in rl("code-none"), rr.stdout + rr.stderr)
+            check("a managed snapshot's `- unset -` row prints no effort and no asked level",
+                  "effort" not in rl("code-unset") and "asked" not in rl("code-unset"), rr.stdout + rr.stderr)
             check("a file-pinned class the snapshot pins nothing for prints the tier alias, never this checkout's model",
                   re.search(r"code-nopin  *: opus  shim -  => opus  \(harness default for its tier\)", rl("code-nopin")) is not None
                   and "CHECKOUT-MODEL" not in rr.stdout, rr.stdout + rr.stderr)
@@ -643,6 +654,11 @@ def main() -> int:
             # The stamp says what the CHILD applies, never what the fabric wanted.
             out = out_of("--provider", "anthropic", "--effort", "low", "--version")
             check("a caller's --effort is what gets stamped", "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_EFFORT=low" in out, out)
+            # "caller" is a fourth source, beside managed/user/none, because a caller's own --channels makes the plugin's source irrelevant;
+            # fabric-status prints the value as stamped, so a launch that stamped another would be read as the plugin's.
+            out = out_of("--provider", "anthropic", "--channels", "server:x", "--version")
+            check("a caller's own --channels is stamped as the channel and its source, never as the plugin's",
+                  "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL=caller" in out and "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE=caller" in out, out)
             # The marker is the loop guard of the one relaunch after a pull; a session that carries it refuses
             # every later launch that finds the checkout behind, instead of pulling.
             out = out_of("--provider", "anthropic", "--version", AGENT_FABRIC_PULLED="1")
@@ -1196,6 +1212,86 @@ print("a" * 40, "b" * 40)
             out = out_of("--provider", "anthropic", "do-it", cwd=drain)
             check("a trust that cannot be recorded (projects not an object) is said, and the session still starts",
                   "trust was not recorded" in out and "CLAUDE-EXECCED" in out, out[-400:])
+            # ADR-009 A 2026-12-19 (j1559): a registered project's job copy is a linked worktree; its main checkout's trust decides.
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {"fixture-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]}}}))
+            main_co = f"{home}/projects/fixture-proj"
+            os.makedirs(main_co)
+            git("init", "-q", cwd=main_co)
+            git("remote", "add", "origin", "https://example.org/acme/fixture-proj.git", cwd=main_co)
+            git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", "x", cwd=main_co)
+            job_copy = f"{home}/projects/fixture-proj-j1-copy"
+            git("worktree", "add", "-q", "-b", "j1", job_copy, cwd=main_co)
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a launch in a registered project's fresh job copy trusts it and its main checkout, and says so",
+                  trusted_dirs() == sorted([os.path.realpath(job_copy), os.path.realpath(main_co)])
+                  and "launch: trusted " in out and "(fixture-proj)" in out and os.path.realpath(main_co) in out
+                  and "CLAUDE-EXECCED" in out, out[-500:] + read(f"{home}/.claude.json"))
+            before = read(f"{home}/.claude.json")
+            os.utime(f"{home}/.claude.json", (1, 1))
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("…once: copies already trusted are not rewritten, and nothing is said",
+                  "launch: trusted " not in out and read(f"{home}/.claude.json") == before
+                  and os.stat(f"{home}/.claude.json").st_mtime == 1, out[-300:])
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=main_co)
+            check("a launch in the registered main checkout trusts it alone",
+                  trusted_dirs() == [os.path.realpath(main_co)] and "launch: trusted " in out, out[-300:])
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", "--help", cwd=job_copy)
+            check("a help read in a registered copy trusts nothing", trusted_dirs() == [], read(f"{home}/.claude.json"))
+            stray = f"{home}/projects/stranger"
+            os.makedirs(stray)
+            git("init", "-q", cwd=stray)
+            git("remote", "add", "origin", "https://example.org/acme/stranger.git", cwd=stray)
+            git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", "x", cwd=stray)
+            stray_wt = f"{home}/projects/stranger-j2"
+            git("worktree", "add", "-q", "-b", "j2", stray_wt, cwd=stray)
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            for where in (stray, stray_wt):
+                out = out_of("--provider", "anthropic", "do-it", cwd=where)
+                check(f"an unregistered repository's {'worktree' if where == stray_wt else 'checkout'} is trusted by no one",
+                      trusted_dirs() == [] and "launch: trusted " not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            # A repository's own marker names a registered id; the registry names no remote of its own (review 1, F1).
+            put(f"{stray}/.agent-fabric-project", "fixture-proj\n")
+            put(f"{stray_wt}/.agent-fabric-project", "fixture-proj\n")   # untracked in each: a worktree does not share the checkout's untracked files
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            for where in (stray, stray_wt):
+                out = out_of("--provider", "anthropic", "do-it", cwd=where)
+                check(f"a marker in an unregistered repository's {'worktree' if where == stray_wt else 'checkout'} earns no trust",
+                      trusted_dirs() == [] and "launch: trusted " not in out and "CLAUDE-EXECCED" in out, out[-300:])
+            rm(f"{stray}/.agent-fabric-project", f"{stray_wt}/.agent-fabric-project")
+            # The registry names this remote AND the copy carries its marker: still trusted (review 2, F2).
+            for d in (main_co, job_copy):
+                put(f"{d}/.agent-fabric-project", "fixture-proj\n")
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a registered job copy that also carries its marker is still trusted, with its main checkout",
+                  trusted_dirs() == sorted([os.path.realpath(job_copy), os.path.realpath(main_co)]), out[-300:])
+            # A remote two projects share is both's; the marker names the second, which project_for_remote would not return (review 3, F2).
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {
+                "other-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]},
+                "fixture-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]}}}))
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a copy of a remote two projects share, its marker naming the second, is trusted with its main checkout",
+                  trusted_dirs() == sorted([os.path.realpath(job_copy), os.path.realpath(main_co)]), out[-300:])
+            put(f"{job_copy}/.agent-fabric-project", "unlisted-proj\n")
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {
+                "other-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]},
+                "unlisted-proj": {"remotes": ["https://example.org/acme/elsewhere.git"]}}}))
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("…and a marker naming a project that does not list the copy's remote earns none",
+                  trusted_dirs() == [], out[-300:])
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {"fixture-proj": {"remotes": ["https://example.org/acme/fixture-proj.git"]}}}))
+            rm(f"{main_co}/.agent-fabric-project", f"{job_copy}/.agent-fabric-project")
+            put(f"{home}/.claude.json", '{"hasCompletedOnboarding": true, "projects": []}\n')
+            out = out_of("--provider", "anthropic", "do-it", cwd=job_copy)
+            check("a registered copy whose trust cannot be recorded is said, and the session still starts",
+                  "its trust was not recorded" in out and "CLAUDE-EXECCED" in out, out[-400:])
+            rm(f"{home}/projects/fixture-proj", f"{home}/projects/fixture-proj-j1-copy", f"{home}/projects/stranger", f"{home}/projects/stranger-j2")
+            put(f"{fabric}/projects/registry.json", json.dumps({"projects": {}}))
             rm(f"{home}/drain-wc", f"{home}/elsewhere")
             rm(f"{home}/.claude.json")
             put(sec, "")
@@ -1540,7 +1636,7 @@ print("a" * 40, "b" * 40)
             mkfabric()
             os.makedirs(home, exist_ok=True)
             ran, wc_dir = f"{sandbox}/ran-here", f"{sandbox}/binding-wc"
-            os.makedirs(ran)
+            os.makedirs(f"{ran}/.git")   # a git copy: a folder outside ~/projects counts only as one (ADR-009 rule 4, A 2026-12-15)
             os.makedirs(wc_dir)
 
             def where_session() -> None:
@@ -1564,16 +1660,17 @@ print("a" * 40, "b" * 40)
             check("…and the launch: line names the folder", f"launch: resuming in {ran} (the folder session sess-123 ran in)." in out, out)
             got, out = where("--resume=sess-123", "--model", "x")
             check("…--resume=ID is read the same", got == real(ran), out)
-            os.rmdir(ran)
+            shutil.rmtree(ran)
             got, out = where("--resume", "sess-123")
             check("the folder gone: the binding's working copy", got == real(wc_dir), out)
-            check("…said, with the folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone or not this account's; "
-                  "the binding's working copy)." in out, out)
+            # The transcript's older folder never existed: it is gone too, and named behind the newest (j1521).
+            check("…said, with every folder that is gone", f"launch: resuming in {wc_dir} (the folder session sess-123 ran in, {ran}, is gone or not this account's, "
+                  f"{sandbox}/older, is gone or not this account's; the binding's working copy)." in out, out)
             os.rmdir(wc_dir)
             got, out = where("--resume", "sess-123")
             check("both gone: ~/projects", got == real(f"{home}/projects"), out)
             check("…said", f"launch: resuming in {home}/projects (no folder the session ran in is left; the projects folder)." in out, out)
-            os.makedirs(ran)
+            os.makedirs(f"{ran}/.git")
             transcript("sess-123", home)
             got, out = where("--resume", "sess-123")
             check("a session that ran in $HOME is resumed in ~/projects, not there", got == real(f"{home}/projects"), out)
@@ -1629,6 +1726,103 @@ print("a" * 40, "b" * 40)
             got, out = where("--provider", "openrouter")
             check("a restart the launcher stood in $HOME for resumes the session in its own folder", got == real(ran)
                   and has(r"^WHERE:.*--resume sess-123", out) and f"launch: resuming in {ran}" in out, out)
+            write_fake_ori()
+
+            print("launch: a plain launch resumes the account's last session when it ended without a clean exit (j1680)")
+            # session-state.json is the hook's (hooks/session-state.py); a dead pid is one past pid_max, as nothing can hold it.
+            states = f"{agent_dir}/session-state.json"
+            gone_pid = 2 ** 22 + 1
+
+            def ended(entry: dict | None) -> None:
+                """The hook's record of the binding's session: an entry (or none: a clean exit removed it)."""
+                put(states, json.dumps({"sessions": {} if entry is None else {"sess-123": entry}}))
+                rm(f"{agent_dir}/restart.json")
+
+            dead = {"state": "idle", "since": "2026-12-27T00:00:00Z", "pid": gone_pid, "start": 1}
+            os.makedirs(wc_dir, exist_ok=True)   # the section above removed it
+            where_session()
+            binding(project="gzapp", session="sess-123", working_copy=wc_dir)
+            transcript("sess-123", ran)
+            ended(dead)
+            got, out = where("--provider", "openrouter")
+            check("an entry whose process is gone (a kill, a crash, a reboot): resumed, in its own folder",
+                  got == real(ran) and has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            check("…said, with what was read and the way out", "launch: session sess-123 ended without a clean exit" in out
+                  and "resuming it (--fresh starts a new session)" in out, out)
+            ended({**dead, "ended": "other"})
+            got, out = where("--provider", "openrouter")
+            check("a SIGTERM's entry, kept by SessionEnd with its reason: resumed, and the reason said",
+                  got == real(ran) and has(r"^WHERE:.*--resume sess-123 -- ", out) and "its SessionEnd said 'other'" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("a clean exit (no entry): fresh, in ~/projects, saying nothing of a resume",
+                  got == real(f"{home}/projects") and "--resume" not in out and "ended without a clean exit" not in out, out)
+            ended(dead)
+            put(f"{agent_dir}/restart.json", json.dumps({"requested_at": "2020-01-01T00:00:00Z", "fresh": True, "job": "j1"}))
+            got, out = where("--provider", "openrouter")
+            check("fabric-fresh's marker left by a launcher that died: fresh", "--resume" not in out and "ended without a clean exit" not in out, out)
+            ended(dead)
+            got, out = where("--provider", "openrouter", "--fresh")
+            check("--fresh over an interrupted session: fresh, and the flag is the launcher's, never claude's",
+                  "--resume" not in out and "--fresh" not in out, out)
+            got, out = where("--fresh", "--provider=openrouter")
+            check("…in any position", "--resume" not in out and "--fresh" not in out, out)
+            ended(dead)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="", AGENT_FABRIC_RESTARTING="fresh:j1")
+            check("a restart's own relaunch (fabric-fresh's, RESTARTING set) decides for itself: not resumed",
+                  "--resume" not in out and "ended without a clean exit" not in out, out)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="")
+            check("…control: the same launch without RESTARTING resumes", "--resume sess-123" in out, out)
+            sleeper = subprocess.Popen(["sleep", "300"])
+            try:
+                with open(f"/proc/{sleeper.pid}/stat") as fh:
+                    raw = fh.read()
+                ended({**dead, "pid": sleeper.pid, "start": int(raw[raw.rindex(")") + 2:].split()[19])})
+                got, out = where("--provider", "openrouter")
+                check("a session still running (control for the dead pid): not resumed", "--resume" not in out, out)
+                ended({**dead, "pid": sleeper.pid, "start": 1})
+                got, out = where("--provider", "openrouter")
+                check("…its pid reused by another process (another start time): the session is gone, resumed",
+                      has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+            ended(dead)
+            put(states, "{not json")
+            got, out = where("--provider", "openrouter")
+            check("a session-state file that cannot be read: unknown is not interrupted, fresh, and the launch says why",
+                  "--resume" not in out and "session-state.json cannot be read" in out and "so how session sess-123 ended is unknown; starting fresh" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("…a clean exit says nothing of it (control: the line is for the unknown)", "is unknown" not in out and "--resume" not in out, out)
+            ended(dead)
+            for own in (("--model", "x"), ("-p", "hello"), ("hello",), ("--resume", "other-id"), ("--help",)):
+                got, out = where("--provider", "openrouter", *own)
+                check(f"a launch that is no plain one ({' '.join(own)}) never gains a session of its own choosing"
+                      if own[0] != "--model" else "a plain launch with only an option is still plain: resumed",
+                      (has(r"^WHERE:.*--resume sess-123 -- ", out) if own[0] == "--model"
+                       else "sess-123" not in out and "ended without a clean exit" not in out), out)
+            transcript("sess-123", f"{sandbox}/this-folder-is-gone")
+            got, out = where("--provider", "openrouter")
+            check("a transcript whose folders are all gone: the resume's existing fallback, the binding's working copy",
+                  got == real(wc_dir) and has(r"^WHERE:.*--resume sess-123 -- ", out) and "the binding's working copy" in out, out)
+            rm(f"{home}/.claude/projects/-enc-sess-123")
+            got, out = where("--provider", "openrouter")
+            check("no transcript left to resume: fresh, said, and no --resume claude would refuse",
+                  "--resume" not in out and "no transcript of it is left to resume, so starting fresh" in out, out)
+            # The launcher decides before the session starts: the hook that session runs rewrites the very record read.
+            transcript("sess-123", ran)
+            ended(dead)
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                'echo "WHERE:$(pwd -P):$*"\n'
+                f"printf '%s' '{{\"sessions\": {{\"new-sess-1\": {{\"state\": \"idle\", \"pid\": 1, \"start\": 1}}}}}}' > \"{states}\"\n"
+                f"sed -i 's/sess-123/new-sess-1/' \"{agent_dir}/binding.json\"\n", 0o755)
+            got, out = where("--provider", "openrouter")
+            check("the session's own SessionStart (it rewrites the record) comes after the decision: resumed",
+                  has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            got, out = where("--provider", "openrouter")
+            check("…and the launch after it reads the new session's record, not the old one's: fresh",
+                  "sess-123" not in out, out)
             write_fake_ori()
 
         if _want(7):

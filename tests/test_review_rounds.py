@@ -101,10 +101,13 @@ def main() -> int:
             return r.stdout.strip()
 
         def review_body(rbase: str, rhead: str, card: str, finding: str) -> str:
-            """A posted v2 review: the marker line, the report, the coverage block of a range that changed no path."""
+            """A posted v2 review: the marker line, the report, the coverage block of a range that changed no path.
+            Its machine line is there because a re-review of a PR reads the PR's labels from them and refuses a review
+            that has none (an older report is unread, not clean)."""
             marker = (f"<!-- agent-fabric-review v2 base={rbase} head={rhead} card={card} "
                       f"config={config_of(card)} -->")
-            return (f"{marker}\n<!-- model: codex -->\n**Blind review**\n\n{finding}\n\n"
+            lines = "" if "Finding:" in finding else "Finding: none\n\n"
+            return (f"{marker}\n<!-- model: codex -->\n**Blind review**\n\n{finding}\n\n{lines}"
                     f"```agent-fabric-coverage v1\n{json.dumps({'paths': {}, 'lenses': {}})}\n```\n")
 
         def serve(reviews: list[dict], commits: list[str]) -> None:

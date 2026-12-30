@@ -371,8 +371,8 @@ A non-operator's `job:<login>/j<n>` blocker could not be read: a peer's board is
 
 Rule 4 admitted a public op only when its answer is nothing a relay-token holder could not already get by writing an operator's address on an unsigned read. `job-state` says more than `jobs` does in two ways, so the test now names the second source a token holder already has: the relay's channels, which every token holder reads whole (§2; ADR-033 §6). `presence`, `pool-list` and `pool-claim` passed the narrower test and pass this one.
 
-- **Done from dropped.** `job-state` reads the list with `--all` (`jobs.py` `job_state`), so a closed job reads `done` or `dropped`; `jobs` reads open jobs only, and shows both as the row's absence. A blocker needs the difference: a job that was dropped is not delivered. It passes because the REPLY that closes a request's job, its delivery or its reason for the drop (ADR-037 rule 14), is on the one GZCoord channel.
-- **Existence, to anyone.** `absent` is answered before the sender is checked, so refused against `absent` tells any asker whether a job exists. It passes because ids are minted in order, so `jobs` shows an operator's address that every id below its highest is used, and whether a request became a job is in the REPLY that answers it. An id with no job carries nothing to protect.
+- **Done from dropped.** `job-state` reads the list with `--all` (`jobs.py` `job_state`), so a closed job reads `done` or `dropped`; `jobs` reads open jobs only, and shows both as the row's absence. A blocker needs the difference: a job that was dropped is not delivered. It passes because the REPLY that closes a request's job, its delivery or its reason for the drop (ADR-037 rule 14), is on the one GZCoord channel. (No longer told apart: the op answers `closed`, A 2026-12-28.)
+- **Existence, to anyone.** `absent` is answered before the sender is checked, so refused against `absent` tells any asker whether a job exists. It passes because ids are minted in order, so `jobs` shows an operator's address that every id below its highest is used, and whether a request became a job is in the REPLY that answers it. An id with no job carries nothing to protect. (No longer told: a job not the asker's answers `absent`, A 2026-12-28.)
 
 What is protected is a job's open state, its progress, from anyone but its request's sender: `job-state` answers only the sender of the REQUEST the job was taken from (the job's `source.from`, for a job whose source is a request) and refuses everyone else, the same words for every job. The asker's `from` is unverified on an unsigned read, as for `pool-claim`, so the sender rule limits accidental reads, not forged ones. The rule 4 test is what makes a forged read harmless.
 
@@ -835,3 +835,166 @@ The `jobs` read drops each job's `branch`, `worktree` and `working_copy`, though
 
 `worktree` is a new operator-only read of one open job's worktree: `clean`, `dirty` with a count of changed paths, or `missing`, and `ahead` and `pushed` from local refs only. It runs no fetch, takes no index lock and writes nothing. It is unsigned like `fabric`, which already says whether the account's clone is dirty. fabric-coordinator's REPLY 01a25199 called it "a signed read", which was wrong: an operator-only read answers the operator's address and nothing else (rule 4), and it carries no body. Its one argument is the job's id, checked as `job-state` checks one. The path comes from the account's own list, never from the request. Both are python-dev's (j143's contract), and both landed on main before this record merged (`tools/fabric/control/worktree.py`, `jobs.py`); rule 12 gives `worktree` its 105 s budget, `worktree.py`'s `BUDGET_S`. Drafted by fabric-coordinator as job j143.
 
+
+### Amendment 2026-12-15 — The deaf alarm does not restart a session held before its first turn
+
+`deaf` reads a session idle from its transcript: no write for ten minutes,
+the last turn ended, no tool call pending. A session that a restart left
+at a startup prompt, before its first turn, has the old transcript of the
+session it is resuming, which ended its turn, so it reads idle. On
+2026-12-10 language-culture-en resumed into its scratchpad and stopped at
+Claude Code's folder-trust prompt (ADR-009 A 2026-12-15); the alarm read
+it idle and restarted it at 10:15Z and 10:25Z, each time into the same
+prompt, until the cap of two in 24 hours stopped it.
+
+A session that is running a turn writes its transcript: a resumed one
+answers the launcher's opening prompt, and a fresh one writes its own
+transcript under the id the session-start hook records. So a claude
+process that started after the transcript's last write, and has not
+written it since, has not begun a turn. `deaf` now says such a session's
+idleness is `unknown`, naming the claude's start and the transcript's
+last write, and the alarm reports it, as it reports a session held at a
+permission prompt, for someone to read its pane. Built by python-dev
+(j1420's contract); recorded by fabric-coordinator, job j1420.
+
+
+### Amendment 2026-12-16 — The worktree read says how old its refs are, and runs beside the loop
+
+The `worktree` read counts `ahead` from local refs and never fetches, so
+its answer is as old as the working copy's last fetch, which the reply
+did not say. It now carries `fetched`: when the ref `ahead` counts from
+last moved, read from that ref's own log (the default branch's ref where
+the job's branch has none), ISO 8601 UTC to the second. Where that ref
+has no log, as in a clone that has not fetched since `git clone`, the
+time is the `clone:` entry of origin/HEAD's log; null only where `ahead`
+has no ref or neither log gives a time; a log that cannot be read fails
+the read. A fetch that moves nothing writes no
+log entry, so `fetched` can be older than the last fetch, never newer.
+
+It also runs beside the control agent's read loop, as an action does
+(rule 12): up to seven git calls held every other read of the account
+behind them. Its 105 s budget is unchanged. Built by python-dev in #896
+(j325's contract, `tools/fabric/control/worktree.py`, agentd's
+`BESIDE_LOOP_OPS`); recorded by fabric-coordinator, job j1543.
+
+
+### Amendment 2026-12-19 — A memory reply's parts and the fan-out's sends are retried, in order, within a bound
+
+A fleet-wide `fabric-ctl all memory` (j1501, 2026-12-14) left 6 of 31
+accounts short, and two runs from the coordinator (j931, 2026-12-16)
+lost 17, then 10, of 33 requests before they left. Both losses were on
+the sending side: each part had one send of 10 s, a child idle for 5 s
+was killed as wedged with every send it held, and a failed send was
+only a journal line, with no relay copy under `carrier-only`.
+
+Rule 18 now says how a memory reply's records and the fan-out's sends
+are made. A memory reply's records leave in order from one thread, each
+settled before the next. One whose send failed for a transient reason
+is handed over again, the same record under the same id, after
+`BACKOFF_S` and once the child is ok, until the lesser of 100 s and
+what is left of the request's `ttl_s`, and never under one 10 s send, so
+a request that expired while it was answered still has its parts tried
+once. A failure no wait changes (the channel off, a refused line, a
+roster miss, a refused loopback) fails at once. A record unsent at the
+bound, and each after it, is journalled with its part n of m and both
+ids. Every other reply is tried once. The fan-out hands a failed
+request's send over again inside its own budget, the lesser of the
+ask's wait and the request's `ttl_s`, and a later never-sent reason
+never replaces an earlier uncertain one. No re-ask by `fabric-ctl` was
+needed for the sending side.
+
+The bullet before it said a send never outlives its request's `ttl_s`.
+That holds for a request's send; a reply's send has its own 10 s, as it
+had before #907, and the bullet now says so.
+
+Read back on 2026-12-19 from the coordinator, with 25 of 33 checkouts
+holding the merge: run 3 had 30 of 33 accounts answer, one of them
+incomplete, and nothing unsent; run 4 had 33 of 33. Each of run 3's
+four short accounts journalled its answer as sent in the seconds the
+coordinator's own child was killed as wedged. That inbound leg is not
+covered here: python-dev holds it open (j336), to end either as the
+restarted child keeping its queue or as `fabric-ctl` asking again for
+what is missing. The read-back is blueteam-fabric's live check
+`2026-12-15-coordinator-fan-in-bucket.md` (j1531). Built by python-dev
+in #907 (j329, j334; `tools/fabric/gzcoord/carrier/control_link.py`,
+agentd's `PARTS_BOUND_S`); recorded by fabric-coordinator, job j1519.
+
+
+### Amendment 2026-12-20 — A memory read short of an answer is asked once more
+
+The 2026-12-19 amendment left one leg of rule 18 open: an answer that
+reaches the asker while the asker's own child is restarted is lost on
+the asker's side, with no trace there, and on 2026-12-19 run 3 lost four
+accounts' answers that way. python-dev held it open (j336), to end
+either as the restarted child keeping its queue or as `fabric-ctl`
+asking again for what is missing. It ended as the second.
+
+After a memory read's wait, `fabric-ctl` asks each account that gave no
+answer, or fewer parts than its answer announced, once more: a fresh
+request with its own id, over the channel the run is configured for.
+Never by hostexec: that path is kept for the read about the channel
+itself (ADR-064 rule 14). The second ask waits at most `SECOND_ASK_S`,
+30 s, not `--timeout` again, because the scheduled drain kills
+`fabric-ctl` at its `--timeout` plus 60 s and then removes the run's
+bundles. Only an account the second ask makes whole replaces the first
+ask's answer; one it does not keeps what the first ask got. The bundles
+are written once, from one ask, and a healed row carries `second_ask`
+and has no dual-carrier verdict, since its copies are not in that
+merge. Only a memory read is asked again, because it is idempotent.
+
+A run's wait is therefore up to 30 s longer than its `--timeout`; the
+drain unit's comment and the `--timeout` help now say so. Carried, not
+proven: under `control_carrier` `dual` the second ask's hand-off to the
+operator's agentd happens before its 30 s starts and may take up to
+about 37 s more, which with a 600 s first wait could pass the drain's
+660 s bound. Not yet read back live: no drain has run since the merge,
+and the next scheduled one is the read-back. Built by python-dev in
+#911 (j336; `tools/fabric/control/ctl.py`, `SECOND_ASK_S`); recorded
+by fabric-coordinator, job j1564.
+
+
+### Amendment 2026-12-20 — The status read says the fleet hold
+
+`fabric-ctl all unhold` once missed an account (2026-12-01: 32 of 33
+released, one silent, held until 2026-12-04), and nothing in the control
+plane showed the hold afterwards; only the account's own `fabric-status`
+did. #792 added a `fleet_hold` section to `status`: `{status: ok, held:
+false}`; `held: true` with the hold record's `reason`, `decision`,
+`set_by` and `set_at` as written; or `{status: unknown, reason}` when
+`hold.json` cannot be read or parsed, which is never read as held nor as
+not held. `fabric-ctl` marks a held account in its status line. The §2
+table's `status` row now names the section. Built by python-dev in #792
+(j293, fabric-h2's request; `tools/fabric/control/fleet_hold.py`),
+merged 2026-12-06; the row was review finding F2 there, deferred to this
+record; recorded by fabric-coordinator, job j1278.
+
+### Amendment 2026-12-22 — The tokens read gives a per-day series by the account at request time, and when the login worked
+
+The owner (2026-12-21) asked for the fleet's token statistics per login
+and per provider account. The `tokens` read summed a login's whole
+window, and `fabric-ctl` grouped it under the account signed in at the
+time of the read, so a login moved by `fabric-accounts assign` or the
+switch controller had its past spend counted on its new account. #925
+extends the op with optional fields only, no new op: `days_series`, one
+entry per UTC day and account, the account being the one signed in when
+the request was made, from a per-login `account_log` the login's own
+agentd appends when its identity read sees a change (a fingerprint
+label and a time, never a token), and `unknown` for a time the log does
+not cover; each day carries cache use (cache_hit, cache writes split
+into 5-minute, 1-hour and unsplit, cold requests and their equivalent)
+for the direct and broker paths apart; `concurrency`, the UTC hours the
+login made a request in and its peak requests in one minute.
+`fabric-ctl <login|all> tokens --by day|account` renders them; the
+default table is unchanged but for a total line. A field an older
+agentd does not send reads `unknown` in the table and in `--json`,
+never 0, and each total says "N of M answered". The window is read by
+a rescan of the transcripts, no persisted rollup: 0.5 s for 7 days and
+3.5 s for 30 on a real account, inside the op's 60 s budget. Built by
+python-dev in #925 (j224); recorded by fabric-coordinator, jobs j1607
+and j1621.
+
+### Amendment 2026-12-28 — job-state answers only what a token holder already sees; clone is a row with its four statuses
+
+What changed: the `clone` action, built in #420, gains its §2 row, which says what `control/clone.py` does and what bootstrap relies on of it (review F4 of #420; bootstrap.py's "relied on" list names `control/clone.py` since 2f01bbfcb). The row lists the four statuses `clone.py` returns: `cloned`, `present`, `failed`, and `refused` for a bad argument or an id the registry holds no remote for. An id a project was renamed from (`renamed_from`) is read as the project it became, through `workingcopy.canonical_project`, and cloned under the current id, the only one anything emits. Rules 3 and 12 still name neither its one argument nor its budget; that stays open. `job-state` now answers `closed` for a job that is done or dropped, and `absent` to an asker that is not its request's sender, whether the job exists or not (review F8 and F9 of #527, F3 of #957; the owner chose to narrow the answer, 2026-12-28; code by python-dev-03, e56e98ed3).
+
+Why: rule 4 admits a public op only when its answer is nothing a relay-token holder could not already obtain. The 2026-11-09 reasons did not hold. The done-from-dropped reason said the REPLY that closes a request's job is on the channel, but a drop needs only an earlier answer to the request (`needs.py`, `settle.py`) and `done` needs none. The existence reason said `jobs` shows every id below its highest as used, but `jobs` lists open ids only (j10 done, j9 open: `job-state j10` was refused, `j11` `absent`). So the answer was narrowed instead of the test: `closed` tells a blocker what it needs (done and dropped both clear a `job:` blocker, `jobsparts/blockers.py`), and `absent` for every job that is not the asker's tells nothing. `blockers.py` still reads `done` and `dropped` from a peer whose control agent is not upgraded.

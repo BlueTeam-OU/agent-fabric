@@ -73,7 +73,8 @@ def placed_addresses(path: str | None = None) -> set[str]:
 
 
 def is_operator(address: str, path: str | None = None) -> bool:
-    """Whether an address is a host's operator, the only login fabric-ctl's carrier ops answer (ctl.py). A registry that
+    """Whether an address is a host's operator, which fix_line sends to fabric-ctl's carrier ops. The registry's coordinator is
+    deliberately not one here (the owner's step-1 contract): its fix line stays the agent's own, though fabric-ctl admits it. A registry that
     cannot be read is False, not Unreadable: the caller then tells the reader what any login can do, and nothing it cannot."""
     try:
         doc = _read(registry_path() if path is None else path)

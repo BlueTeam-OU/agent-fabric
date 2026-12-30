@@ -1,0 +1,17 @@
+# runtime/control/agent-fabric-idle-sweep.timer — every 15 minutes, for
+# agent-fabric-idle-sweep.service. The run reads the disk itself and cuts its
+# quiet threshold from 3 h to 15 min below 10 % free (control/space.py's rule),
+# so a filling disk is answered within one interval, without a message from
+# the coordinator's alarm. OnUnitInactiveSec, not OnUnitActiveSec: the next run
+# is counted from the end of a long walk, never stacked on it. The random delay
+# spreads the fleet's logins so they do not walk the disk together.
+[Unit]
+Description=agent-fabric: build-output idle sweep
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

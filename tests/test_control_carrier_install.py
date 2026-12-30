@@ -13,6 +13,7 @@ import http.server
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -1035,7 +1036,11 @@ class AgainstMinisign(Case):
 
     def keyed(self):
         d = tempfile.mkdtemp(dir=self._tmp.name)
-        r = self.run_minisign("-G", "-W", "-p", "k.pub", "-s", "k.key", cwd=d)
+        # minisign 2.x generates an SLH-DSA key unless told `-E`, and refuses `-l` (the legacy format these cases check) on one;
+        # 0.x has no `-E` and only makes Ed25519 keys. The help text is how the program says which it is.
+        usage = self.run_minisign(cwd=d)
+        ed25519_flag = ["-E"] if re.search(r"^-E\s", usage.stdout + usage.stderr, re.M) else []
+        r = self.run_minisign("-G", *ed25519_flag, "-W", "-p", "k.pub", "-s", "k.key", cwd=d)
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(d, "k.pub")) as fh:
             return d, fh.read().splitlines()[1]
@@ -2955,11 +2960,15 @@ class SelfStart(StartStopHarness):
         self.systemd.after_start.clear()
         self.systemd.states = {}
         self.systemd.calls.clear()
+        # An install over a current marker downloads nothing anyway; without the marker an install that went on would fetch and rewrite it.
+        os.unlink(os.path.join(self.state, iw.MARKER))
+        self.events.clear()
         with self.unlink_refused():
             r = self.install()
             self.assertEqual(r["status"], "failed", r)
             self.assertIn("could not be removed", r["reason"])
             self.assertNotIn("fetch", self.events, "nothing was installed")
+            self.assertIsNone(iw.read_marker(self.state), "nor was a marker written")
             r = self.start()
             self.assertEqual(r["status"], "failed", r)
             self.assertIn("could not be removed", r["reason"])

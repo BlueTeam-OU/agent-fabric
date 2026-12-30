@@ -544,6 +544,24 @@ class Sweep(unittest.TestCase):
             self.assertIsNone(branches.process_touches())
         self.assertIsNotNone(branches.process_touches(), "positive control: the list reads")
 
+    def test_the_sweep_keeps_every_ended_scratch_when_the_process_list_cannot_be_read(self):
+        """#399 F1, at the sweep: an unreadable /proc is unknown, and `process_touches() or []` would read it as no process
+        touching anything and remove a scratch a live writer stands in."""
+        (d,) = self.sessions(ENDED)
+        self.registry()
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import branches; "
+                "branches.process_touches = lambda: None if sys.argv[2] == 'unreadable' else []; branches.sweep_sessions()")
+        outs = {}
+        for mode in ("unreadable", "readable"):
+            r = subprocess.run([sys.executable, "-c", code, os.path.join(ROOT, "tools", "fabric"), mode], env=self.env(),
+                               capture_output=True, text=True, timeout=120)
+            outs[mode] = r.stdout + r.stderr
+            if mode == "unreadable":
+                self.assertTrue(os.path.isdir(d), outs[mode])
+                self.assertIn(f"kept session scratch {d} — the processes of this login cannot be listed", outs[mode])
+        self.assertFalse(os.path.exists(d), "positive control: a readable, empty process list removes the same ended id's scratch\n"
+                         + outs["readable"])
+
     def test_a_live_session_stays(self):
         ended, live = self.sessions(ENDED, LIVE)
         self.registry((LIVE, self.harness(), self.t))

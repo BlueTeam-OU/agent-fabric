@@ -392,7 +392,11 @@ and under `merge_target_unresolved` in the report — on every drain that
 brings the memory, not only the first. The tree cannot tell a target
 that never matched from one an earlier drain already replaced, so the
 author reads the line and either retargets the memory, if a stale section
-remains, or drops the `merge_target`, if it was applied.
+remains, or drops the `merge_target`, if it was applied. Once origin/main
+has both the drain report naming a correction or a retired memory and
+the slice showing it, `fabric-memory tidy` (a dry run; `--apply`
+deletes) removes it and its `MEMORY.md` line from the author's own
+memory; nothing is deleted on age alone (ADR-014 §5 rule 12).
 
 **Every section is dated.** A claim carries `observed_at` — the
 memory's own `modified` stamp, else the file's mtime — and the section

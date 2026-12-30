@@ -2108,7 +2108,7 @@ class Presence:
     def unwatch(self, rid: str) -> None:
         self.waiters.pop(rid, None)
 
-    def send_to(self, addresses: Any, record: dict, wait_s: float) -> dict:
+    def send_to(self, addresses: Any, record: dict, wait_s: float, **_kw: Any) -> dict:
         self.asked.append(record)
         waiter = self.waiters.get(record["id"])
         for i, a in enumerate(addresses):

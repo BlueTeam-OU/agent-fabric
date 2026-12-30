@@ -88,7 +88,29 @@ What changed: §2 (Two tiers) and §5 rule 8 said a project's generated index li
 Why: those slices are reviews of external tools and lessons learned anywhere, and in another project's index their cues name projects that repository has nothing to do with (the owner, 2026-11-14, on agent-fabric-gateway's review F4). The filter sits where an index is rendered, since three producers add domain entries (written claims, the on-disk sweep, shared rows) and one filter cannot disagree with itself. The record lagged the build; #621's round-3 review (F5) asked for this amendment. j894.
 
 
-### Amendment 2026-12-15 — A project may withhold every other project's name
+### Amendment 2026-12-20 — A public project's corpus lives in the operator
+
+§3's rejected alternative, project knowledge outside the project's tree, now holds for one kind of project: one whose
+repository is public. Its registry entry's `memory` is `projects/<id>/memory`, the corpus lives in the operator
+repository there, and its tree carries a one-line pointer file at `.agent-fabric/memory`. §5 rule 1 says so, and that
+a slice keeps its logical name `.agent-fabric/memory/<role>/…` wherever its file is. The reason is agent-fabric
+ADR-075 §1: an agent's memory drains into the corpus of the tree it was written from, and no pattern tells a company
+matter from method, so a public tree must hold no corpus at all. The engine change: `layout.project_memory_root`
+honours the registry and the pointer; the hooks and lint guard the two (ADR-075 §5 rule 5). The cost the record
+accepts: such a project's `solution` slices are no longer versioned with the tree they describe, though they are
+still judged against its working copy.
+
+### Amendment 2026-12-21 — Every project of the operator's own client keeps its corpus in the operator
+
+§3 and §5 rule 1 said the operator form was for a project whose repository is public. It is now for
+every project of the operator's own client, public or private, the operator repository itself excepted;
+a customer's project keeps its corpus in its own tree, as ADR-045 §5 rule 6 already required. The
+owner widened the move on 2026-12-21, before ADR-075 was accepted: only the operator is an operator,
+a customer is not, and visibility is a setting a repository can change, so where the operator's
+knowledge lives should not follow it. The engine needs nothing new to hold the corpus there; lint
+gains a warning for an operator's project still on the default form (ADR-075 §5 rule 2).
+
+### Amendment 2026-12-30 — A project may withhold every other project's name
 
 What changed: §2 (Hygiene) and §5 rule 10. A project's `.agent-fabric/hygiene.json` may carry `"other_projects": {"allow": [...], "label": ..., "refer_as": ...}`. The loader (`tools/fabric/layout.py`, `load_hygiene_patterns`) expands it from `projects/registry.json` each time it reads the list: every project's id, `renamed_from` ids and repository names (`remotes`, `moved_from`), less the listing project's own, agent-fabric's, the operator's, its own client's settings project's and every id in `allow`, longest name first so a longer name is substituted whole. The entries hold in the listing project's own slices only. A `"scope": "own"` entry also holds in the strictest set the fabric's domain slices are held to; these do not, because a domain slice is the fabric's text, about the whole fleet, and may name a project. Nor do they follow a claim re-homed out of the project, which may name a project in the control plane. A list asking for them with no readable registry, or allowing an id the registry does not know, is refused: a list that cannot be expanded must not withhold nothing silently. The settings project of the listing project's own client (its `client` in the registry, that client's `settings_repo` in `projects/clients.json`, matched to the registry project whose remote it is) is exempt like the control plane: it holds that project's own arming policy, so a slice that says where the policy lives describes its own governance, not a neighbour; another client's settings project is withheld, and a repository name both share stays allowed (the gateway's architect-cto, 2026-12-15). A program's name is not exempt, unlike in the engine's generic-file check: a program can share its project's id, and a project that really uses another names it in `allow`.
 

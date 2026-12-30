@@ -86,6 +86,34 @@ def main() -> int:
         ("the same through the dispatcher", "fabric pr --repo o/n post-review 3 < r.md"),
         ("a heredoc fed to bash", "bash <<EOF\nfabric-pr post-review 12 < r.md\nEOF"),
         ("a quoted heredoc fed to bash", "bash <<'EOF'\nfabric-pr post-review 12 < r.md\nEOF"),
+        # bash removes a backslash-newline before it reads the delimiter: the heredoc ends at EOF and the post-review
+        # after it runs (#915 round 6, F12). Mutation: keep the newline in the delimiter.
+        ("a post-review after a delimiter that opens with a backslash-newline",
+         "cat <<\\\nEOF\nx\nEOF\nfabric-pr post-review 1 < r.md | tee log"),
+        ("a post-review after an ANSI-C quoted delimiter", "cat <<$'EOF'\nx\nEOF\nfabric-pr post-review 1 < r.md | tee log"),
+        # Delimiters the scan cannot read as bash does (#915 round 7, F18): read as none, the post-review after is live.
+        ("a post-review after an ANSI-C delimiter holding an escape",
+         "cat <<$'E\\x4fF'\nx\nEOF\nfabric-pr post-review 1 < r.md | cat\nE\\x4fF"),
+        ("a post-review after a delimiter whose expansion holds a space",
+         "cat <<'E'${x y}\nE${x y}\nfabric-pr post-review 1 < r.md | cat\nE${x"),
+        ("a post-review after a delimiter holding a command substitution",
+         "cat <<'E'$(x)\nE$(x)\nfabric-pr post-review 1 < r.md | cat\nE$"),
+        # A double-quoted part holding an expansion (#915 round 8, F19), and the lines an unsure delimiter would
+        # swallow unwalked: a runner and an expanded command word (F20). Each refused for the heredoc itself.
+        ("a post-review after a double-quoted delimiter whose substitution holds a quote",
+         'cat <<"$(echo ")")"\nbody1\n$(echo ))\nfabric-pr post-review 1 < r.md | cat\n$(echo '),
+        ("a runner after an unsure delimiter", "cat <<$'E\\x4fF'\nx\nEOF\nbash -c 'fabric-pr post-review 1 < r.md'\nE\\x4fF"),
+        ("an expanded command word after an unsure delimiter", "cat <<$'E\\x4fF'\nx\nEOF\n$c post-review 1 < r.md\nE\\x4fF"),
+        # A `<(`, `>(` or extglob `@(` glued to the delimiter is part of bash's word, which then ends at `E<(x)`, not at
+        # the scan's `E` (#915 round 9, F21); an unquoted body's backslash-newline ends it at `EO\` + `F` (section 2).
+        ("a post-review after a delimiter glued to <(", "cat <<'E'<(x)\nE<(x)\nfabric-pr post-review 1 < r.md | cat\nE"),
+        ("a post-review after a delimiter glued to >(", "cat <<'E'>(x)\nE>(x)\nfabric-pr post-review 1 < r.md | cat\nE"),
+        ("an expanded word after an unquoted delimiter glued to <(", "cat <<E<(x)\nE<(x)\n$c post-review 1 < r.md\nE"),
+        ("an expanded word after an extglob delimiter", "cat <<E@(a b)\nx\nE@(a b)\n$c post-review 1 < r.md\nE@"),
+        ("an expanded word after a body a backslash-newline ended", "cat <<EOF\nx\nEO\\\nF\n$c post-review 1 < r.md\nEOF"),
+        # An even run of backslashes joins nothing: bash ends the body at `EOF` after `x\\\\` (#915 round 10, F24).
+        ("an expanded word after a body whose even backslash run joined nothing", "cat <<EOF\nx\\\\\nEOF\n$c post-review 1 < r.md\nEOF"),
+        ("a runner after a body a backslash-newline ended", "cat <<EOF\nx\nEO\\\nF\nbash -c 'fabric-pr post-review 1 < r.md'\nEOF"),
         # Mutation S10 (j830): `<<<` stepped one character at a time, so `<< 'x'` at i+1 opened a heredoc that hid the
         # next line; bash reads a here-string, and the line after it runs.
         ("a quoted here-string, then the command", "cat <<< 'x'\nfabric-pr post-review 1 < r.md"),
@@ -276,6 +304,10 @@ def main() -> int:
         ("surrounding whitespace", "  fabric-pr post-review 12 < r.md\n"),
         ("a quoted path with spaces", "fabric-pr post-review 12 < '/home/a/my report.md'"),
         ("no report redirected", "fabric-pr post-review 12"),
+        # Controls for #915 rounds 9-10: a backslash-newline inside an unquoted body that joins two text lines, and a
+        # `<(` after a space, a redirection beside the delimiter, not part of it.
+        ("a joined line inside an unquoted body", "cat <<EOF\na \\\nb\nEOF\necho done"),
+        ("a <( after a space beside a quoted delimiter", "cat <<'E' <(x)\nE\necho done"),
         ("another fabric-pr subcommand, wrapped", "cd /x && fabric-pr arm 12 --dry-run 2>&1 | tail -5"),
         ("post-review before fabric-pr", "grep -n post-review bin/fabric-pr"),
         # Mentions the shell never runs (review of #451, F2 and F8).
@@ -366,6 +398,13 @@ def main() -> int:
         ("fabric-review of an expanded path beside an input", "fabric-review brief $S/req.yaml < /dev/null"),
         ("fabric-ctl with an expanded login beside an input", "fabric-ctl $l jobs < /dev/null"),
         ("a path naming the guard as an argument", "fabric-python $S/x.py runtime/claude-code/hooks/post-review-shape-guard.py"),
+        # j1133: the two shapes refused in session d51419ab (2026-11-28), both passed since j36, kept as written there.
+        ("a review request written by an unquoted heredoc, then fabric-review brief",
+         "S=/x && cat > $S/rr.yaml <<EOF\nmode: re-review\nrepository: $PWD\nEOF\n"
+         "fabric-review brief $S/rr.yaml > $S/b.md 2>$S/b.err; echo rc=$?; cat $S/b.err"),
+        ("gzcoord-compose, a quoted heredoc editing its file, gzcoord-send",
+         "S=/x && gzcoord-compose REPLY --to h/l --subject \"s\" -o $S/r.txt >/dev/null && "
+         "python3 - \"$S/r.txt\" <<'EOF'\nimport sys\nEOF\ngzcoord-send $S/r.txt"),
     ]
     # j36: the table's commands that run another command stay unnamed after them: `not_allowed` is what says so.
     # Mutation: fabric_plain() ignoring `not_allowed` passes all three.
@@ -635,7 +674,8 @@ def main() -> int:
                        ("20 000 quoted heredocs and lines", "cat <<'E'\nx\nE\n" * 20000 + "fabric-pr post-review 1|x"),
                        ("100 000 nested evals", "eval " * 100000 + "fabric-pr post-review 1"),
                        ("100 000 spaces after the bare prefix", "fabric-pr post-review" + " " * 100000 + ";"),
-                       ("100 000 separators, neither word", ";" * 100000)):
+                       ("100 000 separators, neither word", ";" * 100000),
+                       ("200 000 joined lines in an unquoted body", "cat <<EOF\n" + "ab\\\n" * 200000 + "x\nEOF\nfabric-pr post-review 1 < r.md | cat")):
         # CPU time: the guard's own work, which a loaded host's scheduler does not stretch (it failed at 3.02 s of wall clock at load ~30).
         t = time.process_time()
         g.refused(cmd)
@@ -659,6 +699,25 @@ def main() -> int:
         except (ValueError, KeyError) as e:
             why = str(e)
         check(f"hook: the reason names the cause: {label}", "Refused for: " in why and clause in why, why[-160:])
+    # The heredoc cause has a lead of its own, blaming neither a command word nor the post's form (#915 round 9, F22).
+    try:
+        why = json.loads(run(json.dumps({"tool_input": {"command": "cat <<E$x\nhi\nE$x"}})))["hookSpecificOutput"]["permissionDecisionReason"]
+    except (ValueError, KeyError) as e:
+        why = str(e)
+    check("hook: an unreadable delimiter is refused for the heredoc, with its own lead",
+          "Refused for: a heredoc delimiter" in why and why.startswith("This call holds a heredoc") and "names neither" not in why,
+          why[:200])
+    # A call naming neither word is not told to post a review: the j1153 shapes, a scratch path in a variable and a
+    # for-loop over hosts, each beside a `<` (j1214). A call that does name them keeps the bare-form lead.
+    for label, cmd, lead in (("a scratch path in a variable", 'S=/tmp/x; "$S/run.sh" < in.txt', "This call names neither"),
+                             ("a for-loop over hosts", "for h in a b; do $h-tool < list; done", "This call names neither"),
+                             ("a wrapper beside a <", "xargs -r rm -f < list.txt", "This call names neither"),
+                             ("an unnameable word beside the words", held + "$c < r.md", "Post the review as")):
+        try:
+            why = json.loads(run(json.dumps({"tool_input": {"command": cmd}})))["hookSpecificOutput"]["permissionDecisionReason"]
+        except (ValueError, KeyError) as e:
+            why = str(e)
+        check(f"hook: the lead fits the call: {label}", why.startswith(lead), why[:120])
     check("hook: nothing on the bare form", run(json.dumps({"tool_input": {"command": allowed[0][1]}})) == "")
     for label, payload in (("not JSON", "{"), ("no tool_input", "{}"), ("tool_input a string", '{"tool_input": "x"}'),
                            ("command a number", '{"tool_input": {"command": 3}}')):

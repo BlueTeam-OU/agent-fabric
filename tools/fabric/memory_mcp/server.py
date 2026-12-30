@@ -13,7 +13,7 @@ CONTRACT
              true and one line, never a JSON-RPC error: the model reads results, not protocol errors.
   framing    the text of memory_find, memory_read and memory_index is wrapped in an opening line that names the closing
              line (tools.MEMORY_START, tools.MEMORY_END); memory_mark's acknowledgement and every error are not.
-  reads      the fabric's memory/ (roots.py) and the session's working copy's .agent-fabric/memory/ and nothing
+  reads      the fabric's memory/ (roots.py) and the session's project corpus (memory_index.build) and nothing
              else; writes nothing under either (only the login's state: the call log and the marks); no network, no model.
   state      one line per call in <agent state dir>/memory-calls.jsonl: time, tool, hit count, the ids returned, and for
              a read whether the last find returned one of them; never the query's text (calls.py).
@@ -143,7 +143,7 @@ def serve(server: Server, stdin=sys.stdin, stdout=sys.stdout) -> int:
 def main() -> int:
     state_dir = identity.agent_state_dir()
     session = session_of_binding(state_dir)
-    corpus = memory_index.build(roots.memory_dir(), session.working_copy)
+    corpus = memory_index.build(roots.memory_dir(), session.working_copy, session.project)
     return serve(Server(corpus, session, state_dir))
 
 

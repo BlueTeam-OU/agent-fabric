@@ -60,7 +60,7 @@ CHECK_TIMEOUT_S = 300
 PERSIST_TIMEOUT_S = 1800
 
 
-LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]*")   # propertyNames of the registry's placement (projects/schemas)
+LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]*")   # placement.propertyNames in runtime/hosts/schema/hosts.schema.json
 
 
 class Refused(Exception):

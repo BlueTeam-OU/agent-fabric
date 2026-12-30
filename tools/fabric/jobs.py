@@ -18,7 +18,7 @@ behind bin/fabric-jobs.
     fabric-jobs retract <id> <artifact>                          remove one artifact, exactly as recorded, in any state; noted in the log
     fabric-jobs done <id> [<artifact>...] [--no-artifact "<what was done>"]   the artifacts named are recorded and are the evidence (a pull request merged before `deliver` ran: `deliver` refuses it as done, not delivered); the reason is the evidence of work that leaves no artifact
     fabric-jobs sweep [--dry-run]                                delivered jobs whose evidence has landed become done
-    fabric-jobs tidy [--dry-run]                                 build output (target, node_modules) of every checkout under ~/projects no open job holds
+    fabric-jobs tidy [--dry-run] [--idle [--quiet-minutes N]]    build output (target, node_modules) of every checkout under ~/projects no open job holds; --idle: any that nobody uses, open jobs ignored
     fabric-jobs drop <id> "<why>"
     fabric-jobs project <id> <project> [--working-copy W] [--forget-checkout]        re-point a job that has no branch or worktree yet (or sync it to its own worktree; or, when its recorded project is no registry id, one whose worktree is the repository of the checkout named); an id the registry does not hold is refused; logged on the job; --forget-checkout clears a branch and worktree recorded from another repository than W (j164), refused for any other
     fabric-jobs show <id> [--json]
@@ -232,24 +232,25 @@ check that failed and changing nothing:
   another job, is refused and said. No link is followed, no filesystem crossed. One target is kept, and
   the line says why, when a process of this uid stands in it, its `.cargo-lock` is held, or a cargo configuration (the directory
   and every parent up to the root, `$CARGO_HOME`) sends the target directory outside the worktree, or (j210, as `tidy`, ADR-010 rule 13)
-  a process of this uid stands anywhere in the checkout around the target or holds a file under it open (not the session running `switch`, its parents, nor, for a process only standing there, the rest of that session's tree: its MCP servers, an inbox watch), the line naming the process;
+  a process of this uid stands anywhere in the checkout around the target or holds a file under it open or mapped (a loaded library; not the session running `switch`, its parents, nor, for a process only standing there, the rest of that session's tree: its MCP servers, an inbox watch), the line naming the process;
   what cannot be told, the process table included, is kept. One
   line per directory; a failure is a warning, never a refusal. `--keep-targets` skips it, for a job to be resumed within the hour (a
   paused or blocked job pays a rebuild). A target is also kept when git tracks a file under it (or cannot be asked) or when a file
   in it belongs to another uid.
 `tidy` (j90, the owner 2026-10-27: /home at 97%) is the same clearing for every checkout, not one job's: the directories directly
 under ~/projects that have a `.git` are the trees; one that is, holds or lies in the worktree or working copy of an active, queued,
-paused or blocked job (a delivered job is not open here; a main clone named, in either field, only by jobs that are not active is not held; a process of this uid standing in it keeps it, and the line names the process or says `process table unreadable`), or is a link, another uid's, or on another filesystem, is kept whole,
+paused or blocked job (a delivered job is not open here; a main clone, or a linked worktree whose head is an ancestor of the remote default branch as last fetched (`origin/HEAD`, else the only one of `origin/main` and `origin/master`; nothing is fetched, and anything unreadable stays held), named, in either field, only by jobs that are not active is not held, the released worktree's line saying `(merged head)`; a process of this uid standing in it keeps it, and the line names the process or says `process table unreadable`), or is a link, another uid's, or on another filesystem, is kept whole,
 said. In the others each `target` beside a Cargo.toml and `node_modules` beside a package.json (at any depth, unlike `switch`'s 4 levels; the keep rules above)
 goes; one line per directory, a directory that cannot be listed or is another filesystem said as well (never read as holding no build output), then `freed: <size>` (`would free:` under --dry-run, which removes nothing). Exit 1, nothing removed,
 and the reason on stderr when the job list (an entry that is no job or has an unknown state included) or ~/projects cannot be
 read; a missing ~/projects is exit 0, "nothing to tidy". A process standing anywhere in the checkout that holds a build directory (the nearest directory above it with a `.git`: a
-build at its crate, a dev server at the package root, a subagent in its worktree), or with a file under it open or running from it, keeps it, the
-line naming `process <pid> (<comm>)` (j206; open files that cannot be listed keep everything; a main clone no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
+build at its crate, a dev server at the package root, a subagent in its worktree), or with a file under it open, mapped (a loaded library) or running from it, keeps it, the
+line naming `process <pid> (<comm>)` (j206; open files that cannot be listed keep everything; a main clone or landed worktree no active job holds is the exception: any process standing in it keeps the whole tree). The job list is read once, before the walk. Run daily by a user timer as
 the account, which must resolve the same state directory the sessions use. A tree kept because an open job holds it says how much build output
 it keeps (measured, never removed; a directory that cannot be listed makes the size "could not be measured", never a smaller number), and
 when the filesystem under ~/projects is 85% full or more a `warning:` line follows `freed:` as the last line. The run says `looking at N checkout(s) under <projects>` and, for a tree with no build output, `checked <tree>: no build output`. The first line says `job list: <path>`, and an absent list
 with any tree under ~/projects is exit 1, nothing removed, the path named (an empty list that is there is valid).
+`tidy --idle` (j250, the owner 2026-12-18) is the sweep of build output nobody is using, run every 15 minutes by a user timer. It does not read the job list, so an open job keeps nothing, and a process standing elsewhere in the checkout (an idle shell, the session) keeps nothing: a process with its cwd inside the build directory or a file open or running under it, a held .cargo-lock, a git-tracked file under it, or any change under it (a directory included) within the quiet threshold keeps it, checked before the scan and again before the removal (the process table too, read afresh for each target), as do the keeps `tidy` has (another uid's files, another filesystem, a cargo configuration sending the target directory elsewhere, anything unknown). A file mapped by a process (a loaded library) counts as held. The threshold is 3 h, or 15 min when the filesystem holding $HOME has under 10 % free (control/space.py; unreadable is not low, said); `--quiet-minutes N` (N >= 1, else exit 2) replaces it, and is refused without `--idle`. Output lines as for `tidy`.
 Each switch appends one line to the old and one to the new job's log: the outcome and its evidence, and the branch.
 `switch` still never passes an active job, takes the job named or the first in the order (a blocked job whose blockers
 cleared first, then queued and paused by priority, paused first, then the oldest), and with nothing queued settles the job being left and clears its build output, as under a hold, then offers the pool's.
@@ -364,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
     sw.add_argument("--dry-run", action="store_true", help="say what would close and why the rest stay; change nothing")
     ti = sub.add_parser("tidy", help="remove build output (target beside Cargo.toml, node_modules beside package.json) from the checkouts under ~/projects that no open job holds")
     ti.add_argument("--dry-run", action="store_true", help="say what would go and why the rest stays; remove nothing")
+    ti.add_argument("--idle", action="store_true", help="the idle sweep (j250): ignore open jobs; remove build output no process holds and nothing under it changed for 3 h (15 min when the disk is low)")
+    ti.add_argument("--quiet-minutes", type=int, metavar="N", help="with --idle: the quiet threshold in minutes, in place of the 3 h / 15 min rule")
     dr = sub.add_parser("drop")
     dr.add_argument("id")
     dr.add_argument("why")

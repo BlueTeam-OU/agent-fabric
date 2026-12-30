@@ -4,11 +4,13 @@ post one request on the control channel, read the replies, print them
 bin/fabric-ctl runs this on the pinned Python).
 
     fabric-ctl <login|all> [status|usage|identity|keys|fabric|session|script|recall|host|disk|accounts|ping] [--json] [--timeout S]
-    fabric-ctl <login|all> tokens [--days N]
+    fabric-ctl <login|all> tokens [--days N] [--by day|account]
+    fabric-ctl <login|all> activity [--days N]
     fabric-ctl <login|all> memory --out <dir>
     fabric-ctl <login|all> upgrade claude [--version V] | upgrade fabric
     fabric-ctl <login|all> secrets-sync [--expect SHA12] [--restart]
     fabric-ctl <login|all> restart
+    fabric-ctl <login|all> ssh-agent
     fabric-ctl <login|all> deaf | presence | jobs | tools | local | local-prune | secrets-selftest
     fabric-ctl <login|all> branches [--sweep]
     fabric-ctl <login|all> drift
@@ -190,11 +192,18 @@ VERBS: tuple[Verb, ...] = (
     _read("accounts", "Each observed Claude account's windows: session, weekly, per-model weekly."),
     _read("ping", "Whether each control agent answers, and how fast. Waits 5 s by default."),
     Verb("tokens", "Each login's spend from its own session records, grouped by Claude account with its share.", "fabric-ctl all tokens --days 7",
-         usage=(("<login|all> tokens [--days N]", None),), args="[--days N]",
-         options=(("--days N", "the window, a positive number of days"),) + COMMON),
+         usage=(("<login|all> tokens [--days N] [--by day|account]", None),), args="[--days N] [--by day|account]",
+         options=(("--days N", "the window, a positive number of days"),
+                  ("--by day|account", "per UTC day (requests, cache use, hours worked, peak a minute) or per provider account at request time, "
+                                       "with each total saying how many logins answered it")) + COMMON),
+    Verb("activity", "Each login's counts per UTC day from what only it holds: sessions, active hours, compactions, subagent dispatches by class, refusals, job transitions, GZCoord messages.",
+         "fabric-ctl all activity --days 7", usage=(("<login|all> activity [--days N]", None),), args="[--days N]",
+         options=(("--days N", "the window in UTC days, today included (default 7, at most 90)"),) + COMMON),
     Verb("memory", "The drain: each account's memory bundles, written to <dir>/<login>/<working copy>.tar.", "fabric-ctl all memory --out ./drain",
          usage=(("<login|all> memory --out <dir>", None),), args="--out <dir>",
-         options=(("--out DIR", "where the bundles are written (required)"),) + COMMON),
+         options=(("--out DIR", "where the bundles are written (required)"), JSON_OPT,
+                  ("--timeout S", "seconds to wait for the answers (a positive number, default 120), then up to 30 s more "
+                                  "(SECOND_ASK_S) asking again each account that gave no whole answer"))),
     Verb("upgrade", "Move each account's harness (claude) or fabric checkout (fabric) to the pin, then resume a running session on it.",
          "fabric-ctl all upgrade fabric", usage=(("<login|all> upgrade claude [--version V]", None),
                                                  ("<login|all> upgrade fabric", "every account to this checkout's origin/main, then bootstrap")),
@@ -206,6 +215,8 @@ VERBS: tuple[Verb, ...] = (
                   ("--restart", "resume a session on the result")) + COMMON),
     Verb("deaf", "Each account whose session is idle with no inbox watch while work waits (j188): how the watch ended and for how long.",
          "fabric-ctl all deaf", usage=(("<login|all> deaf", None),), options=COMMON),
+    Verb("ssh-agent", "Each account's own ssh-agent.service: whether it is active, its MainPID and start, command line, cgroup, core limit, who owns its environ, the unit's drop-ins, and the keys it holds as ssh-add -l lists them (fingerprint, comment, type). Never key material; an absent unit or no agent is said.",
+         "fabric-ctl db-admin ssh-agent", usage=(("<login|all> ssh-agent", "an operator's read of the account's own user unit ssh-agent.service and the keys loaded in it"),), options=COMMON),
     Verb("presence", "Whether each account has a session running, since when, as which role.", "fabric-ctl all presence",
          usage=(("<login|all> presence", "any placed account may ask"),), options=COMMON),
     Verb("state", "Each account's newest state record, as the account itself keeps and answers it: one table row each, asked of the accounts under any carrier.",
@@ -362,7 +373,8 @@ def verbs_listing(verb: str | None = None) -> list[str]:
 
 USAGE = render_usage()
 
-VALUE_OPTIONS = ("--via", "--timeout", "--out", "--since", "--until", "--section", "--days", "--version", "--expect", "--topic", "--project", "--priority", "--role")
+TOKENS_BY = ("day", "account")
+VALUE_OPTIONS = ("--by", "--via", "--timeout", "--out", "--since", "--until", "--section", "--days", "--version", "--expect", "--topic", "--project", "--priority", "--role")
 
 
 def help_request(argv: list[str]) -> tuple[str, str | None] | None:
@@ -659,6 +671,10 @@ def parse_args(argv: list[str]) -> dict:
             out["decision"] = nxt()
         elif a.startswith("--decision="):
             out["decision"] = a[11:]
+        elif a == "--by":
+            out["by"] = nxt()   # absent otherwise: the parse defaults are pinned by the frozen suite
+        elif a.startswith("--by="):
+            out["by"] = a[5:]
         elif a == "--role":
             out["role"] = nxt()
         elif a.startswith("--role="):
@@ -688,7 +704,7 @@ def parse_args(argv: list[str]) -> dict:
         out["op"] = "branches-sweep"   # a read and an action are two ops: only the second is signed
     op = out["op"]
     if out["timeout"] is None:
-        out["timeout"] = (units.STEP_TIMEOUT_S if op in units.UNIT_OPS or op == units.RESTART_OP else 5 if op == "ping" else 120 if op == "memory" else 60 if op == "tokens" else 300 if op == "accounts"
+        out["timeout"] = (units.STEP_TIMEOUT_S if op in units.UNIT_OPS or op == units.RESTART_OP else 5 if op == "ping" else 120 if op == "memory" else 60 if op in ("tokens", "activity") else 300 if op == "accounts"
                           else 200 if op == "disk" else (FABRIC_UPGRADE_BUDGET_S + CARRIER_RESTART_BUDGET_S + CARRIER_RERENDER_BUDGET_S + CARRIER_PLUGIN_BUDGET_S if out["piece"] == "fabric" else UPGRADE_BUDGET_S) if op == "upgrade"
                           else 240 if op == "secrets-sync" else WORKTREE_BUDGET_S if op == "worktree" else CLONE_BUDGET_S if op == "clone" else RESTART_BUDGET_S if op == "restart" else TOOLS_INSTALL_BUDGET_S if op == "tools-install"
                           else GATEWAY_INSTALL_BUDGET_S if op == "gateway-install"
@@ -715,8 +731,11 @@ def parse_args(argv: list[str]) -> dict:
     if out["expect"] is not None and not (isinstance(out["expect"], str) and re.fullmatch(r"[0-9a-f]{12}", out["expect"])):
         raise CtlError("--expect takes a 12-hex setup-token fingerprint (fabric-accounts templates)")
     days = out["days"]
-    if days is not None and (op != "tokens" or not math.isfinite(days) or days <= 0):
-        raise CtlError("--days takes a positive number of days, with tokens only")
+    if days is not None and (op not in ("tokens", "activity") or not math.isfinite(days) or days <= 0):
+        # The first sentence is the Node CLI's, frozen with the wire (tests/fixtures/node-oracle-*); activity's refusal says the whole truth.
+        raise CtlError("--days takes a positive number of days, with tokens only" if op != "activity" else "--days takes a positive number of days")
+    if "by" in out and (op != "tokens" or out["by"] not in TOKENS_BY):
+        raise CtlError(f"--by takes {' or '.join(TOKENS_BY)}, with tokens only")
     if (out["topic"] is not None or out["project"] is not None or out["priority"] is not None) and op not in ("jobs-add", "pool-add"):
         raise CtlError("--topic, --project and --priority go with jobs-add and pool-add only")
     # Not in the defaults: the parser's answer for every other verb is the frozen shape (tests/test_control_frozen.py).
@@ -990,8 +1009,8 @@ def rows(expected: list[dict], replies: list[dict]) -> list[dict]:
                     "jobsAdd": g("jobs-add"), "toolsInstall": g("tools-install"), "gateway": g("gateway"), "gatewayInstall": g("gateway-install"), CARRIER_NAME: g(CARRIER_NAME), f"{CARRIER_NAME}Install": g(INSTALL_OP), f"{CARRIER_NAME}PluginInstall": g(PLUGIN_OP), f"{CARRIER_NAME}Start": g(START_OP), f"{CARRIER_NAME}Stop": g(STOP_OP), "poolAdd": g("pool-add"), "local": g("local"),
                     "localPrune": g("local-prune"), "selftest": g("secrets-selftest"), "agentd": g("agentd"),
                     # Only where the control agent answered them (an older one does not): a row never says null for a section nobody asked.
-                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold") if dig(d, k) is not UNDEFINED},
-                    **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("worktree", "worktree"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
+                    **{k: g(k) for k in ("harness", "managed", "inbox", "switch", "drift", "state", "deaf", "space", "fleet_hold", "activity") if dig(d, k) is not UNDEFINED},
+                    **{key: g(op) for key, op in (("branches", "branches"), ("branchesSweep", "branches-sweep"), ("clone", "clone"), ("worktree", "worktree"), ("sshAgent", "ssh-agent"), ("hold", "hold"), ("unhold", "unhold"), (f"{CARRIER_NAME}Evidence", EVIDENCE_OP), (f"{CARRIER_NAME}Mode", MODE_OP)) if dig(d, op) is not UNDEFINED}})
     return out
 
 
@@ -2067,29 +2086,32 @@ def js_ge(a: Any, b: float) -> bool:
     return not math.isnan(n) and n >= b
 
 
+def _magnitude(n: Any) -> str:
+    if js_ge(n, 1e9):
+        return f"{to_fixed(to_number(n) / 1e9, 2)}G"
+    if js_ge(n, 1e6):
+        return f"{to_fixed(to_number(n) / 1e6, 1)}M"
+    if js_ge(n, 1e3):
+        return f"{to_fixed(to_number(n) / 1e3, 0)}k"
+    return esc(n)
+
+
 def _table_tokens(rs: list) -> list[str]:
     # Grouped by Claude account: a login's share is its direct-path
     # equivalents over the account's, from the logins that answered — the
     # meter counts what this host cannot see, so the shares are of the
     # visible spend. The broker column is the login's own key, no share.
-    def M(n: Any) -> str:
-        if js_ge(n, 1e9):
-            return f"{to_fixed(to_number(n) / 1e9, 2)}G"
-        if js_ge(n, 1e6):
-            return f"{to_fixed(to_number(n) / 1e6, 1)}M"
-        if js_ge(n, 1e3):
-            return f"{to_fixed(to_number(n) / 1e3, 0)}k"
-        return S(n)
+    M = _magnitude
     oks = [r for r in rs if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"]
     days = nullish(dig(oks[0]["tokens"], "days"), "-") if oks else "-"
     by_account: dict[str, list] = {}
     for r in oks:
-        by_account.setdefault(S(nullish(r["email"], "(no Claude account)")), []).append(r)
+        by_account.setdefault(esc(nullish(r["email"], "(no Claude account)")), []).append(r)
 
     def hit(f: Any) -> str:
         # a whole percent of the claude path's cache hit; '-' when no prompt tokens (None) or an older answer without the field
         # not finite: a reply integer past a double reads as Infinity (js.json_parse), and no cell may take the table down
-        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(f) else f"{math.floor(100 * f + 0.5)}%"
+        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(100 * f) else f"{math.floor(100 * f + 0.5)}%"
 
     def claude(r: dict, key: str) -> Any:
         return dig(r["tokens"], "claude", key)
@@ -2097,7 +2119,7 @@ def _table_tokens(rs: list) -> list[str]:
     def broker(r: dict, key: str) -> Any:
         return dig(r["tokens"], "broker", key)
     lines = [f"{pad_end('account', 22)} {pad_end('status', 10)} {pad_end('claude account', 30)} {pad_start('share', 6)}  {pad_start('claude equiv', 12)} "
-             f"{pad_start('requests', 8)} {pad_start('cache read', 10)} {pad_start('hit', 4)} {pad_start('output', 8)}  {pad_start('broker equiv', 12)} {pad_start('requests', 8)}  top model ({S(days)} days)"]
+             f"{pad_start('requests', 8)} {pad_start('cache read', 10)} {pad_start('hit', 4)} {pad_start('output', 8)}  {pad_start('broker equiv', 12)} {pad_start('requests', 8)}  top model ({esc(days)} days)"]
     for email, group in sorted(by_account.items(), key=lambda kv: collate(kv[0])):
         total: Any = 0
         for r in group:
@@ -2115,16 +2137,313 @@ def _table_tokens(rs: list) -> list[str]:
             else:
                 share = "     -"
             lines.append(trim_end(f"{pad_end(r['account'], 22)} {pad_end('ok', 10)} {pad_end(email, 30)} {share}  {pad_start(M(claude(r, 'equiv')), 12)} "
-                                  f"{pad_start(S(claude(r, 'requests')), 8)} {pad_start(M(claude(r, 'cache_read')), 10)} {pad_start(hit(claude(r, 'cache_hit')), 4)} {pad_start(M(claude(r, 'output')), 8)}  "
-                                  f"{pad_start(M(broker(r, 'equiv')), 12)} {pad_start(S(broker(r, 'requests')), 8)}  {top[0] + ' ' + M(dig(top[1], 'equiv')) if top else '-'}"))
+                                  f"{pad_start(esc(claude(r, 'requests')), 8)} {pad_start(M(claude(r, 'cache_read')), 10)} {pad_start(hit(claude(r, 'cache_hit')), 4)} {pad_start(M(claude(r, 'output')), 8)}  "
+                                  f"{pad_start(M(broker(r, 'equiv')), 12)} {pad_start(esc(broker(r, 'requests')), 8)}  {esc(top[0]) + ' ' + M(dig(top[1], 'equiv')) if top else '-'}"))
         if len(group) > 1:
             requests: Any = 0
             for r in group:
                 requests = js_add(requests, claude(r, "requests"))
-            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(S(requests), 8)}")
+            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} {pad_end('= ' + email, 30)} {pad_start(' 100%', 6)}  {pad_start(M(total), 12)} {pad_start(esc(requests), 8)}"
+                         f"  {_answered(r2 for r2 in rs if r2['status'] == 'ok' and esc(nullish(r2['email'], '(no Claude account)')) == email)}")
+    if rs:
+        every: Any = 0
+        broker_total: Any = 0
+        asked: Any = 0
+        for r in oks:
+            every = js_add(every, claude(r, "equiv"))
+            broker_total = js_add(broker_total, broker(r, "equiv"))
+            asked = js_add(asked, claude(r, "requests"))
+        lines.append(f"{pad_end('fleet', 22)} {pad_end('', 10)} {pad_end('', 30)} {pad_start('', 6)}  {pad_start(M(every), 12)} {pad_start(esc(asked), 8)} "
+                     f"{pad_start('', 10)} {pad_start('', 4)} {pad_start('', 8)}  {pad_start(M(broker_total), 12)}   {_answered(rs)}")
     for r in rs:
         if not (r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok"):
-            lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(S(nullish(r['email'], '-')), 30) + ' tokens ' + S(nullish(dig(r.get('tokens'), 'status'), '-'))}")
+            lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         ' + pad_end(esc(nullish(r['email'], '-')), 30) + ' tokens ' + esc(nullish(dig(r.get('tokens'), 'status'), '-'))}")
+    return lines
+
+
+def _answered(rs: Any, field: str | None = None) -> str:
+    """'N of M answered': a login answered when its control agent replied and its tokens section said ok or no-records (a
+    known nothing), and, with `field`, carried that field (one that reads "unknown" has not answered it). One that did not
+    reply, or whose section failed, is in M and not in N: the total beside it is then of the answering logins only, and says so."""
+    rs = list(rs)
+    n = sum(1 for r in rs if r["status"] == "ok" and dig(r.get("tokens"), "status") in ("ok", "no-records")
+            and (field is None or dig(r.get("tokens"), field) not in ("unknown", "too-large", UNDEFINED, None) or dig(r.get("tokens"), "status") == "no-records"))
+    return f"{n} of {len(rs)} answered"
+
+
+# What a tokens answer carries since j224; an agentd without one has not computed it, which is not a zero.
+TOKENS_NEW_FIELDS = ("days_series", "concurrency", "account_log")
+# The op adds `codex` whatever the Claude section's status, so a no-records reply of a newer agentd has it and an older one's
+# has not: the marker must tell them apart there too, where the fields above are absent in every version.
+TOKENS_NEW_FIELDS_ANY_STATUS = ("codex",)
+
+
+def mark_unknown_tokens(rs: list) -> None:
+    """In each answered row whose tokens section lacks a field newer than its agentd, say so as the string "unknown", in the
+    JSON and the table alike: absent would read as nothing happened, and 0 as a measured nothing."""
+    for r in rs:
+        t = r.get("tokens")
+        if r["status"] == "ok" and isinstance(t, dict) and t.get("status") in ("ok", "no-records"):
+            for k in (TOKENS_NEW_FIELDS if t["status"] == "ok" else ()) + TOKENS_NEW_FIELDS_ANY_STATUS:
+                if k not in t:
+                    t[k] = "unknown"
+
+
+def _series(r: dict) -> list | None:
+    """A row's per-day entries, None for a login that did not answer with them (older agentd, no records, no answer)."""
+    s = dig(r.get("tokens"), "days_series")
+    return s if r["status"] == "ok" and isinstance(s, list) else None
+
+
+def _table_tokens_by(rs: list, by: str) -> list[str]:
+    def M(n: Any) -> str:
+        return _magnitude(n)
+
+    def cells(c: Any) -> list[str]:
+        return [M(dig(c, "requests")), M(dig(c, "input")), M(dig(c, "cache_write")), M(dig(c, "cache_read")), M(dig(c, "output")), hit_cell(dig(c, "cache_hit")),
+                M(dig(c, "equiv"))]
+
+    def hit_cell(f: Any) -> str:
+        return "-" if isinstance(f, bool) or not isinstance(f, (int, float)) or not math.isfinite(100 * f) else f"{math.floor(100 * f + 0.5)}%"
+
+    def add(a: dict, c: Any) -> None:
+        for k in ("requests", "input", "cache_write", "cache_read", "output", "equiv"):
+            v = dig(c, k)
+            a[k] = a.get(k, 0) + (v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0)
+    answering = [r for r in rs if _series(r) is not None]
+    silent = [r for r in rs if _series(r) is None]
+    lines: list[str] = []
+    if by == "day":
+        head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
+        lines.append(f"{pad_end('day', 11)} {pad_end('account', 22)} {pad_end('claude account', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('broker eq', 9)}")
+        per_day: dict[str, dict] = {}
+        for r in answering:
+            for e in _series(r):
+                if not isinstance(e, dict) or not isinstance(e.get("day"), str):
+                    continue
+                who = e.get("account")
+                lines_key = (e["day"], r["account"], esc(who) if who is not None else "-")
+                per_day.setdefault(e["day"], {})[lines_key] = e
+        partial = False
+        for day in sorted(per_day):
+            shown = esc(day)
+            if any(isinstance(e, dict) and "partial_from" in e for e in per_day[day].values()):
+                shown, partial = shown + "*", True   # the window starts inside this UTC day
+            fleet: dict = {}
+            fleet_b: dict = {}
+            for key in sorted(per_day[day], key=lambda k: (collate(k[1]), collate(k[2]))):
+                e = per_day[day][key]
+                add(fleet, e.get("claude"))
+                add(fleet_b, e.get("broker"))
+                lines.append(trim_end(f"{pad_end(shown, 11)} {pad_end(esc(key[1]), 22)} {pad_end(key[2], 22)} " + " ".join(pad_start(c, 8) for c in cells(e.get("claude")))
+                                      + f" {pad_start(M(dig(e.get('broker'), 'equiv')), 9)}"))
+            if len(per_day[day]) > 1:
+                lines.append(trim_end(f"{pad_end(shown, 11)} {pad_end('= all', 22)} {pad_end('', 22)} "
+                                      + " ".join(pad_start(M(fleet.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
+                                      + f"{pad_start(M(fleet.get('equiv', 0)), 8)} {pad_start(M(fleet_b.get('equiv', 0)), 9)}  {_answered(rs, 'days_series')}"))
+        lines.append(f"days: {_answered(rs, 'days_series')}" + ("; * the window starts inside that UTC day" if partial else ""))
+        lines.append("")
+        lines.append(f"{pad_end('account', 22)} {pad_start('hours worked', 12)} {pad_start('peak req/min', 12)}")
+        at_once: dict[str, int] = {}
+        for r in rs:
+            c = dig(r.get("tokens"), "concurrency")
+            if r["status"] == "ok" and isinstance(c, dict) and isinstance(c.get("hours"), list):
+                for h in c["hours"]:
+                    at_once[esc(h)] = at_once.get(esc(h), 0) + 1
+                lines.append(f"{pad_end(esc(r['account']), 22)} {pad_start(esc(len(c['hours'])), 12)} {pad_start(esc(nullish(c.get('peak_per_minute'), 'unknown')), 12)}")
+        if at_once:
+            peak = max(at_once.values())
+            lines.append(f"most logins working in one hour: {peak} ({', '.join(sorted(h for h, n in at_once.items() if n == peak)[:3])}; of {_answered(rs, 'concurrency')})")
+    else:
+        head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "equiv"]
+        lines.append(f"{pad_end('claude account (when asked)', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 8) for h in head) + f" {pad_start('share', 6)}")
+        by_acct: dict[str, dict] = {}
+        for r in answering:
+            for e in _series(r):
+                who = e.get("account") if isinstance(e, dict) else None
+                if who is None:
+                    continue
+                g = by_acct.setdefault(esc(who), {"logins": {}, "sum": {}})
+                g["logins"][r["account"]] = True
+                add(g["sum"], e.get("claude"))
+        total = sum(g["sum"].get("equiv", 0) for g in by_acct.values())
+        for name in sorted(by_acct, key=lambda n: (n == "unknown", collate(n))):
+            g = by_acct[name]
+            sm = g["sum"]
+            pct = 100 * sm.get("equiv", 0) / total if total else math.nan
+            share = f"{math.floor(pct + 0.5)}%" if math.isfinite(pct) else "-"
+            lines.append(trim_end(f"{pad_end(esc(name), 30)} {pad_end(esc(','.join(sorted(g['logins']))), 22)} "
+                                  + " ".join(pad_start(M(sm.get(k, 0)), 8) for k in ("requests", "input", "cache_write", "cache_read", "output")) + f" {pad_start('', 8)} "
+                                  + f"{pad_start(M(sm.get('equiv', 0)), 8)} {pad_start(share, 6)}   {_answered(rs, 'days_series')}"))
+        lines.append(f"fleet: {M(total)} claude equiv, {_answered(rs, 'days_series')}")
+    for r in silent:
+        if r["status"] == "ok" and dig(r.get("tokens"), "status") == "ok":
+            why = ("too large to answer (ask for fewer --days)" if dig(r.get("tokens"), "days_series") == "too-large"
+                   else "unknown (its control agent predates the per-day series)")
+        else:
+            why = esc(r["status"]) if r["status"] != "ok" else f"tokens {esc(nullish(dig(r.get('tokens'), 'status'), '-'))}"
+        lines.append(f"{pad_end(r['account'], 22)} {why}")
+    if by == "account":
+        lines.extend(_codex_rows(rs))
+    return lines
+
+
+CODEX_COUNTS = ("requests", "input", "cache_write", "cache_read", "output")
+
+
+def _codex_count(v: Any) -> int | None:
+    """A reply's count as an int, None for anything else (a bool, a float, a negative, a string): a figure the login did not
+    send in the shape the op writes is unknown, and no table cell reads it as 0."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _codex_section(r: dict) -> dict | None:
+    """A login's `codex` section when it answered it: the op replied and the section says ok or no-records (a known nothing).
+    An older agentd has none (mark_unknown_tokens says "unknown"), and a failed one a status: neither is an answer."""
+    c = dig(r.get("tokens"), "codex") if r["status"] == "ok" else None
+    return c if isinstance(c, dict) and c.get("status") in ("ok", "no-records") else None
+
+
+def _codex_sum(vals: list) -> int | None:
+    """The sum of the logins' counts, None when any login's count is not one: a total with a hole in it is not a smaller total."""
+    counts = [_codex_count(v) for v in vals]
+    return None if any(c is None for c in counts) else sum(counts)
+
+
+def window_pct(w: Any) -> str:
+    """A usage window's utilization as the op writes it (a number or none); any other value in a reply is not a figure, and
+    to_fixed would print `true` as 1% and a word as NaN%."""
+    u = dig(w, "utilization")
+    return pct(w) if u is None or u is UNDEFINED or (isinstance(u, (int, float)) and not isinstance(u, bool) and math.isfinite(u)) else "unknown"
+
+
+def _codex_rows(rs: list) -> list[str]:
+    """`tokens --by account`, the Codex provider's rows (the op's `codex` section, ops/codex_stats.py), under the Claude
+    ones: per ChatGPT account as the op names it (a 12-hex fingerprint, `unknown` when the run or sign-in named none), the
+    logins that spent on it, its counts over the window and, beneath, its five-hour and weekly usage windows as the newest
+    session log of a login showed them. Counts only. A count a login did not send as a number reads `unknown`, a request whose
+    cost the source did not report is counted apart (`unreported`), neither is added into a figure. Nothing is printed when no
+    login has a Codex record, every answering login answered the section, no file was skipped and no usage reading failed; otherwise
+    the footer (and a line per failed reading no account row carries) says what is missing."""
+    answering = [(r, c) for r in rs if (c := _codex_section(r)) is not None]
+    by_account: dict[str, list[tuple[dict, dict, Any]]] = {}
+    skipped: list = []
+    for r, c in answering:
+        skipped.append(c.get("skipped", 0))
+        accounts = c.get("accounts")
+        for name, a in (accounts.items() if isinstance(accounts, dict) else ()):
+            if isinstance(a, dict) and isinstance(a.get("total"), dict):
+                by_account.setdefault(esc(name), []).append((r, a, dig(c, "usage", name)))
+    # A reading the op could not take (`unreadable`, or a status this reader does not know) sits under an account row only when the
+    # op named an account; `unknown` has none when the section is a no-records one, and that silence would be the same output as a
+    # fleet without Codex. `no-limits` is the op's answer (no rate-limit event in the window), a known nothing, so it stays silent.
+    unrowed = [(r["account"], name, u) for r, c in answering for name, u in (c.get("usage").items() if isinstance(c.get("usage"), dict) else ())
+               if esc(name) not in by_account and isinstance(u, dict) and u.get("status") not in ("ok", "no-limits")]
+    n_skipped = _codex_sum(skipped)
+    if not by_account and not unrowed and n_skipped == 0 and all(_codex_section(r) is not None for r in rs if r["status"] == "ok"):
+        return []
+    head = ["requests", "input", "cache wr", "cache rd", "output", "hit", "unreported"]
+    lines = ["", f"{pad_end('codex account', 30)} {pad_end('logins', 22)} " + " ".join(pad_start(h, 10 if h == "unreported" else 8) for h in head)] if by_account else []
+    for name in sorted(by_account, key=lambda n: (n == "unknown", collate(n))):
+        group = by_account[name]
+        sums = {k: _codex_sum([a["total"].get(k) for _, a, _ in group]) for k in CODEX_COUNTS}
+        unreported = _codex_sum([a.get("unknown") for _, a, _ in group])
+        prompt = [sums["input"], sums["cache_write"], sums["cache_read"]]
+        hit = "-" if any(v is None for v in prompt) or not sum(prompt) else f"{math.floor(100 * sums['cache_read'] / sum(prompt) + 0.5)}%"
+        cell = lambda v: "unknown" if v is None else _magnitude(v)
+        lines.append(trim_end(f"{pad_end(name, 30)} {pad_end(esc(','.join(sorted({r['account'] for r, _, _ in group}))), 22)} "
+                              + " ".join(pad_start(cell(sums[k]), 8) for k in CODEX_COUNTS) + f" {pad_start(hit, 8)} {pad_start(cell(unreported), 10)}"))
+        # The windows are the account's: the newest reading of its logins' session logs. A reading that is not a mapping, or not ok,
+        # says why it has no figures; an older one is not shown beside the newer (its figures would be of a window that has moved on).
+        usage = [u for _, _, u in group if isinstance(u, dict)]
+        okay = [u for u in usage if u.get("status") == "ok" and isinstance(u.get("as_of"), str)]
+        if okay:
+            u = max(okay, key=lambda x: x["as_of"])
+            lines.append(trim_end(f"{pad_end('', 30)}   5h {window_pct(u.get('five_hour'))} resets {pad_end(esc(at(u.get('five_hour'))), 16)}  "
+                                  f"7d {window_pct(u.get('seven_day'))} resets {pad_end(esc(at(u.get('seven_day'))), 16)}  as of {esc(u['as_of'])[:16]}"))
+        else:
+            lines.append(f"{pad_end('', 30)}   usage windows: {esc(nullish(usage[0].get('status'), 'unknown')) if usage else 'unknown'}")
+    for login, name, u in sorted(unrowed, key=lambda x: (collate(esc(x[1])), x[0])):
+        lines.append(f"codex usage {esc(name)} ({esc(login)}): {esc(nullish(u.get('status'), 'unknown'))}")
+    lines.append(f"codex: {_answered_codex(rs)}" + ("" if not n_skipped else f"; {n_skipped} log lines or files skipped, their requests are in no count")
+                 + ("; skipped: unknown" if n_skipped is None else ""))
+    return lines
+
+
+def _answered_codex(rs: list) -> str:
+    return f"{sum(1 for r in rs if _codex_section(r) is not None)} of {len(rs)} answered"
+
+
+ACTIVITY_COLUMNS = ("sessions", "hours", "compact", "dispatch", "limit", "overload", "jobs a/s/b/d/n", "msgs out/in")
+UNKNOWN_CELL = "unknown"
+
+
+def _activity_cells(day: dict) -> list[str]:
+    """One day (or a window's sum) as its eight cells; a field the login could not read is `unknown`, never 0."""
+    def n(v: Any) -> str:
+        return S(v) if isinstance(v, int) and not isinstance(v, bool) else UNKNOWN_CELL
+
+    def group(v: Any, keys: tuple[str, ...], sep: str) -> str:
+        return sep.join(n(v.get(k)) for k in keys) if isinstance(v, dict) else UNKNOWN_CELL
+
+    d = day.get("dispatches")
+    dispatch = (S(sum(x for x in d.values() if isinstance(x, int) and not isinstance(x, bool)))
+                if isinstance(d, dict) and all(isinstance(x, int) and not isinstance(x, bool) for x in d.values()) else UNKNOWN_CELL)
+    return [n(day.get("sessions")), n(day.get("active_hours")), n(day.get("compactions")), dispatch, n(day.get("usage_limit")),
+            n(day.get("overloaded")), group(day.get("jobs"), ("added", "started", "blocked", "delivered", "done"), "/"),
+            group(day.get("messages"), ("sent", "received"), "/")]
+
+
+def _activity_sum(by_day: dict) -> dict:
+    """The window's sum per field; a field unknown on any day is unknown for the window."""
+    def total(key: str) -> Any:
+        vals = [d.get(key) for d in by_day.values()]
+        return sum(vals) if vals and all(isinstance(v, int) and not isinstance(v, bool) for v in vals) else UNKNOWN_CELL
+
+    def total_group(key: str, names: tuple[str, ...]) -> Any:
+        vals = [d.get(key) for d in by_day.values()]
+        if not vals or not all(isinstance(v, dict) for v in vals):
+            return UNKNOWN_CELL
+        return {k: sum(v.get(k) for v in vals) if all(isinstance(v.get(k), int) and not isinstance(v.get(k), bool) for v in vals) else UNKNOWN_CELL
+                for k in names}
+    classes = tuple(k for d in by_day.values() if isinstance(d.get("dispatches"), dict) for k in d["dispatches"])
+    return {"sessions": total("sessions"), "active_hours": total("active_hours"), "compactions": total("compactions"),
+            "dispatches": total_group("dispatches", tuple(dict.fromkeys(classes))), "usage_limit": total("usage_limit"),
+            "overloaded": total("overloaded"), "jobs": total_group("jobs", ("added", "started", "blocked", "delivered", "done")),
+            "messages": total_group("messages", ("sent", "received"))}
+
+
+def _table_activity(rs: list) -> list[str]:
+    # Counts only. The window's sum per login, and with a single login its days too; the fleet line says how many answered.
+    # A control agent without the op does not reply to it (agentd refuses an op outside its set, silently), so that row
+    # reads "no answer" with the reason named; one that answered with no section says "unknown op".
+    head = f"{pad_end('account', 22)} {pad_end('claude account', 14)} {pad_end('day', 10)} " + " ".join(pad_start(c, len(c) if c != "jobs a/s/b/d/n" else 14) for c in ACTIVITY_COLUMNS)
+    lines = [head]
+    answered = 0
+    for r in rs:
+        a = r.get("activity")
+        if r["status"] != "ok":
+            lines.append(f"{_row(r)}  (a control agent older than the activity op does not reply to it)")
+            continue
+        if not isinstance(a, dict):
+            lines.append(f"{pad_end(r['account'], 22)} unknown op: activity")
+            continue
+        if a.get("status") != "ok" or not isinstance(a.get("by_day"), dict) or not a["by_day"]:
+            lines.append(trim_end(f"{pad_end(r['account'], 22)} {S(nullish(a.get('status'), 'unknown'))}  {S(nullish(a.get('error'), ''))}"))
+            continue
+        answered += 1
+        acct = a.get("account")
+        fingerprint = S(acct.get("fingerprint")) if isinstance(acct, dict) and isinstance(acct.get("fingerprint"), str) else UNKNOWN_CELL
+        by_day: dict = a["by_day"]
+
+        def row(label: str, day: dict) -> str:
+            cells = _activity_cells(day)
+            return trim_end(f"{pad_end(r['account'], 22)} {pad_end(fingerprint, 14)} {pad_end(label, 10)} " + " ".join(
+                pad_start(c, len(col) if col != "jobs a/s/b/d/n" else 14) for c, col in zip(cells, ACTIVITY_COLUMNS)))
+        lines.append(row(f"{len(by_day)} days", _activity_sum({k: v for k, v in by_day.items() if isinstance(v, dict)})))
+        if len(rs) == 1:
+            lines.extend(row(day, v) for day, v in by_day.items() if isinstance(v, dict))
+    lines.append(f"{answered} of {len(rs)} answered")
     return lines
 
 
@@ -2179,6 +2498,65 @@ def _table_deaf(rs: list) -> list[str]:
         d = r["deaf"]
         cell = _deaf_cell(d)
         lines.append(trim_end(f"{pad_end(r['account'], 22)} " + (cell.strip() if cell else f"no ({esc(nullish(dig(d, 'why'), '-'))})")))
+    return lines
+
+
+def _table_ssh_agent(rs: list) -> list[str]:
+    """One block per account (control/ssh_agent.py): the unit's line, then what was read of the agent process and the keys it holds.
+    Everything the account sent is escaped; a field it could not read is `?`, never a guess."""
+    def lim(v: Any) -> str:
+        return esc(S(v)) if v is not None else "?"
+
+    def more(holder: Any, key: str) -> list[str]:
+        """A list the account's reply capped says how many it dropped: a hidden drop-in is what this verb exists to show."""
+        n = dig(dig(holder, "truncated"), key)
+        return [f"    ... {S(n)} more {key.replace('_', '-')} not shown (--json shows what the account sent)"] if _finite(n) else []
+    lines = []
+    for r in rs:
+        u = r.get("sshAgent")
+        if _unless(r, u):
+            lines.append(_row(r))
+            continue
+        if dig(u, "status") != "ok":
+            lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {S(dig(u, 'status'))}  {S(nullish(dig(u, 'reason'), nullish(dig(u, 'error'), '')))}")))
+            continue
+        unit = dig(u, "unit")
+        sub = dig(unit, "sub")
+        head = f"{S(dig(unit, 'name'))} {S(dig(unit, 'load'))}" if dig(unit, "load") != "loaded" else \
+            f"{S(dig(unit, 'name'))} {S(dig(unit, 'active'))}" + (f" ({S(sub)})" if sub not in (None, UNDEFINED) else "")
+        agent = u.get("agent")
+        if isinstance(agent, dict):
+            head += f"  pid {lim(agent.get('pid'))}  tick {lim(agent.get('start_tick'))}  started {lim(agent.get('started'))}"
+        lines.append(esc(trim_end(f"{pad_end(r['account'], 22)} {head}")))
+        pad = " " * 4
+        if isinstance(agent, dict):
+            cmd = agent.get("cmdline")
+            cg = agent.get("cgroup")
+            core = agent.get("core_limit")
+            own = agent.get("environ_owner")
+            lines.append(esc(f"{pad}cmdline   " + (" ".join(S(a) for a in cmd) if isinstance(cmd, list) else "?")))
+            lines += more(agent, "cmdline")
+            for ln in (cg if isinstance(cg, list) else ["?"]):
+                lines.append(esc(f"{pad}cgroup    {S(ln)}"))
+            lines += more(agent, "cgroup")
+            lines.append(esc(f"{pad}core      " + (f"soft {lim(core.get('soft'))} hard {lim(core.get('hard'))}" if isinstance(core, dict) else "?")
+                             + f"  (unit LimitCORE {lim(dig(unit, 'limit_core') if dig(unit, 'limit_core') is not UNDEFINED else None)})"))
+            lines.append(esc(f"{pad}environ   " + (f"owner uid {lim(own.get('uid'))} ({lim(own.get('user'))})" if isinstance(own, dict) else "?")))
+        drop = dig(unit, "drop_ins")
+        lines.append(esc(f"{pad}unit      {lim(dig(unit, 'fragment') if dig(unit, 'fragment') is not UNDEFINED else None)}"))
+        for p in (drop if isinstance(drop, list) else []):
+            lines.append(esc(f"{pad}drop-in   {S(p)}"))
+        lines += more(unit, "drop_ins")
+        k = u.get("keys")
+        st = dig(k, "status")
+        if st == "ok" and isinstance(k.get("loaded"), list):
+            for e in k["loaded"]:
+                lines.append(esc(f"{pad}key       {S(dig(e, 'bits'))} {S(dig(e, 'fingerprint'))} {S(dig(e, 'comment'))} ({S(dig(e, 'type'))})"))
+            lines += more(k, "loaded")
+        elif st == "unknown":
+            lines.append(esc(f"{pad}keys      unknown: {S(nullish(dig(k, 'reason'), ''))}"))
+        else:
+            lines.append(esc(f"{pad}keys      {S(st) if st is not UNDEFINED else '?'}"))
     return lines
 
 
@@ -2281,7 +2659,9 @@ def _table_status(rs: list) -> list[str]:
     return lines
 
 
-def table(op: str, rs: list) -> str:
+def table(op: str, rs: list, by: str | None = None) -> str:
+    if op == "tokens" and by is not None:
+        return "\n".join(_table_tokens_by(rs, by))
     if op == "secrets-selftest":
         lines = _table_selftest(rs)
     elif op == "secrets-sync":
@@ -2330,6 +2710,8 @@ def table(op: str, rs: list) -> str:
         lines = _table_pool_add(rs)
     elif op == "deaf":
         lines = _table_deaf(rs)
+    elif op == "ssh-agent":
+        lines = _table_ssh_agent(rs)
     elif op == "presence":
         lines = _table_presence(rs)
     elif op == "state":
@@ -2354,6 +2736,8 @@ def table(op: str, rs: list) -> str:
         lines = _table_disk(rs)
     elif op == "tokens":
         lines = _table_tokens(rs)
+    elif op == "activity":
+        lines = _table_activity(rs)
     else:
         lines = _table_status(rs)
     return "\n".join(lines)
@@ -2379,7 +2763,7 @@ def _agentd():
 def main(argv: list[str] | None = None, *, registry: str | None = None, call: Callable[..., Any] | None = None,
          out: Callable[[str], None] = _out, err: Callable[[str], None] = _err, sleep: Callable[[float], None] = time.sleep,
          now: Callable[[], float] = time.time, who: dict | None = None, token: str | None = None,
-         units_run: units.Run | None = None) -> int:
+         units_run: units.Run | None = None, _sink: dict | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     asked = help_request(argv)
     if asked is not None:
@@ -2709,7 +3093,13 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         take(link.VIA, ev["record"])
     # The carrier's read: an account the send did not reach cannot answer by it, and one that was reached is given only
     # CARRIER_FIRST_ANSWER_S, since a stopped carrier takes the send and never answers; the rest are asked by hostexec below.
-    unsent = (expected_addresses - attempted) if carrier_read else set()
+    # With no other carrier to carry the request, an account the send certainly never reached can never answer: waiting for it
+    # spends the whole --timeout (the fleet upgrade's is ~50 min) on a silence this command already knows. The relay counts as
+    # absent only when its post certainly did not leave (no connection made): a post that timed out may have been stored, and the
+    # account's reply then comes by the carrier, so it is still waited for, as is every account under a relay that is up.
+    relay_never_took_it = getattr(relay_error, "connection_refused", False) is True
+    no_other = alone or relay_never_took_it
+    unsent = (expected_addresses - attempted) if carrier_read else ({a for a in want if certainly_unsent(a)} if no_other else set())
     deadline = t0 + (min(args["timeout"], CARRIER_FIRST_ANSWER_S) if carrier_read else args["timeout"])
     since = sent["id"] if sent else None
     while now() < deadline and (want - unsent or short() or lingering()):
@@ -2801,8 +3191,35 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
             replies.append(r)
             want.discard(r["from"])
             by_hostexec.add(r["from"])
+    healed: set[str] = set()   # addresses (host/login, as `want` holds them) whose second ask gave a whole answer
+    if args["op"] == "memory" and _sink is None:
+        # An answer that reached the coordinator while the second carrier's child was being restarted is lost with no trace on the
+        # asker's side (j336): a memory read is idempotent, so each account that gave no answer or only some of its parts is asked
+        # once more, a fresh request with its own id, over the channel the run is configured for. Not by hostexec: that path is for
+        # the read about the channel itself (ADR-064 rule 14, the coordinator's ruling on j336). The second ask is bounded by
+        # SECOND_ASK_S, not by --timeout again: the scheduled drain kills this command at --timeout + 60 s and then removes the
+        # bundles of every account that did answer.
+        unfinished = {r["from"] for r in replies if len(parts.get(r["from"], {})) < _int(dig(r, "data", "parts"))}
+        late = [e for e in expected if e["address"] in want or e["address"] in unfinished]
+        if late:
+            err(f"fabric-ctl: {', '.join(e['login'] for e in late)} gave no whole answer to the memory read: asked once more")
+            sink: dict = {"replies": [], "parts": {}}
+            main(["--json", "--timeout", str(min(args["timeout"], SECOND_ASK_S)), "--out", args["out"], *[e["login"] for e in late], "memory"],
+                 registry=registry, call=call, out=lambda _line: None, err=err, sleep=sleep, now=now, who=who, token=token,
+                 units_run=units_run, _sink=sink)
+            # The second ask collects and writes nothing: only an account it healed leaves the first ask's state, and its
+            # bundles are then written once, below, from that ask alone. One it did not heal keeps what the first ask got.
+            for e in late:
+                got = next((r for r in sink["replies"] if r["from"] == e["address"]), None)
+                if got is not None and len(sink["parts"].get(e["address"], {})) >= _int(dig(got, "data", "parts")):
+                    healed.add(e["address"])
+                    replies = [r for r in replies if r["from"] != e["address"]] + [got]
+                    parts[e["address"]] = sink["parts"].get(e["address"], {})
+                    want.discard(e["address"])
     refused = 0
-    if args["op"] == "memory":
+    if args["op"] == "memory" and _sink is not None:
+        _sink["replies"], _sink["parts"] = replies, parts   # the first ask's run writes them, once, from whichever ask is whole
+    elif args["op"] == "memory":
         write_bundles(args["out"], expected, replies, parts)
         for r in replies:
             mem = dig(r, "data", "memory")
@@ -2816,10 +3233,14 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
                 # throws on anything else: either way the drain is not a success.
                 refused += len(bundles) if isinstance(bundles, str) else 1
     rs = rows(expected, replies)
+    if not carrier_read:
+        for e, row in zip(expected, rs):
+            if row["status"] == "no answer" and e["address"] in unsent:
+                row["status"] = "not sent"   # said as it is: never "no answer", which reads as asked and silent
     unused = CARRIER_LABEL if alone else "the relay and " + CARRIER_LABEL if dual else "the relay"
     if merge is not None:
         for e, row in zip(expected, rs):
-            if row["status"] == "ok":
+            if row["status"] == "ok" and e["address"] not in healed:   # the second ask's copies are not in this merge: no verdict to give
                 row.update(merge.verdict(e["address"]))
     for e, row in zip(expected, rs):
         if e["address"] in agent_notes:
@@ -2833,11 +3254,18 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
         for e, row in zip(expected, rs):
             if row["status"] == "ok" and e["address"] in inactive:
                 row["carrier"] = "hostexec"
+    for e, row in zip(expected, rs):
+        if e["address"] in healed:
+            row["second_ask"] = True
+    if args["op"] == "tokens":
+        mark_unknown_tokens(rs)
     if args["json"]:
         for r in rs:
             out(js.stringify(r))
     else:
-        out(table(args["op"], rs))
+        out(table(args["op"], rs, args.get("by")))
+        if healed:
+            out(f"answered on the second ask: {', '.join(e['login'] for e in expected if e['address'] in healed)}")
         if by_hostexec:
             out(f"answered through hostexec, not {unused}: {', '.join(e['login'] for e in expected if e['address'] in by_hostexec)}")
         if merge is not None:
@@ -2862,6 +3290,10 @@ DUAL_GRACE_S = 3.0
 # The carrier's own read under the carrier alone: how long an account the send reached is given to answer by it before it is
 # asked through hostexec. A stopped carrier accepts the send and never answers, so the read's whole budget would be a silence.
 CARRIER_FIRST_ANSWER_S = 30.0
+
+# How long a memory read's second ask waits: a responsive account answers within seconds, and the scheduled drain's child
+# bound is --timeout + 60 s (drain_due.run_ctl), so the two waits together stay inside it.
+SECOND_ASK_S = 30.0
 
 
 # The bound of each host call that reads an account's control agent before an upgrade is sent: two calls per account, the accounts in parallel.
@@ -2986,8 +3418,8 @@ def _restart_own_agentd(err: Callable[[str], None], run: Callable[..., Any] = su
 
 def _operator_last(args: dict, expected: list[dict], me: dict, alone: bool) -> list[dict]:
     """The targets whose `upgrade fabric` never rides the carrier: with the second carrier alone, the account this command runs as. A roster change
-    restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; sends
-    on it are never retried (control_link.py), so a restart in the middle loses the replies still to come. It runs by hostexec once
+    restarts the account's carrier daemon, and that account's daemon is the one the command collects every other reply through; a one-record
+    reply on it is tried once (control_link.py Carrier.reply), so a restart in the middle loses the replies still to come. It runs by hostexec once
     the others have answered. The others' replies leave by their own agentd after their own daemon passed its check; that they survive
     that daemon's restart is not measured here (a roster-changing run with the second carrier alone would show it).
     Under relay and dual the relay's copy survives the restart, and nothing changes."""
@@ -3256,7 +3688,8 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
            err: Callable[[str], None] = _err, now: Callable[[], float] | None = None, sleep: Callable[[float], None] = time.sleep,
            forever: bool = True, ask: Callable[[list], dict] | None = None, reading: Callable[[], str | None] | None = None) -> int:
     """With `ask` (state_read.ask, bound to this account) the records are asked of the accounts, never read from the
-    channel: an account that gives none is a row of unknown with the reason it gave, and --follow asks again every
+    channel: an account that has given no record is a row of unknown with the reason it gave (a failed ask keeps the last record until
+    it ages out by STATES_STALE_MS), and --follow asks again every
     STATES_ASK_EVERY_S, the op having no stream to wait on. `reading` (states_reading) is asked once per cycle of --follow; a
     line from it ends the follow with exit 3."""
     def moved() -> bool:
@@ -3276,15 +3709,15 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
                 f"{n} session{'' if n == 1 else 's'}{'  since ' + printable(row['since']) if T(row.get('since')) else ''}{'  (' + printable(row['why']) + ')' if row.get('why') else ''}")
     latest: dict[str, dict] = {}
     why_missing: dict[str, str] = {}
-    shown: dict[str, str] = {}   # address → the row last printed, without its ts: a heartbeat that says nothing new prints nothing
+    shown: dict[str, str] = {}   # address → the key of the row last printed: with --json the whole row, ts included (a heartbeat prints); in text the printed line
 
     def show(address: str, force: bool = False) -> None:
         row = state_row(address, latest.get(address), clock())
         if latest.get(address) is None and address in why_missing:
             row["why"] = why_missing[address]
-        said = {k: v for k, v in row.items() if k != "ts"}
-        # Text prints neither activity nor the context sample: a row that differs only in them is the same line.
-        key = js.stringify(said) if args["json"] else line(row)
+        # A program reading --json ages a row by its ts (tab-states.md), so a heartbeat that only advanced ts is a row it needs;
+        # text prints neither ts, activity nor the context sample: a row that differs only in them is the same line (line() is the JSON row with --json).
+        key = line(row)
         if not force and shown.get(address) == key:
             return
         shown[address] = key
@@ -3307,7 +3740,9 @@ def states(args: dict, expected: list[dict], *, call: Callable[..., Any], cfg: d
     def asked() -> None:
         for address, said in ask(sorted(want)).items():
             if "error" in said:
-                latest.pop(address, None)   # an answer that is missing now is not the last one's
+                # A failed ask (a fan-out miss when the shared budget is spent) says nothing about the account: the last good
+                # record stays and ages out by STATES_STALE_MS in state_row, as on the relay path. The error is the row's
+                # only when there is no record at all.
                 why_missing[address] = said["error"]
                 continue
             # Only a record whose every field the row reads has agentd's shape, as one read from the channel must.

@@ -130,7 +130,7 @@ Why these choices:
    its own job's change. `switch` settles that job and counts the replies
    owed since its start (`last_worked`, `session_start`), which read the
    id and not the flag (A 2026-11-22).
-   When in doubt it judges a directory to be outside. Reading any
+   When in doubt the hook judges a directory to be outside. Reading any
    working copy stays allowed, as does a session that has worked no
    job and has none active. A delivered REQUEST for another copy is
    queued as a job (rule 11), and only the fresh session that `switch`
@@ -193,11 +193,16 @@ Why these choices:
    A peer's board is the operator's read; every other login asks the
    peer's control agent the public `job-state` op, which answers the
    state of one job, by its id or by the request it was taken from, to
-   the sender of that request and to no one else, and carries no title,
-   list or other job. A state or `absent` stands where the board's row
-   did; a refusal is a board not read, so a `job:` blocker stays unknown
-   and a `request:` one reads the REPLY's body; an op that cannot be
-   asked at all falls back to the board. A `job:` blocker on this
+   the sender of that request: an open state, or `closed` for a job done
+   or dropped. Any other asker is told `absent`, the answer for no job,
+   and it carries no title, list or other job. A state, `closed` or
+   `absent` stands where the board's row did: `closed` clears the
+   blocker, and so do `done` and `dropped` from a peer not yet
+   upgraded. `absent` ends a `request:` wait only on a REQUEST this
+   login sent; on one it only received, where the op tells it nothing,
+   `absent` is a board not read. A refusal is a board not read, so a `job:`
+   blocker stays unknown and a `request:` one reads the REPLY's body; an
+   op that cannot be asked at all falls back to the board (A 2026-12-28). A `job:` blocker on this
    login's own list (`job:<me>/j<n>`) is read from that list as stored,
    never through the op or the board, since the op answers only the
    sender of a job's request (A 2026-11-21). A re-point onto a job that waits on
@@ -271,6 +276,17 @@ Why these choices:
        in use, by ADR-010 §5 rule 13 (A 2026-12-03).
        `--keep-targets` skips it for a job the agent will resume within
        the hour. A failure here warns and never undoes the settlement.
+       Build output a job still holds is reached by the idle sweep
+       instead (A 2026-12-18): every 15 minutes a user timer, which
+       bootstrap installs on every account, runs `fabric-jobs tidy
+       --idle`, which reads no job list and removes a `target` or
+       `node_modules` that no process of the account stands in or holds
+       a file under, whose `.cargo-lock` is free, that git tracks
+       nothing under, and under which nothing changed for 3 hours, or
+       15 minutes when the filesystem holding `$HOME` has less than 10%
+       free. Its log is the timer's journal. The accepted cost: a
+       `node_modules` installed over 3 hours ago in a quiet checkout is
+       removed too, and reinstalled when next needed.
     2. **The next job starts in a fresh session**, as rule 3 says.
     3. **The branch is chosen before any work.** The job goes on the
        agent's open pull request in that repository when the branch is
@@ -511,3 +527,5 @@ The body above reads current; each change's full note is in [history/ADR-037-ame
 | 2026-12-07 | A reflection that finds nothing to write says why | §5 rule 10 step 1: `switch --no-memory "<why>"` stands for the memory change when the memory directory was read and is unchanged, the reason recorded in the left job's log; a missing or unreadable directory still refuses; built in #809 (python-dev-04's j194) |
 | 2026-12-09 | A commit on origin is a delivery | §5 rule 10 step 1 and rule 14 row R7: a commit that a live branch of origin holds and the default branch does not is `delivered` evidence; one only in the clone is refused with the reason; one on the default branch is `done`, not delivered; built in #833 (python-dev-02's j223) |
 | 2026-12-09 | A handover is transactional | §5 rule 2 adds `handing-over`; rule 14 rows for `hand` and the handover's settling: the job leaves the giver's list only on the carrier-verified taker's `ACCEPTED`, returns to `queued` on `DECLINED` or a 48 h expiry, unknown settles nothing; rule 11: `accept` and `decline` give the taker's verdict; rule 13: they work under a hold; built in #845 (python-dev-04's j206) |
+| 2026-12-18 | Build output nobody uses is swept | §5 rule 10 step 1: a 15-minute user timer on every account runs `fabric-jobs tidy --idle`, removing build output no process holds and nothing changed under for 3 h (15 min under 10% free), open jobs ignored; built in #908 (python-dev-02's j250) |
+| 2026-12-28 | job-state tells a closed job as `closed`, and a non-sender `absent` | §5 rule 8: the op answers its request's sender an open state or `closed` (done and dropped alike), any other asker `absent` as for no job, never a refusal; a blocker clears on `closed`, and on `done` or `dropped` from an older peer; on a REQUEST only received, `absent` is a board not read, unknown unless the body names the job (#957 F3, F15; python-dev-03's j270) |

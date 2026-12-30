@@ -301,7 +301,7 @@ def way_out(sudo_ok: bool) -> str:
     return "; --via sudo does not need it" if sudo_ok else ""
 
 
-# The login pattern of projects/schemas (propertyNames of the registry's placement). A name that lacks it is never an
+# The login pattern of runtime/hosts/schema/hosts.schema.json (placement.propertyNames). A name that lacks it is never an
 # account: reached through the registry alone it would land in ssh's option parser (`-oProxyCommand=...@host`).
 LOGIN_NAME = re.compile(r"[a-z_][a-z0-9_-]*")
 

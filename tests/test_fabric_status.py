@@ -362,6 +362,22 @@ def main() -> int:
         check("the pinned Python is reported: as pinned when the link reaches it, MISSING with the install command when not",
               json.loads(present.stdout)["host_tools"]["python"]["status"] == "ok"
               and "python       MISSING: " in absent.stdout and "python_pin.py install" in absent.stdout)
+        # A pin that reads but whose check raises (a builds of the wrong shape
+        # was an AttributeError) is a status line, never a traceback. The stub
+        # python_pin.py is the seam: its check() either raises or answers None.
+        for label, check_body in (("raises", "raise AttributeError('boom')"), ("passes", "return None")):
+            stub = os.path.join(sb, f"stub-{label}")
+            os.makedirs(os.path.join(stub, "tools", "fabric"))
+            os.makedirs(os.path.join(stub, "runtime"))
+            with open(os.path.join(stub, "tools", "fabric", "python_pin.py"), "w") as fh:
+                fh.write("def pin(path):\n    return {'python': '3.14.9', 'release': '1'}\n"
+                         f"def check(p):\n    {check_body}\n")
+            if label == "raises":
+                raised = status.pinned_python(stub)
+            else:
+                passed = status.pinned_python(stub)
+        check("a pin check that raises is unknown with its cause, and one that passes is ok (the control)",
+              raised["status"] == "unknown" and "boom" in raised["detail"] and passed["status"] == "ok")
         # The episodic journal (ADR-041): none yet, then counted, and
         # another agent's named as such.
         store = os.path.join(sb, "store"); os.makedirs(store)

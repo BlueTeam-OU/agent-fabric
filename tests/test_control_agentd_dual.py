@@ -112,7 +112,8 @@ class Base(Scratch):
         a = mock.patch.object(agentd, "answer", spying)
         a.start()
         self.addCleanup(a.stop)
-        self.thread = threading.Thread(target=agentd.main, kwargs={"argv": self.argv, "stop": self.stop}, daemon=True)
+        self.rc: list[int] = []   # main's return value: a thread's target return is otherwise lost
+        self.thread = threading.Thread(target=lambda: self.rc.append(agentd.main(argv=self.argv, stop=self.stop)), daemon=True)
         self.thread.start()
         self.addCleanup(self.shutdown)
         if self.carrier != "interweave":   # InterWeave alone never polls: there is no wait to wait for
@@ -167,10 +168,41 @@ class AgentdDual(Base):
         got = self.watch("r1")
         self.send_iw(body("r1"))
         self.assertTrue(until(lambda: got and self.relay_replies("r1")), self.logs)
-        # The line is logged after the reply is delivered, so the reply's arrival does not say it is there yet (j165).
         self.assertEqual(got[0][1], "h/alice")
         self.assertEqual(got[0][0], self.relay_replies("r1")[0], "the same reply, byte for byte: one record, two carriers")
+        # The line is logged after deliver() returns, and deliver() does not wait for the second carrier's copy, so that copy's arrival does not say the line is there yet.
         self.assertTrue(until(lambda: any("answered ping for h/op (r1) (via interweave)" in l for l in self.logs)), self.logs)
+
+    def memory_request(self, rid: str, chunks: int = 4, fail_hand_over: int | None = None) -> tuple[list, list[dict]]:
+        """A memory ask by the second carrier with `chunks` parts; `fail_hand_over` is the Nth line agentd's child is handed
+        (from 1) that fails once as a restarting channel's would."""
+        handed: list[int] = []
+        real_send = link.Child.send
+
+        def send(child, conversation, text, wait_s=link.SEND_WAIT_S):
+            if child.argv[0] == sys.executable and "FAKE_PEER" in child.env and child.env["FAKE_PEER"] == PEERS["alice"]:
+                handed.append(len(handed) + 1)
+                if handed[-1] == fail_hand_over:
+                    return link.failed("the InterWeave channel is restarting")
+            return real_send(child, conversation, text, wait_s)
+        bundle = {"slug": "w", "_parts": [f"c{i}" for i in range(chunks)]}
+        got = self.watch(rid)
+        with mock.patch.object(ops, "memory", lambda home, **kw: {"status": "ok", "bundles": [dict(bundle)]}), \
+                mock.patch.object(link.Child, "send", send):
+            self.send_iw(body(rid, op="memory"))
+            self.assertTrue(until(lambda: len(got) >= chunks + 1 and len(self.relay_replies(rid)) >= chunks + 1), (len(got), self.logs))
+        return got, self.relay_replies(rid)
+
+    def test_a_memory_reply_goes_by_both_carriers_in_order_part_by_part(self):
+        got, relayed = self.memory_request("mem1")
+        self.assertEqual([r["id"] for r, _ in got], [r["id"] for r in relayed], "the carrier's copies are the relay's, in the same order")
+        self.assertEqual([r["data"]["part"]["part"] for r, _ in got[1:]], [1, 2, 3, 4])
+
+    def test_a_memory_part_the_channel_refused_is_sent_again_and_arrives_once_in_order(self):
+        got, relayed = self.memory_request("mem2", fail_hand_over=3)
+        ids = [r["id"] for r in relayed]
+        self.assertEqual([r["id"] for r, _ in got], ids, "every part, in order, once, under the id the relay copy has")
+        self.assertEqual(len(set(ids)), 5)
 
     def test_a_request_that_arrives_on_both_is_answered_once(self):
         got = self.watch("dup")
@@ -479,6 +511,7 @@ class AgentdInterweave(Base):
         self.assertTrue(until(lambda: got), self.logs)
         self.assertEqual(got[0][1], "h/alice")
         self.assertEqual(self.relay.hits, [], "no prime, no poll, no reply post")
+        # The line is logged after deliver() returns, and deliver() does not wait for the second carrier's copy, so that copy's arrival does not say the line is there yet.
         self.assertTrue(until(lambda: any("answered ping for h/op (iw1) (via interweave)" in l for l in self.logs)), self.logs)
         self.assertTrue(any("on InterWeave alone" in l for l in self.logs), self.logs)
         self.assertFalse(any("the relay stays the record" in l for l in self.logs), self.logs)
@@ -605,11 +638,14 @@ class AgentdOnce(Base):
     the dual start, a one-shot would start the child and socket and, on the first ctl session, hit hold_for_ctl's
     refusal (a ctl token is no thread: join_inflight() would raise on it)."""
     argv = ["--once"]
-    wait_answer = {"messages": []}   # --once's one pass polls for 3 s (a constant of the code); nothing is waiting on the relay
+    # --once's one pass polls for 3 s (a constant of the code); one request waits on the relay, so the pass has something to answer
+    wait_answer = {"messages": [{"id": "id-1", "sender": "h/op", "content": json.dumps(body("o1", ttl_s=3600))}]}
 
     def test_a_one_shot_on_a_dual_account_starts_no_child_no_socket_and_no_exit_hook(self):
         self.thread.join(timeout=30)
         self.assertFalse(self.thread.is_alive(), "--once returned")
+        self.assertEqual(self.rc, [0], "the one pass ended clean")
+        self.assertEqual(len(self.relay_replies("o1")), 1, f"and answered on the relay, once: {self.logs}")
         time.sleep(0.3)   # a child started by mistake writes its argv a moment after the start
         self.assertFalse(os.path.exists(self.argv_file), "no child was started")
         self.assertFalse(os.path.exists(os.path.join(self.runtime, "agent-fabric")), "no socket directory either")

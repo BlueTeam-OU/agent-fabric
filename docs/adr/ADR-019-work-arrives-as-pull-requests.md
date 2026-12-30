@@ -317,6 +317,13 @@ not on a pipe's exit status.
   practice, given to every session in `git.md` (rule 9) and the pull-requests skill, and visible in the history.
 - A managed project's CI checks this public repository out without a
   credential, at the commit its `fabric-ref` pins (ADR-011).
+- A red scheduled run reaches a person as a job, not only the Actions tab:
+  scheduled-red (`tools/fabric/github/scheduled_red.py`) adds one job to the
+  list of the login that runs it for the newest completed scheduled run,
+  naming in its title each failed job that no open job covers. A job covers
+  the failed jobs its title names while it is in any state but `done` or
+  `dropped`; a red after a drop or a done files a new job, and an open job for
+  one failed job never hides another's (A 2026-12-28).
 
 ## 7. Future Evolution
 
@@ -376,3 +383,4 @@ The body above reads current; each change's full note is in [history/ADR-019-ame
 | 2026-12-05 | a fold or a sync is judged at its merge | §5 rule 4: only the branch's first-parent line is judged; a commit off it is admitted by the word on the merge that brings it, so an upstream sync longer than `refuse_over` takes one word; a fast-forwarded sync is judged commit by commit |
 | 2026-12-10 | A record of documents commits straight to main too | §5 rule 1: direct mode is not only for brand copy; a repository one role keeps as a record of documents, with no build, declares it as well, its `pr_paths` adding the instruction files and `.agent-fabric/` (the owner, 2026-12-10) |
 | 2026-12-12 | an EL 10 red is filed while another stripped job is open | §6: scheduled-red's marker names the failed job since #681 (python-dev-02's j176), so an open job for one job of `stripped-nightly.yml` no longer hides the other's red; the 2026-11-21 row's gap is closed |
+| 2026-12-28 | A scheduled-red job is closed by done or dropped, and §6 says so | §6, new bullet: scheduled-red files one job per red scheduled run naming each failed job no open job covers, and a job covers the failed jobs it names in any state but `done` or `dropped`, so a red after a drop files a new job; the notes of 2026-11-21 and 2026-12-12 said only "open" (#462 F2) |

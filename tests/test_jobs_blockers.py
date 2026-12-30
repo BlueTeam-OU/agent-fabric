@@ -519,6 +519,28 @@ def main() -> int:
             check(f"{bad!r} is refused", refused)
         check("a request id is stored lower-cased", bl.normalise("request:" + RID.upper()) == "request:" + RID)
 
+        print("request: job-state's absent clears only a request this login sent (#957 review 3 F15)")
+        # job-state answers the sender of the request a job was taken from, so to a login that only received the request
+        # `absent` says nothing about the answerer's board. In process: ask_queue is the one seam the fake fabric-ctl lacks.
+        GOT = "01a12bc0-0000-7000-8000-0000000000e2"      # received above, from develop-qzapp/peer
+        MINE = sent("01a12bb3-0000-7000-8000-0000000000a5")
+        episodic({"content": reply("01a12b00-0000-7000-8000-000000000041", GOT), "seq": 41})
+        episodic({"content": reply("01a12b00-0000-7000-8000-000000000042", MINE), "seq": 42})
+        absent = {"target": "develop-qzapp/peer", "answer": {"status": "ok", "id": None, "state": "absent"}}
+        kept = {k: os.environ.get(k) for k in ("AGENT_FABRIC_STATE_DIR", "AGENT_FABRIC_SECRET_STORE", "HOME")}
+        real_ask, real_board = bl.ask_queue, bl.read_board
+        os.environ.update(AGENT_FABRIC_STATE_DIR=state, AGENT_FABRIC_SECRET_STORE=store, HOME=home)
+        bl.ask_queue = lambda *argv: absent
+        bl.read_board = lambda login: (None, "fabric-ctl: not an operator")
+        try:
+            got_res, mine_res = bl.check_request(GOT), bl.check_request(MINE)
+        finally:
+            bl.ask_queue, bl.read_board = real_ask, real_board
+            for k, v in kept.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        check("a request only received, answered, the peer's job-state absent: not cleared, unknown", got_res.state == "unknown" and "absent" in got_res.detail, got_res)
+        check("…the positive control: a request this login sent, answered, absent: cleared", mine_res.state == "cleared", mine_res)
+
         print("the cache merge: a result never undoes what another process wrote")
         os.environ["AGENT_FABRIC_STATE_DIR"] = os.path.join(tmp, "merge-state")
         spec = "pr:o/r#31"

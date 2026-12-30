@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from typing import Any
@@ -14,6 +15,9 @@ from assembler.core import layout, workingcopy, DEFAULT_SLICE_BUDGET_TOKENS, BAN
 from assembler.slices import cited_outside_code
 from assembler.bundle import open_bundle
 
+
+# A memory file's name as the claim names it: no path, no line break, no control character (claims.schema.json source_file).
+SOURCE_FILE_RE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029/\\]{1,255}")
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Assemble knowledge slices from claims.")
@@ -31,7 +35,7 @@ def parse_args() -> argparse.Namespace:
                          "--fabric names (a bare --fabric is engine and operator at once), else the engine's operator/, else "
                          "this login's operator clone when the engine keeps no operator/")
     ap.add_argument("--working-copy", action="append", default=[], metavar="[PROJECT=]DIR",
-                    help="the project's checkout; its .agent-fabric/memory/ receives the "
+                    help="the project's checkout; its .agent-fabric/memory/ (or the operator's projects/<id>/memory/ its registry entry names) receives the "
                          "project-scoped classes (default: the agent's binding, or this checkout "
                          "for agent-fabric itself; <the --project's id>=DIR is the same). PROJECT=DIR, repeatable as lint takes it, names another project's checkout: "
                          "its .agent-fabric/hygiene.json is read (none is no list, not a missing one) and the anchor guard "
@@ -40,8 +44,13 @@ def parse_args() -> argparse.Namespace:
                     help="assemble although a registered project's working copy, and so its .agent-fabric/hygiene.json, "
                          "is not found; without it such a run is refused. The report names each project assembled "
                          "without its list")
+    ap.add_argument("--index-only", action="store_true",
+                    help="write only the INDEX.md of each role the project's taxonomy binds whose domain holds slices (a role directory "
+                         "where one is due) and of each role directory the project already keeps (but a copy a drain would retire), so the lines of a drain half held whole land without its slices: no claims, drain or bundle, "
+                         "no report, crossref or slice, and no INDEX whose only change is its stamp. Prints the files written")
     ap.add_argument("--stamp", required=True, help="distillation date (YYYY-MM-DD)")
-    ap.add_argument("--budget", type=int, default=DEFAULT_SLICE_BUDGET_TOKENS)
+    # None until parsed: an explicit --budget equal to the default must still be told from none, for --index-only's refusal.
+    ap.add_argument("--budget", type=int, default=None)
     ap.add_argument("--hold", default=None, metavar="FILE",
                     help="slices held back from this drain: a JSON list of \"<role>/<class>:<topic>\" "
                          "(\"shared/<class>:<topic>\" for a shared one); their claims are not written, the "
@@ -65,7 +74,9 @@ def parse_args() -> argparse.Namespace:
     given, args.working_copy, args.checkouts = args.working_copy, None, {}
     for wc in given:
         project, sep, path = wc.partition("=")
-        if not sep:
+        if not sep or "/" in project or os.path.isdir(wc):
+            # A directory that exists is the checkout, whatever its name holds; and a project id is a slug, so a "/" before the
+            # first "=" means the whole flag is a directory name containing "=".
             project, path = args.project, wc
         elif not project or not os.path.isdir(path):
             ap.error(f"--working-copy {wc!r}: {'no project named' if not project else path + ' is no directory'}")
@@ -80,13 +91,22 @@ def parse_args() -> argparse.Namespace:
             args.checkouts[project] = os.path.abspath(path)
     if memory_horizons.day(args.stamp) is None:
         ap.error(f"--stamp {args.stamp!r} is no YYYY-MM-DD date")       # before anything is written: the horizons need it
-    if args.bundle:
+    if args.index_only:
+        stray = [f for f, v in (("--claims", args.claims), ("--drain", args.drain), ("--bundle", args.bundle), ("--hold", args.hold),
+                                ("--collision-decisions", args.collision_decisions), ("--commit-message", args.commit_message),
+                                ("--reads-state", args.reads_state), ("--flags", args.flags),
+                                ("--budget", args.budget)) if v is not None and v is not False]
+        if stray:
+            ap.error(f"--index-only reads no drain and writes no report: not with {', '.join(stray)}")
+    elif args.bundle:
         if args.claims or args.drain:
             ap.error("--bundle replaces --claims and --drain")
         args.drain = open_bundle(args.bundle)
         args.claims = os.path.join(args.drain, "claims")
     elif not (args.claims and args.drain):
         ap.error("--claims and --drain, or --bundle")
+    if args.budget is None:
+        args.budget = DEFAULT_SLICE_BUDGET_TOKENS
     return args
 
 
@@ -190,7 +210,7 @@ def open_layout(args: argparse.Namespace) -> str:
     # project corpora that way. The fabric's own project has one unless --working-copy agent-fabric=DIR names another checkout, which then is the one read.
     args.without_hygiene = [pid for pid in listed if not layout.working_copy_for(pid)]
     if args.without_hygiene and not args.allow_missing_hygiene:
-        looked = (f"beside {os.path.dirname(layout.FABRIC_ROOT)} (a checkout of the project with .agent-fabric/memory/), "
+        looked = (f"beside {os.path.dirname(layout.FABRIC_ROOT)} (a checkout of the project with .agent-fabric/memory, a corpus directory or the pointer file), "
                   "in $AGENT_FABRIC_WORKING_COPY and in this agent's binding")
         sys.exit("assemble: no hygiene list can be found for " + ", ".join(args.without_hygiene)
                  + f"; looked {looked}, and no working copy is known. Put the project's checkout beside the fabric, or pass "
@@ -393,7 +413,19 @@ def screen_hygiene(run: Run) -> None:
                 if isinstance(claim.get(field), str):
                     claim[field], notes = hygiene_substitute(claim[field], f"{where} {field}", claim_patterns(claim["class"]))
                     run.redactions.extend(notes)
-            # An anchor the hygiene lists would change is dropped, not rewritten: a rewritten one names no file.
+            # source_file is distiller text that reaches the committed report and stderr, so it is held to a bare one-line file
+            # name and to the hygiene lists. One that is neither is dropped, not rewritten (the report then names the topic's
+            # file, itself screened above), and the drop is reported.
+            if "source_file" in claim:
+                named = claim["source_file"]
+                if not isinstance(named, str) or not SOURCE_FILE_RE.fullmatch(named):
+                    run.redactions.append(f"{where} source_file was not a bare one-line file name (the field was dropped)")
+                    del claim["source_file"]
+                else:
+                    _text, notes = hygiene_substitute(named, f"{where} source_file", claim_patterns(claim["class"]))
+                    if notes:
+                        run.redactions.extend(f"{n} (the field was dropped)" for n in notes)
+                        del claim["source_file"]
             if claim.get("anchors"):
                 kept_anchors = []
                 for anchor in claim["anchors"]:

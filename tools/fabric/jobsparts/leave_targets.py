@@ -6,8 +6,8 @@ Contract. Only the old job's `worktree` field is read: never its `working copy` 
 a field at, above or below one is refused), only a linked worktree, nothing outside the login's home, nothing when the field is unset or the directory is
 gone. In it, each directory named `target` beside a Cargo.toml, at most 4 levels below the worktree, is removed — links are
 never followed (a `target` that is one is kept), and a filesystem boundary is never crossed (a `target` holding another mount
-is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open (j210, as tidy; not the
-session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open does not keep it
+is kept whole). One is kept, with the reason, when a process of this uid stands in it or anywhere in the checkout around it, or holds a file under it open or mapped (a loaded library; j210, as tidy; not the
+session that runs `switch` nor its parents; a process of that session's own tree standing there without a file under it open or mapped does not keep it
 either, j212), when its `.cargo-lock` is held (a build
 is running), when a cargo configuration at or above it points the target directory outside the worktree, when git tracks a file
 under it or cannot be asked, or when a file in it belongs to another uid. Whatever cannot
@@ -19,6 +19,8 @@ from __future__ import annotations
 import fcntl
 import os
 import shutil
+import time
+from typing import Callable
 from fabric_jobs import vcs
 from fabric_jobs.base import session_proc
 
@@ -42,6 +44,11 @@ def human(n: int) -> str:
             return f"{int(size)} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{n} B"
+
+
+def human_age(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 3600} h {seconds % 3600 // 60} min" if seconds >= 3600 else f"{seconds // 60} min"
 
 
 def inside(path: str, root: str) -> bool:
@@ -172,9 +179,10 @@ def live_cwds() -> list[str]:
 
 
 def live_files() -> list[tuple[int, str, str]]:
-    """(pid, comm, path) of every file a process of this uid has open or is running, below `/proc/<pid>/fd` and `exe`. A build holds
+    """(pid, comm, path) of every file a process of this uid has open, has mapped (each path in `/proc/<pid>/maps`: a library it loaded) or is running, below
+    `/proc/<pid>/fd`, `maps` and `exe`; plain `tidy`, `switch` and `tidy --idle` alike keep what these name. A build holds
     its outputs open and stands at its crate, not inside `target`, so the directory alone (live_cwds) says nothing of it (j206).
-    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be; a /proc that cannot be
+    A process whose fd directory cannot be read is skipped, as live_procs skips one whose cwd cannot be, and a `maps` that cannot be read adds nothing; a /proc that cannot be
     listed is Unknown."""
     uid = os.getuid()
     try:
@@ -197,6 +205,15 @@ def live_files() -> list[tuple[int, str, str]]:
         except OSError:
             comm = "unnamed"
         links = [f"/proc/{pid}/fd/{n}" for n in names] + [f"/proc/{pid}/exe"]
+        # A library dlopen'd from a build directory is held by its mapping, its descriptor long closed (a node addon, a proc-macro server).
+        try:
+            with open(f"/proc/{pid}/maps", encoding="utf-8", errors="replace") as maps:
+                for row in maps:
+                    parts = row.rstrip("\n").split(None, 5)
+                    if len(parts) == 6 and parts[5].startswith(os.sep):
+                        files.append((int(pid), comm, parts[5].removesuffix(" (deleted)")))
+        except OSError:
+            pass      # as an unreadable fd directory: skipped, the process's other files still count
         for link in links:
             try:
                 path = os.readlink(link).removesuffix(" (deleted)")
@@ -212,7 +229,7 @@ def live_files() -> list[tuple[int, str, str]]:
 def users(target: str, root: str, procs: list[tuple[int, str, str]], files: list[tuple[int, str, str]]) -> str | None:
     """Why `target` is in use, naming the process, else None: a process standing anywhere in the checkout that holds it (the
     nearest directory above it with a `.git`, `root` at the highest; a build stands at its crate and a subagent in its worktree,
-    neither inside `target`), or one with a file under `target` open or running from it."""
+    neither inside `target`), or one with a file under `target` open, mapped or running from it."""
     checkout = os.path.dirname(target)
     while checkout != root and not os.path.lexists(os.path.join(checkout, ".git")) and os.path.dirname(checkout) != checkout:
         checkout = os.path.dirname(checkout)
@@ -404,12 +421,12 @@ def clean_targets(worktree: str | None, working_copy: str | None, others: tuple[
             cwds, why_blind = live_cwds(), ""
             # The session that runs `switch` is leaving the job and stands in its worktree (ADR-022 rule 12): it and its parents
             # (shell, harness) do not use the build output, or no switch would ever clear anything. Its other children keep
-            # the target only by standing inside it, by a file under it open or running from it (a subagent's build) or by
+            # the target only by standing inside it, by a file under it open, mapped or running from it (a subagent's build) or by
             # its lock; one that only stands elsewhere in the checkout does not (session_tree, below). An ancestry that cannot be read further leaves out the chain read so far (this process and at least its parent).
             gone = ancestors()
             procs, files = live_procs(), live_files()
             # A process of the session's own tree that merely stands in the checkout (an MCP server, the inbox watch, an idle
-            # shell) does not keep the target; one of them with a file under it open, or running from it, still does: that is
+            # shell) does not keep the target; one of them with a file under it open, mapped or running from it, still does: that is
             # a build the session started (j211/j212). The lock and the scan of target/ stay as they were.
             mine = session_tree([p[0] for p in procs])
             busy = ([p for p in procs if p[0] not in gone and p[0] not in mine], [f for f in files if f[0] not in gone])
@@ -430,11 +447,43 @@ def one(target: str, root: str, dev: int, cwds: list[str], why_blind: str,
     return judge(target, root, dev, cwds, why_blind, busy=busy)[0]
 
 
+def first_change_after(target: str, cutoff: float, dev: int) -> float | None:
+    """The mtime of the first thing found under `target` (itself included) that is newer than `cutoff`, else None; stops there, so it is
+    not the newest: the age it gives is an upper bound of the newest change's age.
+    Directories count: a build that only deletes or renames changes a directory and no file. Unknown on anything that cannot be
+    statted or listed, and on another filesystem mounted in it, which is never entered: a tree that could not be read through is not
+    shown to be quiet."""
+    errors: list[OSError] = []
+    newest = os.lstat(target).st_mtime
+    if newest > cutoff:
+        return newest
+    for dirpath, dirnames, filenames in os.walk(target, followlinks=False, onerror=errors.append):
+        for name in dirnames + filenames:
+            try:
+                st = os.lstat(os.path.join(dirpath, name))
+            except OSError as e:
+                raise Unknown(f"{os.path.join(dirpath, name)} cannot be looked at ({e.strerror})") from None
+            if st.st_dev != dev:      # os.walk would descend into a mount: a hung network mount would stall the sweep before scan() refuses
+                raise Unknown("another filesystem is mounted in it")
+            if st.st_mtime > cutoff:
+                return st.st_mtime
+    if errors:
+        raise Unknown(f"{errors[0].filename} cannot be read ({errors[0].strerror})")
+    return None
+
+
+def recently_changed(target: str, cutoff: float, dev: int) -> str | None:
+    changed = first_change_after(target, cutoff, dev)
+    return None if changed is None else f"something in it changed within the last {human_age(time.time() - changed)}, inside the quiet threshold"
+
+
 def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry_run: bool = False,
-          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None) -> tuple[str, int]:
+          busy: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]] | None = None, quiet_since: float | None = None,
+          resnap: Callable[[], tuple[list[str], tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]]]] | None = None) -> tuple[str, int]:
     """(the line for one build-output directory, the bytes freed). A dry run says "would remove" after every check a removal
     makes, the lock included. `busy` is (the processes' directories, the files they hold) as tidy reads them: with it a process
-    in the checkout around the target or holding a file under it keeps the target, named in the line (users)."""
+    in the checkout around the target or holding a file under it keeps the target, named in the line (users). `quiet_since` (the idle
+    sweep, j250) keeps a target that something under it changed after that time (epoch seconds), before the scan and again just before the removal."""
     fds: list[int] = []
     cargo = os.path.basename(target) == "target"
 
@@ -453,6 +502,9 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
             outside = outside_config(target, root)
             if outside:
                 return kept(f"a cargo configuration sends the target directory to {outside}")
+        if quiet_since is not None and (why := recently_changed(target, quiet_since, dev)):
+            return kept(why)
+        # Before the scan: a target in use stops at its first new file, where the scan sizes all of 100 GB to keep it.
         size, locks = scan(target, dev)
         if cargo:
             held, fds = lock_held(locks)
@@ -460,6 +512,18 @@ def judge(target: str, root: str, dev: int, cwds: list[str], why_blind: str, dry
                 return kept("its .cargo-lock is held, a build is running")
         # After the lock: a build holds the lock file open too, and the line that names the lock is the older, specific one.
         if busy is not None and (why := users(real, root, *busy)):
+            return kept(why)
+        if resnap is not None:
+            # A process reading or running from the target writes nothing and takes no lock: the snapshot of the start of the run,
+            # minutes old after the walk of many checkouts, cannot see one that began since.
+            cwds, busy = resnap()
+            if any(c == real or inside(c, real) for c in cwds):
+                return kept("a process of this uid stands in it")
+            if why := users(real, root, *busy):
+                return kept(why)
+        # Again, with the locks held and nothing left to wait for: a build that started during the scan above (a new profile
+        # directory has no lock in `locks`, a node_modules has none at all) is in neither the process snapshot nor the first check.
+        if quiet_since is not None and (why := recently_changed(target, quiet_since, dev)):
             return kept(why)
         if dry_run:
             return f"would remove {target} ({human(size)})", size

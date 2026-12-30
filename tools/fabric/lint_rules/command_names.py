@@ -34,6 +34,7 @@ from fabric_cli import checks, table  # noqa: E402
 # cannot pass unjudged.
 OWN_VERB_SOURCES: dict[str, tuple[str, str, str]] = {
     "fabric-review": ("tools/fabric/review_cli.py", "dict", "ROUTES"),
+    "fabric-memory": ("tools/fabric/memory_tidy.py", "dict", "VERBS"),
     "fabric-reflect": ("tools/fabric/reflect.py", "choices", "action"),
 }
 

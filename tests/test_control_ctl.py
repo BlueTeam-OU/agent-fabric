@@ -272,7 +272,7 @@ class Tables(unittest.TestCase):
         self.assertRegex(t, re.compile(r"^c\s+ok\s+q@y.z\s+100%\s+500\s+3\s+4.0M\s+-\s+5k", re.M), "no hit (None): a dash")
         self.assertRegex(t, re.compile(r"^a\s+ok\s+x@y.z\s+75%\s+3.0M\s+3\s+4.0M\s+90%\s+5k\s+100k\s+2\s+claude-opus-5 3.0M$", re.M))
         self.assertRegex(t, re.compile(r"^b\s+ok\s+x@y.z\s+25%\s+1.0M\s+3\s+4.0M\s+100%\s+5k", re.M), "a whole percent, rounded")
-        self.assertRegex(t, re.compile(r"= x@y.z\s+100%\s+4.0M\s+6$", re.M), "an account with two logins gets a sum line")
+        self.assertRegex(t, re.compile(r"= x@y.z\s+100%\s+4.0M\s+6\s+3 of 3 answered$", re.M), "an account with two logins gets a sum line")
         self.assertRegex(t, re.compile(r"^c\s+ok\s+q@y.z\s+100%\s+500\b", re.M), "the only login on its account holds all of it")
         self.assertNotIn("= q@y.z", t, "no sum line for one login")
         self.assertRegex(t, re.compile(r"^d\s+ok\s+x@y.z\s+tokens no-records$", re.M))
@@ -289,6 +289,104 @@ class Tables(unittest.TestCase):
             rs = ctl.rows(placed("a"), [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
             out = ctl.table("tokens", rs)
             self.assertRegex(out, re.compile(r"^a\s+ok\s+x@y.z\s+100%\s+10\s+3\s+4\s+-\s+5\b", re.M), repr(bad))
+
+    def test_tokens_by_day_and_by_account_say_n_of_m_answered_and_an_older_agentd_reads_unknown_never_zero(self):
+        expected = placed("a", "b", "c", "e")
+
+        def cell(n, eq=100):
+            return {"requests": n, "input": 1, "cache_write": 2, "cache_read": 3, "output": 4, "equiv": eq, "cache_hit": 0.5}
+
+        def tok(series, hours=("2026-09-18T09",)):
+            return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
+                    "claude": cell(9), "broker": cell(0, 0), "days_series": series, "concurrency": {"hours": list(hours), "peak_per_minute": 4},
+                    "account_log": {"status": "ok", "entries": 2, "since": "2026-09-17T00:00:00.000Z"},
+                    "codex": {"status": "no-records", "days": 7}}
+        old = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
+               "claude": cell(9), "broker": cell(0, 0)}
+
+        def treply(login, t):
+            return reply(login, "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})
+        day = lambda d, acct, n, eq: {"day": d, "account": acct, "claude": cell(n, eq), "broker": cell(0, 0)}
+        rs = ctl.rows(expected, [treply("a", tok([day("2026-09-16", None, 0, 0), day("2026-09-17", "sign-in:aaa", 2, 300), day("2026-09-18", "sign-in:bbb", 3, 100)])),
+                                 treply("b", tok([day("2026-09-18", "unknown", 5, 100)], hours=("2026-09-18T09", "2026-09-18T10"))), treply("c", old), treply("e", {"status": "failed", "error": "x"})])
+        ctl.mark_unknown_tokens(rs)
+        self.assertEqual((rs[2]["tokens"]["days_series"], rs[2]["tokens"]["concurrency"], rs[2]["tokens"]["account_log"], rs[2]["tokens"]["codex"]), ("unknown",) * 4,
+                         "an agentd without the field reads unknown in --json, each new field of the op")
+        self.assertEqual(rs[2]["tokens"]["claude"]["requests"], 9, "what it did answer is kept")
+        self.assertNotIn("unknown", json.dumps(rs[0]["tokens"]))
+        d = ctl.table("tokens", rs, "day")
+        self.assertRegex(d, re.compile(r"^2026-09-17\s+a\s+sign-in:aaa\s+2\b", re.M))
+        self.assertRegex(d, re.compile(r"^2026-09-18\s+= all\s+8\b.*\b200\b", re.M), "a day with two logins is summed")
+        self.assertRegex(d, re.compile(r"^b\s+2\s+4$", re.M), "hours worked and the peak in a minute")
+        self.assertRegex(d, re.compile(r"most logins working in one hour: 2 \(2026-09-18T09; of 2 of 4 answered\)"))
+        self.assertRegex(d, re.compile(r"^c\s+unknown \(its control agent predates", re.M))
+        a = ctl.table("tokens", rs, "account")
+        self.assertEqual(len(a.splitlines()), 1 + 3 + 1 + 2 + 1, "a quiet day's account-less entry is no account row: header, three accounts, the fleet line, the two silent logins, the codex footer (neither answered the section)")
+        self.assertRegex(a, re.compile(r"^sign-in:aaa\s+a\s+2\b.*\b300\b.*\b60%\s+2 of 4 answered", re.M | re.S))
+        self.assertRegex(a, re.compile(r"^unknown\s+b\s+5\b", re.M), "a day the log does not cover is its own row, never the current account")
+        self.assertRegex(a, re.compile(r"^fleet: 500 claude equiv, 2 of 4 answered$", re.M))
+        self.assertRegex(a, re.compile(r"^c\s+unknown \(its control agent", re.M))
+        t = ctl.table("tokens", rs)
+        self.assertRegex(t, re.compile(r"^fleet\s+.*\b3 of 4 answered$", re.M), "the default table's total line: c answered its totals, e's section failed")
+        self.assertRegex(t, re.compile(r"= x@y.z\s+100%.*3 of 4 answered$", re.M))
+        with self.assertRaises(ctl.CtlError):
+            ctl.parse_args(["all", "tokens", "--by", "week"])
+        with self.assertRaises(ctl.CtlError):
+            ctl.parse_args(["all", "status", "--by", "day"])
+        self.assertEqual(ctl.parse_args(["a", "tokens", "--by=day"])["by"], "day")
+
+    def test_tokens_by_tables_survive_huge_numbers_and_never_send_reply_text_to_the_terminal(self):
+        expected = placed("a")
+
+        def cell(eq, hit):
+            return {"requests": 1, "input": 1, "cache_write": 1, "cache_read": 1, "output": 1, "equiv": eq, "cache_hit": hit}
+        for eq, hit in ((1e307, 1e307), (1.7e308, 0.5)):
+            t = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, hit), "broker": cell(0, 0),
+                 "days_series": [{"day": "2026-09-12", "account": "sign-in:x\x1b[31m", "partial_from": "2026-09-12T06:00:00.000Z", "claude": cell(eq, hit), "broker": cell(0, 0)},
+                                 {"day": "2026-09-13", "account": "sign-in:y", "claude": cell(eq, hit), "broker": cell(0, 0)}],
+                 "concurrency": {"hours": ["h\x1b[2J"], "peak_per_minute": 1}}
+            rs = ctl.rows(expected, [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
+            self.assertNotIn("\x1b", ctl.table("tokens", rs), "the default table too: a huge hit rate is a dash, not a crash")
+            for by in ("day", "account"):
+                out = ctl.table("tokens", rs, by)
+                self.assertNotIn("\x1b", out, (eq, by))
+            d = ctl.table("tokens", rs, "day")
+            self.assertRegex(d, re.compile(r"^2026-09-12\*\s", re.M), "the partial first day is starred")
+            self.assertIn("* the window starts inside that UTC day", d)
+            self.assertRegex(d, re.compile(r"^days: 1 of 1 answered", re.M), "the day table always says how many answered")
+        # The default table: every cell that is text an account sent is escaped too (the login's requests, the days header, the top model, the email, the status).
+        evil = "\x1b]0;owned\x07"
+        for field in ("claude.requests", "broker.requests", "days", "model", "email", "status", "tail email"):
+            t = {"status": evil if field == "status" else "no-records" if field == "tail email" else "ok", "days": evil if field == "days" else 7, "files": 1, "requests": {"session": 1, "subagent": 0},
+                 "models": {evil if field == "model" else "claude-opus-5": cell(1, 0.5)}, "claude": dict(cell(1, 0.5), requests=evil if field == "claude.requests" else 1),
+                 "broker": dict(cell(0, 0), requests=evil if field == "broker.requests" else 0)}
+            who = {"email": evil if field in ("email", "tail email") else "x@y.z"}
+            rs = ctl.rows(placed("a", "b"), [reply("a", "tokens", {"identity": {"claude_account": who}, "tokens": t}), reply("b", "tokens", {"identity": {"claude_account": who}, "tokens": dict(t, status="ok", days=7)})])
+            out = ctl.table("tokens", rs)
+            self.assertNotIn("\x1b", out, field)
+            self.assertIn("\\x1b]0;owned\\x07", out, f"{field}: shown escaped, so the case reached the cell")
+        # A tokens section whose status is text an account sent, and one that answered too large: said, escaped, and not counted as answered.
+        evil = "\x1b]0;owned\x07"
+        silent = [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": {"status": evil}}),
+                  reply("b", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}},
+                                        "tokens": {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, 0.5), "broker": cell(0, 0),
+                                                   "days_series": "too-large", "concurrency": "too-large"}})]
+        for by in ("day", "account"):
+            out = ctl.table("tokens", ctl.rows(placed("a", "b"), silent), by)
+            self.assertNotIn("\x1b", out, by)
+            self.assertIn("tokens \\x1b]0;owned\\x07", out, f"{by}: the status shown escaped, so the case reached the line")
+            self.assertRegex(out, re.compile(r"^b\s+too large to answer", re.M), by)
+            self.assertIn("0 of 2 answered", out, f"{by}: a series that was too large is no answer")
+        # A count or the peak that is text an account sent: escaped like the account and the hours beside it, in this table as in the default one.
+        for field in ("count", "peak"):
+            evil = "\x1b]0;owned\x07"
+            t = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, 0.5), "broker": cell(0, 0),
+                 "days_series": [{"day": "2026-09-13", "account": "sign-in:y", "claude": dict(cell(1, 0.5), requests=evil) if field == "count" else cell(1, 0.5), "broker": cell(0, 0)}],
+                 "concurrency": {"hours": ["h"], "peak_per_minute": evil if field == "peak" else 1}}
+            rs = ctl.rows(expected, [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
+            out = ctl.table("tokens", rs, "day")
+            self.assertNotIn("\x1b", out, field)
+            self.assertIn("\\x1b]0;owned\\x07", out, f"{field}: shown escaped, so the case reached the cell (the control of the test above)")
 
 
 def tar_with(manifest: dict, filler: int = 1200) -> bytes:
@@ -889,7 +987,9 @@ class Commands(unittest.TestCase):
         self.addCleanup(a2.stop)
         s = run_ctl(self, r.url(), reg, ["db-admin", "memory", "--out", out, "--timeout", "2"])
         polls = [h for h in r.hits if h.startswith("/api/messages")]
-        self.assertLess(len(polls), 12, f"a wait for a missing part sleeps between reads, it does not hammer the relay: {len(polls)} reads in 2 s")
+        asks = sum(1 for x in r.rows if json.loads(x["content"]).get("kind") == "request")
+        self.assertEqual(asks, 2, "the account short of a part is asked a second time (j336)")
+        self.assertLess(len(polls), 12 * asks, f"a wait for a missing part sleeps between reads, it does not hammer the relay: {len(polls)} reads in {2 * asks} s")
         self.assertTrue(a2.done)
         self.assertEqual(s.returncode, 1, s.stderr + s.stdout)
         self.assertRegex(s.stdout, r"db-admin\s+ok\s+gzapp\s+7 memories\s+incomplete")
@@ -1356,6 +1456,58 @@ class States(unittest.TestCase):
         self.assertIn("limit=500", seen[6], f"after the warning the next call is the snapshot, not a wait: {seen}")
         self.assertNotIn("since_id", seen[6])
 
+    def _op_states(self, answers, *, follow=True, as_json=True, clock_ms=None):
+        """states() on the op path: `answers` is one ask() reply per cycle (the first is the snapshot); the clock steps with them."""
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        step = iter(range(len(answers)))
+        replies = iter(answers)
+        clock = [t0]
+        out: list = []
+
+        def ask(_addrs):
+            try:
+                return next(replies)
+            except StopIteration:
+                raise StopStates() from None
+
+        def sleep(_s):
+            clock[0] = (clock_ms or (lambda i: t0))(next(step))
+        ctl_args = {"json": as_json, "follow": follow}
+        try:
+            ctl.states(ctl_args, [{"address": "h/a"}], call=None, cfg=CFG, out=out.append, err=lambda _m: None, now=lambda: clock[0], sleep=sleep, ask=ask)
+        except StopStates:
+            pass
+        return out
+
+    @staticmethod
+    def _rec(ts, state="working"):
+        return {"record": {"v": 1, "kind": "state", "from": "h/a", "ts": ts, "sessions": [{"session": "s", "state": state, "since": "t"}]}}
+
+    def test_states_op_a_failed_ask_keeps_the_last_record_and_prints_no_unknown_row(self):
+        fresh = self._rec("2026-12-26T12:00:00Z")
+        miss = {"error": "was not asked: no answer from the child in 0 s"}
+        out = self._op_states([{"h/a": fresh}, {"h/a": miss}, {"h/a": fresh}])
+        self.assertEqual([json.loads(m)["state"] for m in out], ["working"], f"one row, no flap: {out}")
+
+    def test_states_op_asks_that_keep_failing_go_unknown_by_the_record_age_and_one_never_answered_keeps_the_error(self):
+        miss = {"error": "was not asked: no answer from the child in 0 s"}
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        out = self._op_states([{"h/a": self._rec("2026-12-26T12:00:00Z")}, {"h/a": miss}, {"h/a": miss}],
+                              clock_ms=lambda i: t0 + (ctl.STATES_STALE_MS + 1000 if i else 0))
+        rows = [json.loads(m) for m in out]
+        self.assertEqual([r["state"] for r in rows], ["working", "unknown"], out)
+        self.assertEqual(rows[1]["why"], "no record for two heartbeats")
+        never = [json.loads(m) for m in self._op_states([{"h/a": miss}, {"h/a": miss}])]
+        self.assertEqual([(r["state"], r["why"]) for r in never], [("unknown", miss["error"])], "no record at all: the ask's error, as before")
+
+    def test_states_follow_json_prints_a_heartbeat_that_only_advanced_ts_and_text_does_not(self):
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        answers = [{"h/a": self._rec("2026-12-26T12:00:00Z")}, {"h/a": self._rec("2026-12-26T12:10:00Z")}]
+        as_json = self._op_states(answers, clock_ms=lambda i: t0 + 1000)
+        self.assertEqual([json.loads(m)["ts"] for m in as_json], ["2026-12-26T12:00:00Z", "2026-12-26T12:10:00Z"])
+        as_text = self._op_states(answers, as_json=False, clock_ms=lambda i: t0 + 1000)
+        self.assertEqual(len(as_text), 1, as_text)
+
     def test_states_through_main_marks_an_old_record_unknown(self):
         # The clock main passes counts seconds; states compares milliseconds. Every other states test hands its own clock in.
         r = Relay()
@@ -1417,7 +1569,7 @@ class States(unittest.TestCase):
             return {"messages": []}
         paths: list = []
         script = [lambda: {"messages": [st("1", "working")]},          # snapshot
-                  lambda: {"messages": [st("2", "working")]},          # a heartbeat: nothing new
+                  lambda: {"messages": [st("2", "working")]},          # the same record again (same ts): nothing new; a later ts prints in --json (test_states_follow_json_prints_a_heartbeat...)
                   silence,                                     # silence past the deadline
                   {"warning": "since_id_not_found"},           # the cursor is lost
                   lambda: {"messages": [st("5", "blocked")]},          # the re-anchor holds the news (its ts is read when it arrives)
@@ -1429,7 +1581,7 @@ class States(unittest.TestCase):
         with self.assertRaises(StopStates):
             ctl.states({"json": True, "follow": True}, [{"address": "h/a"}], call=scripted(script, paths), cfg=CFG,
                        out=lambda m: out.append(json.loads(m)["state"]), err=err.append, now=lambda: t[0], sleep=lambda _s: None)
-        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the heartbeat or the odd replies")
+        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the repeated record or the odd replies")
         self.assertEqual(err, [])
         self.assertTrue(all("channel=fabric%3Astate%3Acontrol" in p for p in paths), f"the state channel only: {paths}")
         self.assertTrue(any("since_id=6" in p for p in paths), "an odd reply with an id still moves the cursor")
@@ -1590,7 +1742,7 @@ class Help(unittest.TestCase):
              "interweave-evidence": ["--since", "2026-10-26T00:00:00Z", "--until", "2026-10-27T00:00:00Z"]}
     VALUES = {"--timeout": "5", "--days": "3", "--version": "1.2.3", "--expect": "0123456789ab", "--out": "d", "--topic": "t", "--project": "p",
               "--priority": "normal", "--role": "python-dev", "--since": "2026-10-26T00:00:00Z", "--until": "2026-10-27T00:00:00Z",
-              "--section": "arrivals", "--reason": "stop", "--mode": "carrier-record", "--decision": "01a18d02-edd3-7bef-8fe9-965718c256b5"}
+              "--section": "arrivals", "--by": "day", "--reason": "stop", "--mode": "carrier-record", "--decision": "01a18d02-edd3-7bef-8fe9-965718c256b5"}
 
     def takes(self, verb: str, flag: str) -> bool:
         argv = ["alice", verb, *self.NEEDS.get(verb, [])]
@@ -1659,6 +1811,167 @@ class Help(unittest.TestCase):
         self.assertEqual(self.bare(["--verbs", "branches"]).stdout.split("\n"), ["--json", '--sweep', "--timeout", ""])
         self.assertEqual(self.bare(["--verbs", "keygen"]).stdout, "--force\n")
         self.assertEqual(self.bare(["--verbs", "jobs-add"]).stdout.split("\n"), ["--json", "--priority", "--project", "--timeout", "--topic", ""])
+
+
+class MemorySecondAsk(unittest.TestCase):
+    """j336: an answer lost while the coordinator's InterWeave child restarts is asked for once more; the fake relay answers by
+    the order of the requests it holds, so a case says what the first and the second ask got."""
+
+    def setUp(self) -> None:
+        self.relay = Relay()
+        self.addCleanup(self.relay.close)
+        self.out = tempfile.mkdtemp(prefix="drain-second-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.out, ignore_errors=True))
+        tar = tar_with({"format": "agent-fabric-drain/1", "agent": "db-admin", "host": H})
+        self.b64 = base64.b64encode(gzip.compress(tar)).decode()
+        self.half = len(self.b64) // 2
+        self.head = {"memory": {"status": "ok", "bundles": [
+            {"slug": "s", "working_copy": "/h/db-admin/projects/gzapp", "files": 1, "status": "ok", "sha256": hashlib.sha256(tar).hexdigest(), "parts": 2}]},
+            "parts": 2}
+        self.seen: set[str] = set()
+
+    def requests(self) -> list[dict]:
+        out = []
+        for r in list(self.relay.rows):
+            rec = json.loads(r["content"])
+            if rec.get("kind") == "request":
+                out.append(rec)
+        return out
+
+    def part(self, rid: str, n: int) -> None:
+        chunk = self.b64[:self.half] if n == 1 else self.b64[self.half:]
+        reply_record(self.relay, f"{H}/db-admin", rid, "memory", {"part": {"slug": "s", "part": n, "parts": 2, "chunk": chunk}})
+
+    def answer(self, nth: int, what: str) -> None:
+        """what: whole (head and both parts), partial (head and part 1), none."""
+        rid = self.requests()[nth]["id"]
+        if what == "none":
+            return
+        reply_record(self.relay, f"{H}/db-admin", rid, "memory", self.head)
+        self.part(rid, 1)
+        if what == "whole":
+            self.part(rid, 2)
+
+    def drain(self, plan: list[str], flags: tuple[str, ...] = ("--json",)) -> subprocess.CompletedProcess:
+        stop = threading.Event()
+
+        def run() -> None:
+            nth = 0
+            while not stop.is_set():
+                if len(self.requests()) > nth:
+                    self.answer(nth, plan[nth] if nth < len(plan) else "none")
+                    nth += 1
+                time.sleep(0.05)
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        try:
+            return run_ctl(self, self.relay.url(), registry_file(self), ["db-admin", "memory", *flags, "--out", self.out, "--timeout", "3"])
+        finally:
+            stop.set()
+            t.join(5)
+
+    def tar_written(self) -> bool:
+        return os.path.exists(os.path.join(self.out, "db-admin", "gzapp.tar"))
+
+    def test_an_answered_read_is_asked_once(self):
+        res = self.drain(["whole"])   # the positive control of every case below
+        self.assertEqual((res.returncode, len(self.requests())), (0, 1), res.stderr)
+        self.assertNotIn("second_ask", json.loads(res.stdout))
+        self.assertTrue(self.tar_written())
+
+    def test_no_answer_to_the_first_ask_is_healed_by_the_second(self):
+        res = self.drain(["none", "whole"])
+        self.assertEqual((res.returncode, len(self.requests())), (0, 2), res.stderr)
+        row = json.loads(res.stdout)
+        self.assertEqual((row["status"], row["second_ask"]), ("ok", True))
+        self.assertNotEqual(*[r["id"] for r in self.requests()])
+        self.assertTrue(self.tar_written())
+
+    def test_the_table_names_the_account_the_second_ask_healed(self):
+        res = self.drain(["none", "whole"], flags=())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("answered on the second ask: db-admin", res.stdout)
+
+    def test_a_reply_short_of_its_parts_is_healed_by_the_second_ask(self):
+        res = self.drain(["partial", "whole"])
+        self.assertEqual((res.returncode, len(self.requests())), (0, 2), res.stderr)
+        self.assertTrue(json.loads(res.stdout)["second_ask"])
+        self.assertTrue(self.tar_written())
+
+    def test_two_silent_asks_fail_the_run_and_never_a_third(self):
+        res = self.drain(["none", "none"])
+        self.assertEqual((res.returncode, len(self.requests())), (1, 2), res.stderr)
+        row = json.loads(res.stdout)
+        self.assertEqual(row["status"], "no answer")
+        self.assertNotIn("second_ask", row)
+        self.assertFalse(self.tar_written())
+
+    def test_a_second_ask_that_is_short_too_heals_nothing(self):
+        res = self.drain(["partial", "partial"])
+        self.assertEqual((res.returncode, len(self.requests())), (1, 2), res.stderr)
+        self.assertNotIn("second_ask", json.loads(res.stdout))
+        self.assertFalse(self.tar_written())
+
+    def test_two_bundles_split_over_two_short_asks_are_written_from_neither_mixed(self):
+        tar_a = tar_with({"format": "agent-fabric-drain/1", "agent": "db-admin", "host": H})
+        tar_b = tar_with({"format": "agent-fabric-drain/1", "agent": "db-admin", "host": H})
+
+        def bundle(slug, wc, tar):
+            return {"slug": slug, "working_copy": wc, "files": 1, "status": "ok", "sha256": hashlib.sha256(tar).hexdigest(), "parts": 1}
+
+        def ask(nth, slug, tar):
+            rid = self.requests()[nth]["id"]
+            reply_record(self.relay, f"{H}/db-admin", rid, "memory", {"memory": {"status": "ok", "bundles": [
+                bundle("a", "/h/db-admin/projects/ga", tar_a), bundle("b", "/h/db-admin/projects/gb", tar_b)]}, "parts": 2})
+            reply_record(self.relay, f"{H}/db-admin", rid, "memory", {"part": {"slug": slug, "part": 1, "parts": 1, "chunk": base64.b64encode(gzip.compress(tar)).decode()}})
+        stop = threading.Event()
+
+        def run() -> None:
+            done = 0
+            while not stop.is_set():
+                if len(self.requests()) > done:
+                    ask(done, *(("a", tar_a) if done == 0 else ("b", tar_b)))
+                    done += 1
+                time.sleep(0.05)
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        try:
+            res = run_ctl(self, self.relay.url(), registry_file(self), ["db-admin", "memory", "--json", "--out", self.out, "--timeout", "3"])
+        finally:
+            stop.set()
+            t.join(5)
+        self.assertEqual((res.returncode, len(self.requests())), (1, 2), res.stderr)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "db-admin"))), ["ga.tar"], "the first ask's bundle alone; the second ask wrote nothing")
+        with open(os.path.join(self.out, "db-admin", "ga.tar"), "rb") as fh:
+            self.assertEqual(fh.read(), tar_a)
+        self.assertNotIn("second_ask", json.loads(res.stdout))
+
+    def test_the_second_ask_waits_a_bounded_time_not_the_whole_timeout_again(self):
+        """A silent account costs --timeout plus SECOND_ASK_S: the scheduled drain kills fabric-ctl at --timeout + 60 s."""
+        clock = [1000.0]
+        posts: list[dict] = []
+
+        def call(path, method="GET", body=None, **_kw):
+            if method == "POST":
+                posts.append(json.loads(json.loads(body)["content"]))
+                return {"seq": len(posts), "id": f"id-{len(posts)}"}
+            return {"messages": []}
+
+        def sleep(n):
+            clock[0] += n
+        who = {"host": H, "agent": ME["agent"], "project": "agent-fabric"}
+        lines: list[str] = []
+        rc = ctl.main(["all", "memory", "--json", "--out", self.out, "--timeout", "600"], registry=registry_file(self), call=call,
+                      out=lines.append, err=lambda _m: None, sleep=sleep, now=lambda: clock[0], who=who, token="t")
+        self.assertEqual((rc, len(posts)), (1, 2), lines)
+        self.assertLessEqual(clock[0] - 1000.0, 600 + ctl.SECOND_ASK_S + 5)
+        self.assertGreaterEqual(clock[0] - 1000.0, 600)
+
+    def test_a_partial_first_answer_stays_the_row_when_the_second_gives_nothing(self):
+        res = self.drain(["partial", "none"])
+        self.assertEqual((res.returncode, len(self.requests())), (1, 2), res.stderr)
+        self.assertEqual(json.loads(res.stdout)["memory"]["bundles"][0]["status"], "incomplete")
+        self.assertFalse(self.tar_written())
 
 
 if __name__ == "__main__":

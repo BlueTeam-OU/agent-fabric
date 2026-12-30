@@ -702,7 +702,7 @@ def _():
         carrier.close()
 
 
-@case("--deadline: not a positive number, or without --until-delivery, is a usage line on stderr and exit 1")
+@case("--deadline: not a positive number, or without --until-delivery, is a usage line (stdout under --until-delivery, stderr otherwise) and exit 1")
 def _():
     carrier, _calls = _wait_carrier([])
     try:

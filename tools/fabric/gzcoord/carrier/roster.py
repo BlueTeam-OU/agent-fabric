@@ -31,7 +31,8 @@ in its own account and never leaves it (rule 3).
 render_config() produces the profile's config.yaml for one account: every
 OTHER valid row's PeerId allowlisted and nothing else (deny by default),
 their addresses as static bootstrap, this profile listening at its row's
-port, no channels, no connectivity server roles. A row without `host` is at
+port, no channels, no connectivity server roles. A fabric-coordinator holder's profile also
+takes a daemon-wide direct bucket sized to its peers (ADR-064 rule 2, A 2026-12-15). A row without `host` is at
 127.0.0.1, as before. An account whose row has a host listens on the wildcard
 of its host address's family (0.0.0.0 or ::) at its port, not on the address
 itself: a daemon bound to a literal address loses network-change detection
@@ -101,6 +102,15 @@ CONTROL_ENDPOINT = "fabric-control"
 # ADR-043 rule 1): the plugin's own default for `endpoint`, declared here because pinned 0.4.0 has no `endpoint init`. It
 # is never the default_direct_endpoint: a peer-only send must keep landing on the carrier's own.
 CLAUDE_ENDPOINT = "claude"
+# ADR-064 §5 rule 2 (A 2026-12-15): a fabric-coordinator holder's daemon-wide direct bucket is the sum of its peers'
+# per-peer buckets. 120 a minute and a burst of 32 are InterWeave's per-peer defaults at the 0.4.0 pin; 60000 and 2048 are
+# the schema maxima of `global_per_minute` and `global_burst` there. A pin move re-measures all four (the amendment's note).
+PEER_PER_MINUTE = 120
+PEER_BURST = 32
+GLOBAL_PER_MINUTE_MAX = 60000
+GLOBAL_BURST_MAX = 2048
+# The role whose holders get the pair; role_definitions names it, and a file naming another is not read as its holders.
+COORDINATOR_ROLE = "fabric-coordinator"
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 GPG_TIMEOUT = 60
 
@@ -115,7 +125,8 @@ class KeySource(Protocol):
 
 
 class GitMainKeys:
-    """identities/keys/ as the fabric's origin/main has it (the same rule as
+    """identities/keys/, and policies/authority.json for the coordinator's holders (coordinator_holders, its own
+    one-file read), as the fabric's origin/main has it (the same rule as
     secretstore.trust: a checkout with no origin/main is an error, never a
     fallback to the working tree).
 
@@ -128,6 +139,7 @@ class GitMainKeys:
     def __init__(self, root: str, timeout: float = 30.0) -> None:
         self.root, self.timeout = root, timeout
         self._files: dict[str, bytes] | None = None
+        self._authority: dict[str, bytes] | None = None
         # Where the files were read, for a message: this checkout's origin/main, or the operator repository's.
         self._read_from = "on origin/main"
 
@@ -141,17 +153,17 @@ class GitMainKeys:
             # nothing (rule 2) and does not end it.
             raise RosterError(f"git could not read the committed keys: {type(e).__name__}") from e
 
-    def _read_all(self) -> dict[str, bytes]:
+    def _operator(self) -> roots.OperatorGit:
         # The operator repository CI names, or no root to ask after move-plan step D (review of #870, F3).
         try:
             foreign = roots.reads_operator_repository(self.root)
         except ValueError as e:
-            raise RosterError(f"cannot read the keys: {e}") from None
+            raise RosterError(f"cannot read the committed operator files: {e}") from None
         if foreign:
             try:
-                return self._read_at(roots.operator_repository(), "identities/keys")
+                return roots.operator_repository()
             except ValueError as e:
-                raise RosterError(f"cannot name the operator repository to read the keys from: {e}") from None
+                raise RosterError(f"cannot name the operator repository to read from: {e}") from None
         if self._git("rev-parse", "-q", "--verify", "refs/remotes/origin/main").returncode:
             raise RosterError(f"{self.root} has no origin/main to read the keys from: fetch the fabric")
         # `git ls-tree --full-tree` spells the path from the repository's top whatever -C names, and a
@@ -163,17 +175,45 @@ class GitMainKeys:
         top = self._git("rev-parse", "-q", "--show-toplevel")
         if top.returncode or not top.stdout.strip():
             raise RosterError(f"{self.root} is not a git working tree: fetch the fabric")
-        rel = "identities/keys"
         try:
-            og = roots.operator_git(os.fsdecode(top.stdout).strip(), "refs/remotes/origin/main")
+            return roots.operator_git(os.fsdecode(top.stdout).strip(), "refs/remotes/origin/main")
         except ValueError as e:
-            raise RosterError(f"cannot name {rel} on origin/main of {self.root}: {e}") from None
-        return self._read_at(og, rel)
+            raise RosterError(f"cannot name the operator files on origin/main of {self.root}: {e}") from None
 
-    def _read_at(self, og: roots.OperatorGit, rel: str) -> dict[str, bytes]:
-        """Every file directly in `rel` as `og` stores it at its ref."""
+    def _read_all(self) -> dict[str, bytes]:
+        return self._read_at(self._operator(), "identities/keys")
+
+    def coordinator_holders(self) -> frozenset[str]:
+        """The logins policies/authority.json lists under role_definitions.holders, as origin/main (or the operator
+        repository's main) has it. Unlike the charter guard's reader, which takes a malformed list as no holder
+        (its caller refuses a change then), a list this cannot read whole is a RosterError: an unreadable list
+        rendered as 'no holders' would drop a coordinator's raised bucket without a word, and one read in part
+        could raise it for a login that is no holder."""
+        if self._authority is None:
+            self._authority = self._read_at(self._operator(), "policies", only="authority.json")
+        raw = self._authority.get("authority.json")
+        if raw is None:
+            raise RosterError(f"policies/authority.json {self._read_from} is missing: no holder can be named")
         try:
-            directory = og.path(*rel.split("/"))
+            definitions = json.loads(raw).get("role_definitions")
+        except (ValueError, AttributeError):
+            definitions = None
+        holders = definitions.get("holders") if isinstance(definitions, dict) else None
+        # A missing, empty or non-string role is the default role, fabric-coordinator, as common.role_of reads it for the guards.
+        role = definitions.get("role") if isinstance(definitions, dict) else None
+        if not isinstance(role, str):
+            role = None
+        if (not isinstance(definitions, dict) or role not in (None, "", COORDINATOR_ROLE)
+                or not isinstance(holders, list) or not all(isinstance(h, str) and h for h in holders)):
+            raise RosterError(f"policies/authority.json {self._read_from} has no readable {COORDINATOR_ROLE} "
+                              "role_definitions.holders: no holder can be named")
+        return frozenset(holders)
+
+    def _read_at(self, og: roots.OperatorGit, rel: str, only: str | None = None) -> dict[str, bytes]:
+        """Every file directly in `rel` as `og` stores it at its ref; only the one named `only`, when given."""
+        try:
+            # A single file is named by its own move-list entry (policies/authority.json): its directory is no entry.
+            directory = og.path(*rel.split("/"), only).rsplit("/", 1)[0] if only else og.path(*rel.split("/"))
         except ValueError as e:
             raise RosterError(f"cannot name {rel} in {og.git_dir}: {e}") from None
         at = og if og.foreign else None
@@ -193,7 +233,8 @@ class GitMainKeys:
             # A blob only, as `git show` of a path would have read it; a name with a slash is no direct child.
             if tab and len(fields) == 3 and fields[1] == b"blob":
                 name = os.fsdecode(path)
-                if name.startswith(directory + "/") and "/" not in name[len(directory) + 1:]:
+                if name.startswith(directory + "/") and "/" not in name[len(directory) + 1:] \
+                        and (only is None or name[len(directory) + 1:] == only):
                     blobs[name[len(directory) + 1:]] = fields[2].decode("ascii")
         if not blobs:
             return {}
@@ -539,7 +580,8 @@ def check_own_host(row: dict, roster: Roster, own_host: str) -> None:
                           f"the row and the address must agree (a row on a second host names it)")
 
 
-def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: str) -> str:
+def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: str,
+                  coordinator_holders: frozenset[str] = frozenset()) -> str:
     me = next((r for r in good if r["agent_id"] == agent_id), None)
     if me is None:
         raise RosterError("this agent has no valid row in the roster: nothing to render")
@@ -567,6 +609,13 @@ def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: 
         if proto is None:
             raise RosterError(addr)
         return f"/{proto}/{'0.0.0.0' if proto == 'ip4' else '::'}/tcp/{me['port']}"
+    # Only the two global keys: pinned 0.4.0 exits 1 on any other `direct` key off its default and on a misspelt one.
+    direct = ""
+    # No peer, no bucket to size: 0 is below the schema's minimum for all this code knows, and defaults serve an empty fan-in.
+    if me["login"] in coordinator_holders and others:
+        per_minute = min(GLOBAL_PER_MINUTE_MAX, PEER_PER_MINUTE * len(others))
+        burst = min(GLOBAL_BURST_MAX, PEER_BURST * len(others))
+        direct = f", direct: {{ inbound_rate_limit: {{ global_per_minute: {per_minute}, global_burst: {burst} }} }}"
     boot = json.dumps([f"{d}/p2p/{r['peer_id']}" for r in others if (d := dial(r)) is not None])
     return (
         "# Rendered from runtime/interweave/roster.json by agent-fabric; never hand-edited\n"
@@ -592,7 +641,7 @@ def render_config(roster: Roster, good: list[dict], agent_id: str, *, own_host: 
         "      priority: 5\n"
         "      config:\n"
         f"        peers: {boot}\n"
-        f"transport: {{ listen: {{ addresses: {json.dumps([listen()])} }} }}\n"
+        f"transport: {{ listen: {{ addresses: {json.dumps([listen()])} }}{direct} }}\n"
         "observability: { log_level: info }\n"
     )
 

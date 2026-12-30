@@ -13,7 +13,9 @@ The copy is the tree's files as git lists them, tracked and untracked but
 not ignored, so uncommitted work is what is run; instance_fixtures.
 strip_instance removes the instance data; the copy is made a git repository
 whose HEAD is one commit of those files and whose objects hold the tree's
-history, as a checkout's do (a port's test reads the old script from it).
+history, as a checkout's do (a port's test reads the old script from it);
+its refs/remotes/origin/main is that one commit, unrelated to the tree's own
+origin/main, so a reader of origin's default branch finds one.
 Old commits still hold the instance data: a test that reads it through
 `git show` passes here, and no test may. A test file is named by its path in the tree
 (relative, or absolute inside it) and runs from the COPY: one outside the
@@ -21,7 +23,9 @@ tree, or not in the copy (an ignored file), is refused, never run where it
 lies, which would read the live data and pass.
 
 Each file runs with the caller's environment less what CI does not have
-(AGENT_FABRIC_*, GITHUB_*, CLAUDE*, ANTHROPIC_*) and less every inherited
+(AGENT_FABRIC_*, GITHUB_*, CLAUDE*, ANTHROPIC_*), plus the one marker the copy
+needs (AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1: it holds no operator tree, so a
+case that reads operator data skips with its reason, said under the file's "ok"), and less every inherited
 GIT_* (a hook's GIT_INDEX_FILE or GIT_WORK_TREE would aim git at the
 caller's repository; tests/git_env.py), then through tests/run.py's
 run_environment, so it carries every pin the suite does (the control
@@ -34,11 +38,15 @@ setsid (a test's gpg-agent) outlives a run killed before the test's own
 cleanup stops it; nothing short of a /proc sweep finds it, and the copy
 it lived in is gone.
 
-stdout: one line per file, "<file>: ok" or "<file>: FAILED (exit <n>)"
-followed by its failing lines. A file in KNOWN_RED reads the operator's own
+stdout: a line per file, "<file>: ok" or "<file>: FAILED (exit <n>)"
+followed by its failing lines; an "ok" file that printed SKIP lines (a case
+skipped for want of operator data) is followed by each of them, indented:
+instance_fixtures.live()'s "SKIP <reason>", and a hand runner's
+"SKIP <case>: <reason>". A file in KNOWN_RED reads the operator's own
 data on purpose (tests/test_tests_read_fixtures.py STRIPPED_RED says why):
-red on a stripped copy is its answer, said as "<file>: red, deliberate — <why>"
-and not counted; the same file passing is "ok". Exit 0 all passed, 1 any
+red on a stripped copy, if it is, is said as "<file>: red, deliberate — <why>"
+and not counted; the same file passing is "ok" (its operator-data cases skip where the run has
+no operator tree, the login's clone included; with one they read it). Exit 0 all passed, 1 any
 failed, 2 the run could not be made or not cleaned up (no tree, not a git
 work tree, a file not in it, a copy that could not be removed).
 
@@ -90,7 +98,11 @@ class NotRunnable(Exception):
 
 def ci_env(environ: dict[str, str]) -> dict[str, str]:
     env = {k: v for k, v in environ.items() if not NOT_CI.match(k) and not k.startswith("GIT_")}
-    return {**env, **NO_SIGNING}
+    # The copy has no instance data by design, and NOT_CI strips every AGENT_FABRIC_* the workflow could export, so the
+    # marker is set here: a case reading the operator's committed data (tests/instance_fixtures.py live()) skips as
+    # OperatorAbsent where the runner has no operator tree, and still fails where one exists without the file (j343:
+    # the banner case read red from 2026-12-23 on a runner with no operator clone).
+    return {**env, **NO_SIGNING, "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1"}
 
 
 def file_env(environ: dict[str, str], tmp: str) -> dict[str, str]:
@@ -161,6 +173,10 @@ def make_repo(dest: str, tree: str) -> None:
         subprocess.run(["git", "fetch", "-q", "--no-tags", tree, "HEAD"], cwd=dest, env=env, capture_output=True, timeout=600, check=True)
     for argv in (["git", "add", "-A"], ["git", "commit", "-q", "--no-verify", "-m", "stripped"]):
         subprocess.run(argv, cwd=dest, env=env, capture_output=True, timeout=120, check=True)
+    # A clone of the default branch has origin's, and a review engine rooted here is checked against it
+    # (ADR-065 §5 rule 8, review_brief.engine_problem): the copy's one commit stands as that branch's tip.
+    subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=dest, env=env, capture_output=True,
+                   timeout=120, check=True)
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -254,6 +270,11 @@ def run(tree: str, files: list[str], out=print, skip: dict[str, str] | None = No
                 out(f"{f}: FAILED (listed in the skip list, but it passes: remove its line)")
             elif code == 0:
                 out(f"{f}: ok")
+                # A case live() skipped (OperatorAbsent, the marker ci_env sets) prints its reason and the file still
+                # exits 0: without these lines a skipped operator-data check reads as one that ran and passed.
+                for line in text.splitlines():
+                    if line.lstrip().startswith("SKIP "):
+                        out(f"    {line.strip()}")
             elif f in skip:
                 out(f"{f}: red, listed — {skip[f]}")
             elif f in KNOWN_RED:

@@ -17,6 +17,7 @@ import json
 import os
 import pwd
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -85,6 +86,8 @@ case "$1" in
         echo '[{"message":"Not Found","documentation_url":"https://docs.github.com","status":"404"}]'
         echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
       esac
+      # Kept apart from calls, whose line count numbers the payloads.
+      echo "FILES $P" >> "$S/files_reads"
       [ -f "$S/files.json" ] && { cat "$S/files.json"; exit 0; }
       # As real gh does under --slurp: the error BODY on stdout, wrapped,
       # and a failing status (review of #70: stderr alone hid the case).
@@ -207,7 +210,9 @@ def main() -> int:
 
         def set_pr(branch: str, *files: str) -> None:
             """The PR on <branch>, changing <files> ("old=>new" a rename);
-            none: the file list cannot be read."""
+            none: the head's own o.py and h.py, which no review-machinery path is (ADR-065 §5 rule 8 asks nothing of
+            the engine then). A case of a file list that cannot be read drops files.json after."""
+            files = files or ("o.py", "h.py")
             put("pr.json", json.dumps({"number": 552, "state": "OPEN", "headRefName": branch,
                                        "headRefOid": HEAD, "baseRefName": "main", "author": {"login": "me"}}) + "\n")
             put("mergebase", ROOT_C)
@@ -1196,6 +1201,102 @@ def main() -> int:
         check("an adjudication posted last is no checkpoint: the round's second engine (c2..c3) still posts",
               rc == 0 and posted() and not rcov.is_adjudication(body_of()), f"rc={rc}\n{out}")
 
+        print("post-review: a change to the review machinery is posted only from a clean engine on main (ADR-065 §5 rule 8)")
+        # origin's default branch as this clone has it: c0 is on it, `side` and c1 are not.
+        git("update-ref", "refs/remotes/origin/main", c0)
+        machinery = json.dumps([[{"filename": "tools/fabric/github/arm.py"}, {"filename": "sub/c.py"}]]) + "\n"
+        plain_files = json.dumps([[{"filename": "a.py"}, {"filename": "sub/c.py"}]]) + "\n"
+        key = "engine_commit"
+        # The rule judges only the engine's own repository, the one its root's origin names: an engine root whose
+        # origin is the repository the mock serves, so these cases judge, and one whose origin is another.
+        engines = {}
+        for name, url in (("same", "git@github.com:gzapi-org/gzapp.git"),
+                          ("other", "https://github.com/BlueTeam-OU/agent-fabric.git")):
+            engines[name] = f"{sandbox}/engine-{name}"
+            subprocess.run(["git", "init", "-q", engines[name]], check=True, capture_output=True, env=genv, timeout=30)
+            subprocess.run(["git", "-C", engines[name], "remote", "add", "origin", url], check=True, capture_output=True,
+                           env=genv, timeout=30)
+        case["fabric"] = engines["same"]
+        for label, files, engine, refused, says in (
+            ("a machinery PR, its engine a clean commit on origin/main: posts", machinery, c0, False, ""),
+            ("a machinery PR, a dirty engine: refused", machinery, c0 + "-dirty", True, "was dirty"),
+            ("a machinery PR, an engine not on origin/main: refused", machinery, side, True, "not an ancestor of origin/main"),
+            ("a machinery PR, an unknown engine: refused", machinery, "unknown", True, "engine is unknown"),
+            ("a machinery PR whose headers name no engine (a brief from before the rule): refused", machinery, "-", True,
+             "names no engine"),
+            ("a machinery PR whose file list cannot be read, no engine: refused", None, "-", True, "could not be read whole"),
+            ("a PR outside the set, a dirty engine: posts as before", plain_files, c0 + "-dirty", False, ""),
+            ("a PR outside the set, no engine: posts as before", plain_files, "-", False, ""),
+        ):
+            v2_pr()
+            if files is None:
+                drop("files.json")
+            else:
+                put("files.json", files)
+            rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: engine}))
+            if refused:
+                check(label, rc == 2 and not posted() and says in out and "ADR-065 §5 rule 8" in out
+                      and "clean control plane at main" in out, f"rc={rc}\n{out}")
+            else:
+                check(label, rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr()
+        put("files.json", machinery)
+        rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: c0}))
+        check("…the posted marker carries the engine after config",
+              body_of().split("\n")[0] == f"<!-- agent-fabric-review v2 base={c0} head={c1} card={CARD} config={CONFIG} engine={c0} -->",
+              body_of()[:300])
+        v2_pr()
+        put("files.json", machinery)
+        rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: c0}) + fence_header())
+        check("headers that disagree on the engine (one names none): refused, nothing sent",
+              rc == 2 and not posted() and "different engines" in out, f"rc={rc}\n{out}")
+        for label, engine, refused in (("an adjudication of a machinery PR, an engine not on origin/main: refused", side, True),
+                                       ("an adjudication of a machinery PR, a clean engine on main: posted", c0, False)):
+            v2_pr(c3, listed=(c0, c1, c2, c3))
+            put("reviews.json", rounds)
+            put("files.json", machinery)
+            rc, out = v2_post(judged, header=fence_header(base_sha=c1, head_sha=c3, purpose=ADJ, **{key: engine}))
+            check(label, (rc == 2 and not posted() and "ADR-065 §5 rule 8" in out) if refused else
+                  (rc == 0 and posted() and rcov.is_adjudication(body_of())), f"rc={rc}\n{out}")
+
+        print("post-review: the rule judges only a PR of the engine's own repository (ADR-065 §5 rule 8)")
+
+        def files_read() -> str:
+            try:
+                with open(f"{state}/files_reads", encoding="utf-8") as fh:
+                    return fh.read()
+            except FileNotFoundError:
+                return ""
+
+        for fabric, label, files, engine, refused in (
+            ("same", "the engine's own repository, a dirty engine: refused, its file list read (the control)",
+             machinery, c0 + "-dirty", True),
+            ("other", "another repository's machinery-path PR, a dirty engine: posts", machinery, c0 + "-dirty", False),
+            ("other", "…no engine: posts", machinery, "-", False),
+            ("other", "…its file list failing at GitHub, no engine: posts", None, "-", False),
+            (None, "an engine root whose origin cannot be read, no engine: refused, the rule applies", machinery, "-", True),
+        ):
+            v2_pr()
+            if files is None:
+                drop("files.json")
+            else:
+                put("files.json", files)
+            drop("files_reads")
+            if fabric:
+                case["fabric"] = engines[fabric]
+            else:
+                case.pop("fabric", None)
+            rc, out = v2_post(report + cover("a.py", "sub/c.py"), header=fence_header(**{key: engine}))
+            if refused:
+                check(label, rc == 2 and not posted() and "ADR-065 §5 rule 8" in out and "FILES" in files_read(),
+                      f"rc={rc}\n{out}\n{files_read()}")
+            else:
+                check(f"{label}, and no files API request made", rc == 0 and posted() and files_read() == "",
+                      f"rc={rc}\n{out}\n{files_read()}")
+        case.pop("fabric", None)
+        git("update-ref", "-d", "refs/remotes/origin/main")
+        put("files.json", plain_files)
+
         # REQUEST 01a248d1 (#588 round 3): the headers' purpose decides an adjudication, never base_refusal's order.
         print("post-review: an adjudication is what its brief's purpose says, whatever its base")
         v2_pr(c3, listed=(c0, c1, c2, c3), merge_base=c1)
@@ -1313,6 +1414,31 @@ def main() -> int:
             check(f"a listed review {what}: refused, nothing sent (its labels are unknown, not none)",
                   rc == 2 and not posted() and "without a readable body" in out and "4242" in out, f"rc={rc}\n{out}")
         v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([{**taken, "body": taken["body"] + "\nFinding: F2 | P9 | nonsense\n"}]))
+        rc, out = v2_post("Finding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("a marked review whose Finding line does not parse: refused, nothing sent (the labels it took are unknown)",
+              rc == 2 and not posted() and "whose findings cannot be read" in out, f"rc={rc}\n{out}")
+        # Gate 4c's own way out of an unreadable review is a later trusted review with `Supersedes: <id>`; post-review
+        # must let that re-review raise a finding, and must not hold every later post to the lifted review forever.
+        bad = {**taken, "body": taken["body"] + "\nFinding: F2 | P9 | nonsense\n"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([bad]))
+        rc, out = v2_post("Supersedes: 4242\nFinding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("an unreadable review the report itself supersedes: a Finding posts",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        later = with_lines(checkpoint_review(), "Supersedes: 4242\nFinding: F3 | P3 | likely | a.py:1 | raised on the re-review")
+        later = {**later, "id": 4300, "html_url": "https://github.com/gzapi-org/gzapp/pull/552#pullrequestreview-4300"}
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([bad, later]))
+        rc, out = v2_post("Finding: F4 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("an unreadable review a later review superseded: a later Finding posts",
+              rc == 0 and posted(), f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
+        put("reviews.json", json.dumps([bad]))
+        rc, out = v2_post("Supersedes: 9999\nFinding: F3 | P2 | likely | sub/c.py:1 | new\n" + cover("sub/c.py"), header=rerun)
+        check("an unreadable review nothing supersedes (the line names another id): still refused",
+              rc == 2 and not posted() and "whose findings cannot be read" in out, f"rc={rc}\n{out}")
+        v2_pr(c2, listed=(c0, c1, c2))
         drop("reviews.json")
         rc, out = v2_post("Finding: F1 | P2 | likely | sub/c.py:1 | first\n" + cover("sub/c.py"), header=rerun)
         check("the PR's reviews unreadable: refused, nothing sent (taken labels unknown, never none)",
@@ -1322,6 +1448,77 @@ def main() -> int:
         rc, out = v2_post("Judgement: F1 | fixed | gone\nFinding: none\n" + cover("sub/c.py"), header=rerun)
         check("…a report that raises nothing asks no question of the list, and is not held by it",
               rc != 2 or "taken finding labels" not in out, f"rc={rc}\n{out}")
+
+        print("post-review: a finding's Evidence citations are warned about, never judged (ADR-065 §5 rule 9)")
+        # The log where the review server writes it for this login (review_mcp/server.obs_log_path, under
+        # AGENT_FABRIC_STATE_DIR); each case writes the rows it needs, or none.
+        obs_dir = f"{STATE_DIR}/agents/{pwd.getpwuid(os.geteuid()).pw_name}/review-observations"
+        warned = "warning, Evidence (advisory"
+
+        def obs_log(*rows: dict) -> None:
+            shutil.rmtree(obs_dir, ignore_errors=True)
+            if rows:
+                os.makedirs(obs_dir)
+                with open(f"{obs_dir}/20261227T000000Z-1.jsonl", "w", encoding="utf-8") as fh:
+                    fh.writelines(json.dumps(r) + "\n" for r in rows)
+
+        def show(ident: str, ok: bool = True, rev: str = HEAD, path: str = "h.py") -> dict:
+            return {"id": ident, "tool": "review_show", "args": {"rev": rev, "path": path}, "ok": ok, "bytes": 1,
+                    "resolved": {"rev": rev}}
+
+        finding = "F1 (P2) the head's file.\n\nFinding: F1 | P2 | certain | h.py:1 | the head's file\n"
+
+        def evidence_case(label: str, report: str, rows: tuple, expect: str | None, *args: str) -> None:
+            set_pr(f"{me}/feat/thing")
+            obs_log(*rows)
+            rc, out = invoke(report, "552", *args)
+            said = [l for l in out.splitlines() if warned in l]
+            want = [] if expect is None else [expect]
+            check(f"{label}: exit 0, posted, {'no warning' if expect is None else 'its one warning'}",
+                  rc == 0 and posted() and len(said) == len(want) and all(w in said[0] for w in want),
+                  f"rc={rc}\n{out}")
+            check(f"{label}: the warning is on stderr, never with the URL",
+                  not any(warned in l for l in case["stdout"].splitlines()), case["stdout"])
+            # What is SENT carries the report and never the warning: a substring check of the report alone would pass
+            # a change that appended the warnings to the body (review of #951, F1).
+            sent = body_of()
+            check(f"{label}: the posted body is the report's, with no warning in it",
+                  ("Finding: F" in sent or "Finding: none" in sent)
+                  and warned not in sent and all(w not in sent for w in want), sent)
+
+        evidence_case("a clean citation", finding + "Evidence: F1 | obs-1\n", (show("obs-1"),), None)
+        evidence_case("no Evidence line", finding, (show("obs-1"),), "finding F1 has no Evidence line")
+        evidence_case("an id the log does not hold", finding + "Evidence: F1 | obs-9\n", (show("obs-1"),),
+                      "finding F1 cites obs-9: no such call")
+        evidence_case("an id whose call failed", finding + "Evidence: F1 | obs-1\n", (show("obs-1", ok=False),),
+                      "finding F1 cites obs-1: that call failed")
+        evidence_case("an id of another review's range", finding + "Evidence: F1 | obs-1\n", (show("obs-1", rev="7" * 40),),
+                      "no observation log for this review's range")
+        evidence_case("no log at all", finding + "Evidence: F1 | obs-1\n", (), "no observation log for this review's range")
+        evidence_case("Finding: none, no log: not checked", "Nothing on the change.\n\nFinding: none\n", (), None)
+        evidence_case("a Codex report, no log and no ids: not checked", finding, (), None, "--model", "codex")
+        # The control for the two above: the same reports, checked, warn; so their silence was a decision, not a miss.
+        evidence_case("…the same findings as the review class's: checked", finding, (), "no observation log", "--model", "opus")
+        set_pr(f"{me}/feat/thing")
+        obs_log()
+        os.makedirs(f"{obs_dir}/20261227T000000Z-1.jsonl")   # a .jsonl the reader cannot open: unreadable, not absent
+        rc, out = invoke(finding + "Evidence: F1 | obs-1\n", "552")
+        said = [l for l in out.splitlines() if warned in l]
+        check("an unreadable log: one warning, exit 0, posted",
+              rc == 0 and posted() and len(said) == 1 and "could not be read" in said[0], f"rc={rc}\n{out}")
+        obs_log()
+        named = f"{sandbox}/named-obs.jsonl"
+        with open(named, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(show("obs-1")) + "\n")
+        base["FABRIC_REVIEW_OBS_LOG"] = named
+        try:
+            evidence_case("FABRIC_REVIEW_OBS_LOG names the log read", finding + "Evidence: F1 | obs-1\n", (), None)
+        finally:
+            del base["FABRIC_REVIEW_OBS_LOG"]
+        set_pr(f"{me}/feat/thing")
+        rc, out = invoke(finding + "Evidence: F1 | obs-1\n", "552", "--dry-run")
+        check("--dry-run shows the warning and posts nothing",
+              rc == 0 and not posted() and any(warned in l for l in out.splitlines()), f"rc={rc}\n{out}")
 
         print("post-review: the marker matches the READER's, byte for byte")
         # THE CROSS-FILE CONTRACT. Two constants in two modules; a one-sided

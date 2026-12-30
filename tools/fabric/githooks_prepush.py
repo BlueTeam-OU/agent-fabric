@@ -4,8 +4,9 @@
 A managed project's arm.json may carry a `direct` block (tools/fabric/github/
 arm.py documents it): a holder of one of its roles pushes straight to the
 project's default branch, except for a change to a file matching
-`direct.pr_paths`, which still arrives as a pull request with the blind
-review (agent-fabric ADR-019 §5 rule 1). fabric-pr arm never sees a direct
+`direct.pr_paths`, or to a decision record matching `direct.record_paths`
+(a rename by both names, a deletion too), which still arrives as a pull
+request with the blind review (agent-fabric ADR-019 §5 rule 1). fabric-pr arm never sees a direct
 push, so this hook, at the keyboard, is the only place the rule is enforced.
 
 Before any of that, in every project: a push that adds a commit, tag or file
@@ -20,7 +21,10 @@ policies/signing.json lists as imported for the repository reaches (ADR-057
 proofs of the commits it adds go with it (ADR-057 §5 rule 4): the ones still
 waiting in the account's spool become notes under refs/notes/fabric-ots, and
 that ref, merged with the remote's, is pushed. A push of that ref alone is
-the hook's own doing and is admitted untouched.
+the hook's own doing and is admitted untouched. A push that adds a commit
+writing a memory corpus where its project keeps it in the operator, or
+removing that pointer, is refused by the predicate pre-commit asks
+(tools/fabric/guards/corpus_guard.py, agent-fabric ADR-075 §5 rule 5).
 
 Before them all: with no operator named (AGENT_FABRIC_OPERATOR) and no clone
 of the login's operator repository (roots.operator_root, ADR-045 step D), the
@@ -53,7 +57,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import roots  # noqa: E402
-from guards import ban_unsigned_commits, secret_values  # noqa: E402
+from guards import ban_unsigned_commits, corpus_guard, secret_values  # noqa: E402
 from signing import notes as proofs, proof as proof_store  # noqa: E402
 import workingcopy  # noqa: E402
 
@@ -109,11 +113,13 @@ def _direct_rules(project: str) -> dict | None:
     try:
         roles = direct["roles"]
         pr_paths = re.compile(direct["pr_paths"], re.I)
+        # Absent is "no record rule"; present but unusable (null included) refuses like the rest of the block.
+        record_paths = re.compile(direct["record_paths"], re.I) if "record_paths" in direct else None
     except (KeyError, TypeError, re.error) as e:
         raise Refused(f"{path}: direct is not usable ({type(e).__name__}: {e})") from None
     if not isinstance(roles, list) or not all(isinstance(r, str) for r in roles):
         raise Refused(f"{path}: direct.roles must list role names")
-    return {"roles": roles, "pr_paths": pr_paths}
+    return {"roles": roles, "pr_paths": pr_paths, "record_paths": record_paths}
 
 
 def _fast_forward(branch: str, local: str, remote: str) -> None:
@@ -134,8 +140,11 @@ def _fast_forward(branch: str, local: str, remote: str) -> None:
                       "of what is pushed): a direct push never rewrites the default branch")
 
 
-def _changed(remote_name: str, branch: str, local: str, remote: str) -> list[tuple[str, str]]:
-    """(path, new mode) of every file the pushed range adds or changes."""
+def _changed(remote_name: str, branch: str, local: str, remote: str) -> list[tuple[str, str, bool]]:
+    """(path, new mode, deleted) of every file the pushed range touches. Renames are not detected
+    (--no-renames), so a rename is a deletion of the old name and an addition of the new one: both
+    names are judged, which direct.record_paths needs (a record renamed out of its path is a change
+    to a record). A deleted file's mode is the zero mode."""
     if ZERO.match(remote):
         # A branch the remote does not have yet: what it adds is measured
         # from where it leaves the remote's default branch. Without that
@@ -153,8 +162,8 @@ def _changed(remote_name: str, branch: str, local: str, remote: str) -> list[tup
     # -z --raw: ":<old mode> <new mode> <old sha> <new sha> <status>" NUL path NUL
     for meta, path in zip(out[0::2], out[1::2]):
         fields = meta.lstrip(":").split()
-        if len(fields) == 5 and fields[4][:1] != "D":
-            changed.append((path, fields[1]))
+        if len(fields) == 5:
+            changed.append((path, fields[1], fields[4][:1] == "D"))
     return changed
 
 
@@ -370,12 +379,62 @@ def _operator_present(env: dict[str, str]) -> None:
                       f"the operator repository there, or name one with {roots.ENV_OPERATOR}")
 
 
+def _corpus_location(lines: list[str]) -> None:
+    """Each commit the refs add, against its first parent, by the predicate pre-commit asks (guards/corpus_guard.py,
+    agent-fabric ADR-075 §5 rule 5): on a public repository the push is the publication, so a commit made with --no-verify,
+    in a worktree without hooks or on another machine is judged here. The registry is the operator's this push already
+    requires (_operator_present); in the operator repository each commit's own registry decides its corpora."""
+    commits: list[str] = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) == 4 and not ZERO.match(fields[1]):
+            # Not what any remote-tracking ref holds: a fold of main brings main's commits into remote..local, and those
+            # were judged, or are history, where they landed.
+            commits += _git("rev-list", fields[1], *([] if ZERO.match(fields[3]) else [f"^{fields[3]}"]),
+                            "--not", "--remotes").split()
+    if not commits:
+        return
+    top = _git("rev-parse", "--show-toplevel").strip()
+    form, project = corpus_guard.form_of(roots.projects_registry(), top)
+    operator = roots.operator_root()
+    here = os.path.realpath(_git("rev-parse", "--git-common-dir").strip())
+    # Relative to the operator's own directory, as git answers it there (no --path-format: an older git echoes it).
+    there = subprocess.run(["git", "-C", operator, "rev-parse", "--git-common-dir"], capture_output=True, text=True,
+                           timeout=GIT_TIMEOUT_S) if os.path.isdir(operator) else None
+    in_operator = bool(there and there.returncode == 0
+                       and os.path.realpath(os.path.join(operator, there.stdout.strip())) == here) \
+        or corpus_guard.is_operator_checkout(top, operator)
+    pointer = corpus_guard.POINTER
+    for commit in dict.fromkeys(commits):
+        parents = _git("rev-list", "--parents", "-n", "1", commit).split()[1:]
+        old = parents[0] if parents else None
+        try:
+            if len(parents) > 1:
+                changes, old = corpus_guard.own_changes(parents, commit)
+            elif parents:
+                changes = corpus_guard.name_status("diff-tree", "-r", parents[0], commit)
+            else:
+                changes = corpus_guard.name_status("diff-tree", "-r", "--root", "--no-commit-id", commit)
+        except corpus_guard.CannotJudge as e:
+            raise Refused(f"cannot tell whether {commit[:12]} writes a memory corpus ({e})") from None
+        if not any(p == pointer or p.startswith(corpus_guard.CORPUS_PREFIX) or corpus_guard.OPERATOR_CORPUS.match(p)
+                   for _s, p in changes):
+            continue
+        before = old is not None and corpus_guard.is_pointer(f"{old}:{pointer}")
+        after = corpus_guard.is_pointer(f"{commit}:{pointer}")
+        forms = corpus_guard.commit_registry_forms(commit) if in_operator else None
+        why = corpus_guard.refusals(changes, before, after, form, project, forms)
+        if why:
+            raise Refused(f"commit {commit[:12]}: " + "\n  ".join(why))
+
+
 def check(remote_name: str, lines: list[str]) -> None:
     lines = _branch_lines(lines)
     if not lines:
         return
     _operator_present(dict(os.environ))
     _secret_values(lines)
+    _corpus_location(lines)
     dry = _dry_run()
     if not dry:
         _attach_proofs(lines)
@@ -426,16 +485,25 @@ def _check_direct(lines: list[str], remote_name: str) -> None:
         if not ZERO.match(remote):
             _fast_forward(branch, local, remote)
         changed = _changed(remote_name, branch, local, remote)
-        executable = [p for p, mode in changed if mode == EXECUTABLE]
+        executable = [p for p, mode, _ in changed if mode == EXECUTABLE]
         if executable:
             raise Refused(f"these files are executable (mode {EXECUTABLE}) and go by pull request "
                           f"(agent-fabric ADR-019 §5 rule 1, {project}), not by a direct push to {branch}:\n  "
                           + "\n  ".join(executable[:20]))
-        pr = [p for p, _ in changed if rules["pr_paths"].search(p)]
+        pr = [p for p, _, deleted in changed if not deleted and rules["pr_paths"].search(p)]
         if pr:
             raise Refused(f"these files go by pull request (agent-fabric ADR-019 §5 rule 1, {project}'s "
                           f"arm.json direct.pr_paths), not by a direct push to {branch}:\n  "
                           + "\n  ".join(pr[:20]) + (f"\n  … ({len(pr)} files)" if len(pr) > 20 else ""))
+        # Deletions count here, unlike pr_paths: a record removed or renamed away is as much the
+        # owner's ruling as one added, and arm_rules keeps records out of pr_paths.
+        if rules["record_paths"] is not None:
+            records = [p for p, _, _ in changed if rules["record_paths"].search(p)]
+            if records:
+                raise Refused(f"these decision records go by pull request for the owner's ruling "
+                              f"(agent-fabric ADR-019 §5 rule 1, {project}'s arm.json direct.record_paths), "
+                              f"not by a direct push to {branch}:\n  "
+                              + "\n  ".join(records[:20]) + (f"\n  … ({len(records)} files)" if len(records) > 20 else ""))
 
 
 def main(argv: list[str]) -> int:

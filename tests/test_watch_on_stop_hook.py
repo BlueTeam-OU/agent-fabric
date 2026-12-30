@@ -9,13 +9,10 @@ import importlib.util
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
-import socket
 import tempfile
-import threading
-import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.join(HERE, "runtime", "claude-code", "hooks", "watch-on-stop.py")
@@ -30,51 +27,6 @@ BASE = {1: (0, "init", "init"), 100: (1, "claude", "claude"), 200: (100, "bash",
 
 def table(*extra):
     return {**BASE, **dict(extra)}
-
-
-class Relay(BaseHTTPRequestHandler):
-    seen: list = []
-
-    def do_GET(self):
-        Relay.seen.append(self.path)
-        self.send_response(self.server.status)
-        self.send_header("Content-Length", "0")
-        self.end_headers()
-
-    def log_message(self, *a):
-        pass
-
-
-def closed_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def drip_server(stop: threading.Event) -> tuple[socket.socket, int]:
-    """Accepts, then sends a status line one byte at a time and never ends it: every recv succeeds inside a
-    per-operation timeout, so only a wall-clock bound ends the probe."""
-    lsock = socket.socket()
-    lsock.bind(("127.0.0.1", 0))
-    lsock.listen(8)
-
-    def serve() -> None:
-        lsock.settimeout(0.2)
-        while not stop.is_set():
-            try:
-                conn, _ = lsock.accept()
-            except OSError:
-                continue
-            with conn:
-                try:
-                    while not stop.is_set():
-                        conn.sendall(b"H")
-                        stop.wait(0.3)
-                except OSError:
-                    pass
-
-    threading.Thread(target=serve, daemon=True).start()
-    return lsock, lsock.getsockname()[1]
 
 
 def main() -> int:
@@ -94,12 +46,8 @@ def main() -> int:
         os.makedirs(os.path.join(run_dir, "agent-fabric"))
         lock = os.path.join(run_dir, "agent-fabric", "gzcoord-inbox-x.lock")
 
-        dead = f"http://127.0.0.1:{closed_port()}/"
-
-        def go(payload, procs, now=1000.0, integ=yes, relay_url=dead, carrier_primary=False):
-            # carrier_primary is always given: left to the hook it reads the account's own mode, which a test must not.
-            return mod.decide({"session_id": "s1", **payload}, procs, now, path, integ, own_pid=ME, run_dir=run_dir,
-                              relay_url=relay_url, carrier_primary=carrier_primary)
+        def go(payload, procs, now=1000.0, integ=yes):
+            return mod.decide({"session_id": "s1", **payload}, procs, now, path, integ, own_pid=ME, run_dir=run_dir)
 
         def fresh():
             if os.path.exists(path):
@@ -151,125 +99,16 @@ def main() -> int:
               os.stat(path).st_mode & 0o777 == 0o600, oct(os.stat(path).st_mode))
         os.remove(lock)
         fresh()
-        # A watch that gave up on the relay (exit 5) leaves its time beside the lock, in
-        # watchlock.mark_relay_down's format: the hook leaves the session be while it is fresh (j626).
+        # The relay-down marker an older watch left beside the lock is read by nobody: with no watch, a fresh marker
+        # (and a stale, future-dated and unreadable one) no more silences the hook than none does (j1122).
         down = os.path.join(run_dir, "agent-fabric", "gzcoord-inbox-x.relay-down")
-        for content, now, want, label in (("900\n", 1000.0, None, "a fresh relay-down marker: passes"),
-                                          ("900\n", 900.0 + mod.RELAY_DOWN_S, "block", "a marker past RELAY_DOWN_S: blocks"),
-                                          ("2000\n", 1000.0, "block", "a marker in the future: blocks"),
-                                          ("garbage\n", 1000.0, "block", "an unreadable marker: blocks")):
+        for content in ("900\n", "2000\n", "garbage\n"):
             with open(down, "w", encoding="utf-8") as fh:
                 fh.write(content)
-            out = go({}, table(), now=now)
-            check(label, (out or {}).get("decision") == want, out)
+            out = go({}, table(), now=1000.0)
+            check(f"a relay-down marker {content.strip()!r}, no watch, a silent relay: blocks",
+                  (out or {}).get("decision") == "block", out)
             fresh()
-        # A fresh marker is probed (j638): any HTTP answer, an error status included, lifts it; a relay that
-        # does not answer leaves it silencing, inside the probe's bound. The hook never removes the marker.
-        srv = HTTPServer(("127.0.0.1", 0), Relay)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        live = f"http://127.0.0.1:{srv.server_address[1]}/"
-        with open(down, "w", encoding="utf-8") as fh:
-            fh.write("900\n")
-        for status in (200, 401, 404, 500):
-            srv.status = status
-            fresh()
-            out = go({}, table(), relay_url=live)
-            check(f"a fresh marker and a relay answering {status}: blocks", (out or {}).get("decision") == "block", out)
-        check("…the marker is still there: the watch's relayAnswered is its one clearer", os.path.exists(down))
-        fresh()
-        t0 = time.monotonic()
-        out = go({}, table(), relay_url=dead)
-        check("a fresh marker and a closed port: passes", out is None, out)
-        check("…inside the probe bound", time.monotonic() - t0 < mod.RELAY_PROBE_S + 1, time.monotonic() - t0)
-        # urlopen's timeout is per socket operation: a relay dripping its status line never trips it, so the
-        # hook's own wall-clock bound is what returns here (F4 of the review of #520).
-        stop = threading.Event()
-        lsock, dport = drip_server(stop)
-        with open(down, "w", encoding="utf-8") as fh:
-            fh.write("900\n")
-        fresh()
-        t0 = time.monotonic()
-        out = go({}, table(), relay_url=f"http://127.0.0.1:{dport}/")
-        took = time.monotonic() - t0
-        stop.set()
-        lsock.close()
-        check("a relay dripping its status line: passes", out is None, out)
-        check("…within RELAY_PROBE_S wall-clock plus a small margin", took < mod.RELAY_PROBE_S + 0.75, took)
-        check("…and not sooner than the bound (the drip, not a refusal, was measured)", took >= mod.RELAY_PROBE_S - 0.1, took)
-        # A Stop inside WINDOW_S passes before any probe is made.
-        srv.status = 200
-        fresh()
-        go({}, table(), relay_url=live)
-        Relay.seen.clear()
-        out = go({}, table(), now=1100.0, relay_url=live)
-        check("a Stop inside WINDOW_S: passes, probing nothing", out is None and Relay.seen == [], (out, Relay.seen))
-        fresh()
-        check("an unusable relay url (none, file:) passes", go({}, table(), relay_url="file:///etc/hostname") is None
-              and mod.relay_answers(None) is False)
-        Relay.seen.clear()
-        fresh()
-        os.remove(down)
-        out = go({}, table(), relay_url=live)
-        check("no marker: blocks", (out or {}).get("decision") == "block", out)
-        check("…and no probe was made", Relay.seen == [], Relay.seen)
-        with open(down, "w", encoding="utf-8") as fh:
-            fh.write("900\n")
-        fresh()
-        go({}, table(), now=900.0 + mod.RELAY_DOWN_S, relay_url=live)
-        check("a marker past RELAY_DOWN_S: asked without a probe", Relay.seen == [], Relay.seen)
-        # With the carrier as the primary the marker means the carrier, and the one probe is its socket's `status`: a
-        # relay that answers (or none) decides nothing there.
-        sock_path = os.path.join(run_dir, "agent-fabric", "gzcoord-carrier.sock")
-        asked: list[bytes] = []
-
-        def carrier_on(reply: bytes):
-            lsn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            lsn.bind(sock_path)
-            lsn.listen(4)
-
-            def serve():
-                while True:
-                    try:
-                        conn, _ = lsn.accept()
-                    except OSError:
-                        return
-                    with conn:
-                        asked.append(conn.recv(4096))
-                        conn.sendall(reply)
-            threading.Thread(target=serve, daemon=True).start()
-            return lsn
-
-        def carrier_off(lsn):
-            lsn.close()
-            os.unlink(sock_path)
-
-        with open(down, "w", encoding="utf-8") as fh:
-            fh.write("900\n")
-        Relay.seen.clear()
-        fresh()
-        out = go({}, table(), carrier_primary=True, relay_url=live)
-        check("carrier primary, a fresh marker, no carrier socket, the relay answering: passes", out is None, out)
-        check("…the relay was not asked: it is a mirror", Relay.seen == [], Relay.seen)
-        for reply, want, label in ((b'{"ok":true,"outstanding":[]}\n', "block", "the carrier answers status"),
-                                   (b'{"ok":false,"error":"x"}\n', None, "the carrier refuses"),
-                                   (b'not json\n', None, "the carrier answers what is not JSON"),
-                                   (b'', None, "the carrier closes without an answer")):
-            lsn = carrier_on(reply)
-            fresh()
-            asked.clear()
-            out = go({}, table(), carrier_primary=True, relay_url=dead)
-            carrier_off(lsn)
-            check(f"carrier primary, a fresh marker, {label}: {want or 'passes'}", (out or {}).get("decision") == want, out)
-            check("…and what was asked was status", asked == [b'{"op":"status"}\n'], asked)
-        fresh()
-        out = go({}, table(), now=900.0 + mod.RELAY_DOWN_S, carrier_primary=True)
-        check("carrier primary, a marker past RELAY_DOWN_S: asked without a probe", (out or {}).get("decision") == "block", out)
-        fresh()
-        check("the positive control: relay primary, the same marker, the relay answering: blocks",
-              (go({}, table(), relay_url=live) or {}).get("decision") == "block")
-        srv.shutdown()
-        srv.server_close()
-        fresh()
         os.remove(down)
         out = go({}, table((300, (200, "python3", "gzcoord-inbox --follow"))))
         check("--follow counts as a watch, as in session-start", out is None, out)
@@ -347,16 +186,14 @@ def main() -> int:
             bind(os.environ["AGENT_FABRIC_STATE_DIR"], "python-dev")
             unwatched = table((300, (999, "python3", "gzcoord-inbox --until-delivery")), (999, (1, "claude", "claude")))
             fresh()
-            out = mod.decide({"session_id": "s1", "cwd": tmp}, unwatched, 1000.0, path, own_pid=ME, run_dir=run_dir,
-                             carrier_primary=False)
+            out = mod.decide({"session_id": "s1", "cwd": tmp}, unwatched, 1000.0, path, own_pid=ME, run_dir=run_dir)
             check("no relay integration file, a fabric-launched session, no watch: the stop is blocked",
                   out and out["decision"] == "block", out)
             used = os.path.realpath(sys.modules["gzcoord.inbox_parts.config"].__file__)
             check("…by the real watch_can_run, not the stub's", used.startswith(os.path.realpath(real_root) + os.sep), used)
             fresh()
             bind(os.environ["AGENT_FABRIC_STATE_DIR"], None)
-            out = mod.decide({"session_id": "s1", "cwd": tmp}, unwatched, 1000.0, path, own_pid=ME, run_dir=run_dir,
-                             carrier_primary=False)
+            out = mod.decide({"session_id": "s1", "cwd": tmp}, unwatched, 1000.0, path, own_pid=ME, run_dir=run_dir)
             check("…and the same session with no role bound passes", out is None, out)
         finally:
             for k, v in saved_env.items():
@@ -383,35 +220,6 @@ def main() -> int:
                 check(f"lock holder: {label}", mod.lock_holder_is_watch(procs, rd) is want)
             os.remove(lock)
             check("lock holder: no lock file", mod.lock_holder_is_watch(procs, rd) is False)
-
-        # carrier_leads() reads the account's own mode file; the state root is this test's, never the session's.
-        saved_state = os.environ.get("AGENT_FABRIC_STATE_DIR")
-        os.environ["AGENT_FABRIC_STATE_DIR"] = os.path.join(tmp, "modestate")
-        # The stub tree above planted its own gzcoord package: drop it so the hook's lazy import finds the real one.
-        for name in [n for n in sys.modules if n == "gzcoord" or n.startswith("gzcoord.")]:
-            del sys.modules[name]
-        sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
-        from gzcoord.transport import mode as tmode
-        mode_file = tmode.path()
-        check("the mode file is under the test's state root", mode_file.startswith(os.path.join(tmp, "modestate")), mode_file)
-        os.makedirs(os.path.dirname(mode_file))
-        check("carrier_leads: no mode file is the default, carrier-only (True)", mod.carrier_leads() is True)
-        for m, want in ((tmode.RELAY_RECORD, False), (tmode.CARRIER_RECORD, True), (tmode.CARRIER_ONLY, True)):
-            tmode.write(m, "test", os.path.dirname(mode_file))
-            check(f"carrier_leads: mode {m}", mod.carrier_leads() is want)
-        for label, plant in (("not JSON", lambda: open(mode_file, "w").write("{")),
-                             ("an unknown mode", lambda: open(mode_file, "w").write('{"mode": "bogus"}')),
-                             ("a directory", lambda: (os.remove(mode_file), os.mkdir(mode_file)))):
-            tmode.write(tmode.CARRIER_ONLY, "test", os.path.dirname(mode_file))   # positive control: it would lead
-            check(f"carrier_leads: control, carrier-only reads True before '{label}'", mod.carrier_leads() is True)
-            plant()
-            check(f"carrier_leads: an unreadable mode file ({label}) is False", mod.carrier_leads() is False)
-            if os.path.isdir(mode_file):
-                os.rmdir(mode_file)
-        if saved_state is None:
-            os.environ.pop("AGENT_FABRIC_STATE_DIR")
-        else:
-            os.environ["AGENT_FABRIC_STATE_DIR"] = saved_state
 
         # argv stays a list: an argument that holds a space is one word. A process only MENTIONING a watch in one
         # argument (grep, an editor, claude -p) is no watch, and the real watch beside it still is.
@@ -450,7 +258,7 @@ def main() -> int:
             os.makedirs(empty_run)
             try:
                 out = mod.decide({"session_id": "s-f10"}, mod.read_procs(fake), 1000.0, os.path.join(fake, "state.json"),
-                                 lambda *a: True, own_pid=20, run_dir=empty_run, relay_url=dead, carrier_primary=False)
+                                 lambda *a: True, own_pid=20, run_dir=empty_run)
             except Exception as e:  # noqa: BLE001
                 out = e
             check("decide on read_procs' own table: no watch is blocked",

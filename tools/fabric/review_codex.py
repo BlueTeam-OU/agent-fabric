@@ -167,8 +167,10 @@ that is the API's documented shape, not measured against the live backend. turns
 unknown (null): the events report a turn's total, not its API calls. The status says what became of the
 run: completed, failed, timeout, cancelled (a signal), or allowance-exhausted, the over-allowance model
 apart from every other failure (the owner's refinement, 2026-10-14); a model at capacity after its retries
-is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row never
-holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
+is `failed`, status_source codex:capacity. A refusal before Codex started writes no row. The row carries
+`account` beyond the hook's v1 keys (Codex rows only): a 12-hex fingerprint of the ChatGPT account the run
+used (ledger.account_fingerprint), null when none was named or the row's runs used more than one account, absent from older rows; a reader reads both as
+unknown. The row never holds the brief, the answer or any message text. A ledger that cannot be written warns on stderr, and the review is then
 not posted: post-review ties the report's header to this row, so exit 1, nothing posted.
 
 exit 0 posted (or printed); 1 refused, nothing posted; 2 usage; 3 the review was not
@@ -304,7 +306,9 @@ DEFAULT_SHAPE = """For paths you treated alike (a memory drain's thousand), "cov
  "default": {"status": "read|not read", "reason": "<why, when not read; else an empty string>"}
 the entry of every path of the range the "paths" array does not name; a path you name keeps its own entry, and a path
 outside the range is refused. Name only the paths that differ, and "default" is then required. Otherwise "default" is
-null. A "not read" default keeps the review from counting as coverage of the head."""
+null. A "not read" default keeps the review from counting as coverage of the head. One exception: a drain writers
+file ("drain-writers.json") marked "not read" with the reason "machine-checked" is checked by its shape against the
+head instead, and counts only where that check passes."""
 
 
 def answer_shape() -> str:
@@ -646,8 +650,16 @@ def extract(repo: str, commit: str, dest: str) -> None:
     # through the link, outside the extract, before any check of the link could run: refused before anything is written.
     names = [path for _mode, _oid, path in entries]
     taken = set(names)
-    if len(taken) != len(names) or any(b"/".join(path.split(b"/")[:i]) in taken for path in names for i in range(1, path.count(b"/") + 1)):
-        raise Refused("the head names a path twice, or as both an entry and a directory")
+    seen: set[bytes] = set()
+    for path in names:
+        if path in seen:
+            raise Refused(f"the head names the path {os.fsdecode(path)!r} twice")
+        seen.add(path)
+    for path in names:
+        for i in range(1, path.count(b"/") + 1):
+            if b"/".join(path.split(b"/")[:i]) in taken:
+                raise Refused(f"the head names {os.fsdecode(b'/'.join(path.split(b'/')[:i]))!r} as both an entry and a directory "
+                              f"(under it: {os.fsdecode(path)!r})")
     by_oid: dict[str, list[tuple[str, bytes]]] = {}
     for mode, oid, path in entries:
         if mode != "160000":
@@ -963,8 +975,15 @@ class Observed:
         self.seconds = 0.0
         self.status: tuple[str, str] | None = None   # (status, status_source) of the run's end
         self.facts: dict = {}                          # ledger_row's keyword arguments that the review knows
+        self.accounts: set[str | None] = set()         # the account (ledger.account_fingerprint, None unnamed) of each run that started Codex
         self.ledgered = False                          # write_ledger has run: review()'s way out does not write a second row
 
+
+    @property
+    def account(self) -> str | None:
+        """The row's account: the one every run that started Codex ran under; unknown (None) when none started, when a
+        run was unnamed, or when a capacity retry ran under another account (the row sums both runs, so neither's)."""
+        return next(iter(self.accounts)) if len(self.accounts) == 1 else None
 
     def add(self, run: CodexRun, started_at: str, seconds: float) -> None:
         self.runs.append(run)
@@ -1409,6 +1428,8 @@ def ledger_row(observed: Observed, *, brief: str, pr: str, head: str,
         "input": fresh if fresh is not None and fresh >= 0 else None, "cache_write": written, "cache_read": cached,
         "output": usage["output_tokens"], "reasoning": usage["reasoning_output_tokens"], "first_turn_context": None,
         "model": model, "provider": PROVIDER, "effort": level,
+        # Additive to v1, Codex rows only: a reader of an older row reads `unknown`, never a default account.
+        "account": observed.account,
     }
 
 
@@ -1492,6 +1513,11 @@ def _review(pr: str, request: str, *, model_flag: str | None, timeout_min: float
                 env = child_env(environ, scratch, home, key)
                 prompt = brief.rstrip("\n") + "\n" + answer_shape()
                 prove_sandbox(binary, workdir, env)
+                # Named only here, where Codex starts: a refused probe, a failed extract or a failed sandbox proof ran
+                # nothing under this account. Read from env_run: with the gateway the account is the sign-in's, which only
+                # `provided` carries.
+                used = account_id(env_run)
+                observed.accounts.add(ledger.account_fingerprint(used) if used else None)
                 return parse_answer_full(run_codex(binary, model, workdir, scratch, env, prompt, timeout_min * 60, level, observed))
             except (Refused, OSError, subprocess.SubprocessError) as err:
                 # The key was accepted and the head is known: what fails from here (a link out of the head, a full

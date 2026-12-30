@@ -299,3 +299,17 @@ The closing state on acceptance is `dropped`, with the taker and the request in 
 Rejected: reading the taker's board for the request's job (rule 8's re-point does this for an answered `request:` blocker), because the intake puts the job there before anyone decides; and `block --on-request` as the handover, which clears on any answer and keeps the job in a state `switch` treats as the giver's own wait.
 
 Written by fabric-coordinator as job j1393.
+
+### Amendment 2026-12-18 — Build output nobody uses is swept
+
+/home filled five times in two weeks, each time with 78-167 GB of cargo `target` directories that `switch` never reached: they sat in worktrees of jobs still open, or under a session that stood idle in the checkout for days. Rule 10 step 1 cleans only a job that is left, and the daily `fabric-jobs tidy` keeps whatever an open job holds, so neither could free them, and each time the coordinator asked the same agents by hand. The owner asked on 2026-12-18 for an automatic cleanup of build folders nobody uses.
+
+`fabric-jobs tidy --idle` judges the directory, not the job: it goes when no process of the account has its cwd in it or a file open, mapped or running under it, its `.cargo-lock` is free, git tracks nothing under it, and nothing under it changed within the quiet threshold, 3 hours, or 15 minutes when the filesystem holding `$HOME` has less than 10% free. The change and the process table are read again just before each removal. A process elsewhere in the checkout, the agent's own idle session included, keeps nothing. A user timer runs it every 15 minutes, installed on every account by bootstrap; its journal is the log.
+
+Rejected: a run triggered by the coordinator's disk alarm on every account, since a walk of 100 GB must not share the control agent's loop and a cross-account push adds a path that can fail; each timer run reads the disk itself, so a low disk is answered within 15 minutes. Accepted cost: a `node_modules` installed over 3 hours ago in a quiet checkout is removed too, and reinstalled when next needed.
+
+Built by python-dev-02 as j250 (#908, its bootstrap install folded on #906). Written by fabric-coordinator as job j1556.
+
+### Amendment 2026-12-28 — job-state tells a closed job as `closed`, and a non-sender `absent`
+
+Review of #957 (F3) found ADR-029 rule 4 claiming `job-state` told nothing a relay-token holder could not already obtain, while the op told `done` from `dropped` and refused a non-sender, so that a refusal said the job existed. The owner chose on 2026-12-28 to narrow the answer: the request's sender is told an open state or `closed`, done and dropped alike, and any other asker `absent`, the answer for no job, never a refusal. A blocker clears on `closed`, and still on `done` or `dropped` from a peer not yet upgraded. `absent` ends a `request:` wait only on a REQUEST this login sent; on one it only received, the asker is no sender and `absent` is a board not read, so the REPLY's body is read, else the blocker stays unknown (python-dev-03, f0f88211c; #957 F15). That the sender is unverified, and what an asker who writes the sender's address still learns, is left open as a deferred finding of #957 (F3). Rule 8 here said the old answer until re-review of #957 (F12). Built by python-dev-03 as j270 (folded on #957). Written by fabric-coordinator as job j1693.

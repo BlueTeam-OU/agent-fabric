@@ -20,7 +20,7 @@ adapter, and is computed here every time, never stored.
     routing.py shim <model>                           # the family shim a bare model id needs, if any
 
     routing.py pins [--provider P] [--me]             # the file-pinned classes (the review class): <class> <alias> <model>
-    routing.py efforts [--provider P] [--me]          # every class's level: <class> <level|-> <outcome>
+    routing.py efforts [--provider P] [--me]          # every class's level: <class> <level|-> <outcome> <asked|->
     routing.py session-effort [--provider P] [--me]   # the session's level, or nothing
 
 Three providers. `openrouter` and `anthropic` are the two Claude Code launch
@@ -1134,7 +1134,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--local", default=None, help="a model-profile.local.json to merge as the local layer")
     s.add_argument("--me", action="store_true",
                    help="this login's role binding and local override (runtime/identity.py)")
-    s = sub.add_parser("efforts", help="every class's resolved effort on a provider: `<class> <level|-> <outcome>`")
+    s = sub.add_parser("efforts", help="every class's resolved effort on a provider: `<class> <level|-> <outcome> <asked|->`")
     s.add_argument("--provider", default="anthropic")
     s.add_argument("--role", default=None)
     s.add_argument("--agent", default=None)
@@ -1173,17 +1173,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "efforts":
         # For the agent-file installer and the launcher: every class and the
         # effort level that actually leaves for it, already clamped by the
-        # adapter. `<class> <level|-> <outcome>`; `-` means the model
-        # expresses no effort and NO `effort:` line should be written, which
-        # is different from writing a default. The caller decides what an
-        # outcome costs — the launcher refuses an unexpressible review class,
-        # a coding class only warns (the owner, 2026-09-23).
+        # adapter. `<class> <level|-> <outcome> <asked|->`; a `-` level means
+        # the model expresses no effort and NO `effort:` line should be
+        # written, which is different from writing a default. The caller
+        # decides what an outcome costs — the launcher refuses an
+        # unexpressible review class, a coding class only warns (the owner,
+        # 2026-09-23). The asked level is its own column because an adapter
+        # maps several asked levels onto one (level, outcome) pair: a reader
+        # of a snapshot's rows cannot recover it from them (#693). It is
+        # last, so a reader of the first three columns reads on unchanged.
         role, agent, local = _whose(args)
         for klass in load_capabilities(root)["classes"]:
             if not adapter(args.provider).serves_class(klass):
                 continue  # an engine provider lists the classes it runs, nothing else
             e = resolve(klass, args.provider, role, agent, local, root=root).get("effort") or {}
-            print(f"{klass} {e.get('level') or '-'} {e.get('outcome') or 'unset'}")
+            print(f"{klass} {e.get('level') or '-'} {e.get('outcome') or 'unset'} {e.get('intent') or '-'}")
         return 0
     if args.cmd == "pins":
         # For the dispatch guard and the agent-file installer: the classes

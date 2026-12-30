@@ -13,7 +13,7 @@ CONTRACT, frozen from the Node:
             1), GZCOORD_PRESENCE_WAIT_MS (the presence CLI's),
             GZCOORD_TRANSPORT_MODE (the send builds the carrier whatever the
             mode; a message that presence is asked about validates and says
-            the override, which only the presence child uses), the account's
+            the override, which the presence child uses and which stands in for the file in the token-path read below), the account's
             transport-mode.json (read once, only when the relay token cannot
             be used, to say so in a relay mode), and for that
             same ask CLAUDE_BRIDGE_AUTH_TOKEN, CLAUDE_BRIDGE_URL and
@@ -585,7 +585,8 @@ def main(argv: list[str]) -> int:
         addressed = bool((msg["metadata"].get("TO") or msg["metadata"].get("TO-ROLE")) and not msg["metadata"].get("BROADCAST"))
         relay_token = ""
         if addressed and os.environ.get(transport.mode.ENV):
-            # The override reaches only the presence child, which does not say it: said here once, and a value that names no
+            # The override reaches the presence child, which does not say it, and stands in for the file in the token-path read
+            # below: said here once, and a value that names no
             # mode is a refusal before anything is posted. A message nobody is asked about reads no mode, so none is said.
             # --force is the sender's word that presence is not to stop this send: the child refuses a value it cannot read
             # and force goes on (gate-2's old contract, which this keeps), so the refusal here would be a new way to stop it.
@@ -756,7 +757,7 @@ def carrier_not_accepted(error: BaseException, never: bool, address: str, file: 
 
 
 def queue_request(msg: dict, who: dict) -> None:
-    """A REQUEST to a login, sent by its host's operator, goes on that
+    """A REQUEST to a login, sent by its host's operator or the coordinator, goes on that
     login's job list too (intake.py): it reaches a session whose watch has
     lapsed at its next start. The post has succeeded: nothing here fails it,
     whatever it raises is a line."""
@@ -769,7 +770,7 @@ def queue_request(msg: dict, who: dict) -> None:
                 hosts = json.load(fh)
         except (OSError, ValueError) as e:
             raise RuntimeError(f"the hosts registry could not be read ({e.__class__.__name__})") from None
-        job = intake.queue_for_addressee(msg, sender=who["agent"], hosts=hosts)
+        job = intake.queue_for_addressee(msg, sender=who["agent"], hosts=hosts, sender_host=who.get("host"))
         if job:
             print(f"queued as {job} on {meta['TO']}'s job list", file=sys.stderr)
     except Exception as e:  # noqa: BLE001

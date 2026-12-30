@@ -99,7 +99,7 @@
       "date": "2026-09-24",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 3
+      "amendments": 8
     },
     {
       "number": "010",
@@ -109,7 +109,7 @@
       "date": "2026-09-16",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 15
+      "amendments": 20
     },
     {
       "number": "011",
@@ -119,7 +119,7 @@
       "date": "2026-09-18",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 0
+      "amendments": 1
     },
     {
       "number": "012",
@@ -139,7 +139,7 @@
       "date": "2026-09-13",
       "pillar": "P2",
       "class": "engine",
-      "amendments": 7
+      "amendments": 9
     },
     {
       "number": "014",
@@ -149,7 +149,7 @@
       "date": "2026-09-20",
       "pillar": "P2",
       "class": "engine",
-      "amendments": 3
+      "amendments": 4
     },
     {
       "number": "015",
@@ -189,7 +189,7 @@
       "date": "2026-09-13",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 11
+      "amendments": 12
     },
     {
       "number": "019",
@@ -199,7 +199,7 @@
       "date": "2026-09-18",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 25
+      "amendments": 26
     },
     {
       "number": "020",
@@ -229,7 +229,7 @@
       "date": "2026-09-13",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 20
+      "amendments": 21
     },
     {
       "number": "023",
@@ -299,7 +299,7 @@
       "date": "2026-09-17",
       "pillar": "P5",
       "class": "engine",
-      "amendments": 53
+      "amendments": 60
     },
     {
       "number": "030",
@@ -339,7 +339,7 @@
       "date": "2026-08-13",
       "pillar": "P5",
       "class": "engine",
-      "amendments": 8
+      "amendments": 9
     },
     {
       "number": "034",
@@ -349,7 +349,7 @@
       "date": "2026-09-27",
       "pillar": "P5",
       "class": "engine",
-      "amendments": 6
+      "amendments": 7
     },
     {
       "number": "035",
@@ -379,7 +379,7 @@
       "date": "2026-09-28",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 32
+      "amendments": 34
     },
     {
       "number": "038",
@@ -459,7 +459,7 @@
       "date": "2026-10-08",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 10
+      "amendments": 12
     },
     {
       "number": "046",
@@ -509,7 +509,7 @@
       "date": "2026-10-10",
       "pillar": "P2",
       "class": "engine",
-      "amendments": 6
+      "amendments": 7
     },
     {
       "number": "051",
@@ -549,7 +549,7 @@
       "date": "2026-10-13",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 1
+      "amendments": 4
     },
     {
       "number": "055",
@@ -649,7 +649,7 @@
       "date": "2026-10-23",
       "pillar": "P5",
       "class": "engine",
-      "amendments": 31
+      "amendments": 33
     },
     {
       "number": "065",
@@ -659,7 +659,7 @@
       "date": "2026-10-23",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 9
+      "amendments": 14
     },
     {
       "number": "066",
@@ -750,6 +750,16 @@
       "pillar": "P3",
       "class": "engine",
       "amendments": 2
+    },
+    {
+      "number": "075",
+      "file": "ADR-075-a-public-projects-memory-lives-in-the-operator.md",
+      "title": "The operator's projects keep their memory in the operator repository",
+      "status": "Proposed",
+      "date": "2026-12-20",
+      "pillar": "P1",
+      "class": "engine",
+      "amendments": 1
     }
   ]
 }

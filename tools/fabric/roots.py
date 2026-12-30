@@ -80,8 +80,9 @@ ENV_HOSTS_REGISTRY = "AGENT_FABRIC_HOSTS_REGISTRY"
 ENV_OPERATOR_GIT = "AGENT_FABRIC_OPERATOR_GIT"
 ENV_OPERATOR_REF = "AGENT_FABRIC_OPERATOR_REF"
 OPERATOR_REF = "origin/main"
-# Set to "1" by agent-fabric's own CI alone, once origin/main or the head under test keeps no operator tree
-# (move-plan step D, its own pull request included): this run
+# Set to "1" by two things: agent-fabric's CI probes (ci.yml, stripped-nightly.yml), once origin/main or the head under
+# test keeps no operator tree (move-plan step D, its own pull request included), and tests/stripped_run.py for each file
+# it runs on its operator-less copy. Either way this run
 # has no operator by design, and the checks that read operator data run in the operator repository's CI against the
 # engine at its engine-ref (ADR-045, the owner's choice A of 2026-12-12). operator_checks_elsewhere() is its one reader.
 ENV_CHECKS_ELSEWHERE = "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"
@@ -244,6 +245,12 @@ def projects_dir(root: str | None = None, environ: Mapping[str, str] | None = No
 def project_integration(project: str, *parts: str, root: str | None = None,
                         environ: Mapping[str, str] | None = None) -> str:
     return _under(root, environ, "projects", project, "integration", *parts)
+
+
+def project_memory(project: str, *parts: str, root: str | None = None,
+                   environ: Mapping[str, str] | None = None) -> str:
+    """A project's memory corpus when its registry entry keeps it in the operator (agent-fabric ADR-075)."""
+    return _under(root, environ, "projects", project, "memory", *parts)
 
 
 def hosts_registry(root: str | None = None, environ: Mapping[str, str] | None = None,

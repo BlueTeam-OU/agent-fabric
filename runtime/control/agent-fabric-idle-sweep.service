@@ -1,0 +1,22 @@
+# runtime/control/agent-fabric-idle-sweep.service — the login's build output
+# nobody is using removed from every checkout under ~/projects, open jobs or
+# not (fabric-jobs tidy --idle; j250), run by agent-fabric-idle-sweep.timer.
+# A systemd USER unit, installed by bootstrap.py on every account, as the
+# daily tidy's. A unit and not a task of the control agent: the walk of a
+# 100 GB target must not share the control agent's loop, survives its
+# restarts, is bounded by the unit's timeout, and leaves its log in the journal
+# (journalctl --user -u agent-fabric-idle-sweep).
+# Oneshot: a refusal is the journal's and the next run tries again.
+[Unit]
+Description=agent-fabric: remove build output nobody is using
+
+[Service]
+Type=oneshot
+Environment=AGENT_FABRIC_ROOT=%h/projects/agent-fabric
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+WorkingDirectory=%h/projects/agent-fabric
+ExecStart=/usr/local/bin/fabric-python %h/projects/agent-fabric/tools/fabric/jobs.py tidy --idle
+TimeoutStartSec=30min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes

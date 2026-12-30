@@ -245,6 +245,26 @@ def main() -> int:
               and w.job(j1)["log"][-1]["note"].startswith(f"switch to {j2}: paused: branch side/work pushed")
               and w.job(j2)["log"][-1]["note"].startswith(f"switch from {j1} (paused: branch side/work pushed"), out + err)
 
+        # #402 F1: the local branch is read before origin's tracking ref. Once the pushed tip is folded into main, the tracking ref
+        # is on the default branch; a commit made after it and never pushed is on neither, and reading the ref first would
+        # settle the job and lose that commit.
+        w = World()
+        git_ = lambda *a: subprocess.run(["git", "-C", w.repo, *a], check=True, env=git_env())
+        git_("checkout", "-q", "-b", "side/work")
+        git_("commit", "-q", "--allow-empty", "-m", "work")
+        git_("push", "-q", "origin", "side/work")
+        j1 = w.working("work set aside, folded, then one more local commit")
+        w.sw("pause", j1, "urgent one first")
+        git_("checkout", "-q", "main")
+        git_("merge", "-q", "--no-ff", "-m", "folded", "side/work")
+        git_("push", "-q", "origin", "main")
+        git_("checkout", "-q", "side/work")
+        git_("commit", "-q", "--allow-empty", "-m", "after the fold, never pushed")
+        w.add("the next job", "--priority", "high")
+        rc, out, err = w.switch()
+        check("a folded branch with an unpushed local commit is not settled by origin's tracking ref",
+              rc == 1 and "has commits origin does not" in err, out + err)
+
         print("paused: offered before queued jobs of the same priority, never ahead of a higher one")
         w = World()
         subprocess.run(["git", "-C", w.repo, "checkout", "-q", "-b", "side/work"], check=True, env=git_env())
@@ -620,6 +640,23 @@ def main() -> int:
             check(f"done names a squash-merged branch beside the merged pull request that {label}",
                   (rc == 0 and w.job(j1)["state"] == "done") if ended == "tip" else (rc == 1 and f"{contrib} with the names beside it is not recorded" in err and w.job(j1)["state"] == "active"),
                   out + err + repr(w.job(j1)))
+        w = World()
+        j1 = w.working("squash-merged branch and its merged pull request in one argument")
+        pushed_branch(w)
+        tip = subprocess.run(["git", "-C", w.repo, "rev-parse", f"origin/{contrib}"], capture_output=True, text=True, check=True).stdout.strip()
+        gh_says({f"{jobs_world.GH_REPO}#2": "MERGED"}, heads={f"{jobs_world.GH_REPO}#2": {"headRefName": contrib, "headRefOid": tip}})
+        rc, out, err = w.strict("done", j1, f"{contrib} {jobs_world.GH_REPO}#2")
+        # Kills: dropping the one-reference-per-argument check in move (the string is judged whole and the branch is excused).
+        # Its positive control is the loop above: the same two names as separate arguments are accepted.
+        check("done refuses one argument that names a branch and a pull request together: each is its own argument (#542 F1)",
+              rc == 1 and "reads as 2 artifacts" in err and w.job(j1)["state"] == "active", out + err + repr(w.job(j1)))
+        # A branch whose name holds a date or a hex segment is one artifact, not a branch and a commit (review of #914, F1); it is judged
+        # as before and refused for not having landed, never for naming two: one word is one artifact. Its positive control is the refusal just above.
+        w = World()
+        j1 = w.working("a branch with a hex-looking segment")
+        rc, out, err = w.strict("done", j1, "feat/release-20261220")
+        check("done judges a branch whose name holds an eight-digit segment as one artifact, and it did not land",
+              rc == 1 and "reads as" not in err and "did not land" in err and w.job(j1)["state"] == "active", out + err)
         w = World()
         j1 = w.working("squash-merged branch and its merged pull request, beside an open one")
         pushed_branch(w)
@@ -2448,6 +2485,9 @@ def main() -> int:
             check("j212: …the harness itself pid 1 of its namespace is the session: its sibling standing there does not keep the target",
                   out.startswith("removed ") and not os.path.exists(os.path.join(left, "target")), out)
 
+        if probe.returncode == 0 and not shutil.which("nsenter"):
+            print("SKIP j212: ...entered from outside (ppid 0), the pid-1 harness is not known to be above `switch`: its sibling keeps the target: "
+                  "no nsenter on this host")
         if probe.returncode == 0 and shutil.which("nsenter"):
             # ...and a `switch` that entered that namespace from outside (docker exec, nsenter) has no parent there: the harness is
             # not above it, so nothing is known of a session and the sibling keeps the target.

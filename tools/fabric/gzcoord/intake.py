@@ -24,7 +24,7 @@ on stderr, never a failed delivery or a failed post:
             another project than the one the registry names).
   sender    queue_for_addressee(): gzcoord-send, once a REQUEST TO a login
             is posted, when the sender is the operator of the addressee's
-            host (runtime/hosts/registry.json), asks the control plane's
+            host or the registry's coordinator (runtime/hosts/registry.json), asks the control plane's
             jobs-add for the same job under the same title — unless the
             addressee's list already shows it (a live watch is usually
             first) or the relay answered "deduplicated" (a resend). This
@@ -223,6 +223,13 @@ def operator_of(address: str, hosts: Any) -> str | None:
     return op if isinstance(op, str) and op else None
 
 
+def coordinator_of(hosts: Any) -> str | None:
+    """The address the hosts registry names as the coordinator (ADR-009 rule 10), or None when it names none."""
+    entry = hosts.get("coordinator") if isinstance(hosts, dict) else None
+    address = entry.get("address") if isinstance(entry, dict) else None
+    return address if isinstance(address, str) and address else None
+
+
 def addressee_lists(login: str, message_id: str, run: Callable[..., Any]) -> bool:
     """Does the addressee's list already show this REQUEST (its open jobs,
     as `fabric-ctl jobs --json` prints them, one JSON row per account)? A
@@ -242,18 +249,21 @@ def addressee_lists(login: str, message_id: str, run: Callable[..., Any]) -> boo
 
 
 def queue_for_addressee(msg: dict, *, sender: str, hosts: Any, run: Callable[..., Any] = subprocess.run,
-                        err: Any = None) -> str | None:
+                        err: Any = None, sender_host: str | None = None) -> str | None:
     """Ask the addressee's control agent for the job; the id of the job it
     added, or None (nothing added: not asked, already listed, or failed). Only
-    the host's operator signs a control action, so any other sender asks
-    nothing."""
+    the host's operator or the registry's coordinator signs a control action
+    (ADR-009 rule 10), so any other sender asks nothing. `sender` is a login;
+    the coordinator is an address, so it counts only with the sender's host."""
     err = err or sys.stderr
     meta = msg.get("metadata") or {}
     to, mid = meta.get("TO"), meta.get("MESSAGE-ID")
     if msg.get("type") != "REQUEST" or not isinstance(to, str) or not isinstance(mid, str) or "/" not in to:
         return None
     try:
-        if operator_of(to, hosts) != sender:
+        coordinator = coordinator_of(hosts)
+        is_coordinator = sender_host is not None and coordinator == f"{sender_host}/{sender}"
+        if operator_of(to, hosts) != sender and not is_coordinator:
             return None
         login = to.split("/", 1)[1]
         if addressee_lists(login, mid, run):

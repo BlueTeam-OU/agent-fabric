@@ -277,7 +277,7 @@ class AgentdStandIn:
     def unwatch(self, rid) -> None:
         self.waiters.pop(rid, None)
 
-    def send_to(self, addresses, record, wait_s):
+    def send_to(self, addresses, record, wait_s, **_kw):
         self.requests.append(record)
         waiter = self.waiters.get(record["id"])
         if waiter is not None:

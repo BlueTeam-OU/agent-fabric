@@ -637,6 +637,24 @@ def test_resolve_names_why_it_cannot_answer(tmp: str) -> None:
     assert proc.returncode == 0 and proc.stdout == "gpt-6.1-sol\n", proc.stdout + proc.stderr
 
 
+def test_efforts_carries_the_asked_level_the_served_pair_hides(tmp: str) -> None:
+    """`routing.py efforts` is what a reader of a managed snapshot has of its
+    routing: an adapter maps several asked levels onto one (level, outcome)
+    pair, so the asked level is a column of its own, last, and `-` where none
+    is asked (#693)."""
+    root = scratch_root(tmp, distinct=False)
+    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "efforts",
+                           "--provider", "openrouter"], capture_output=True, text=True, check=True,
+                          env={**os.environ, "AGENT_FABRIC_ROOT": root})
+    rows = [line.split() for line in proc.stdout.splitlines()]
+    assert rows and all(len(r) == 4 for r in rows), proc.stdout
+    for klass, level, outcome, asked in rows:
+        e = routing.resolve(klass, "openrouter", root=root)["effort"]
+        assert (level, outcome, asked) == (e["level"] or "-", e["outcome"], e["intent"] or "-"), (klass, e)
+    assert any(r[2] == "approximated" and r[1] != r[3] for r in rows), \
+        "no row where the served level differs from the asked one: the column is not shown to carry anything"
+
+
 def test_composite_is_derived_not_stored() -> None:
     # profiles.json is the operator's, judged by lint's profiles section: a
     # scan of the frozen fixture copy here could never fail.
@@ -886,6 +904,7 @@ def main() -> int:
         test_the_capability_column_validates_against_its_schema,
         test_a_profile_layer_names_its_session_level_and_no_class_level,
         test_resolve_names_why_it_cannot_answer,
+        test_efforts_carries_the_asked_level_the_served_pair_hides,
         test_composite_is_derived_not_stored,
         test_a_non_glm_model_gets_no_shim,
         test_shim_follows_the_family_of_the_merged_model,

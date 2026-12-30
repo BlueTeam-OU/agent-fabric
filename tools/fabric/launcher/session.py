@@ -21,6 +21,10 @@ from fabric_launcher.base import _load, HERE, INSTALL_TIMEOUT_S, RESTART_WAIT_S,
 
 # By path, as base.py loads its siblings: a fixture fabric on sys.path cannot answer for it.
 _record = _load("fabric_launch_provider_record", os.path.join(HERE, "launch_provider_record.py"))
+# The one reading of where a resume starts, shared with fabric-resume (tools/fabric/resume.py plan), which must not disagree.
+resume_folder = _load("fabric_resume_folder", os.path.join(HERE, "resume_folder.py"))
+# The one reading of whether the account's last session was interrupted, shared the same way (resume.py plan reads its session id).
+last_session = _load("fabric_last_session", os.path.join(HERE, "last_session.py"))
 
 
 def _install_agent_files():
@@ -172,27 +176,32 @@ def settle_tmpdir(env: dict, *, now: float | None = None, login: str | None = No
     prune_tmpdir(env["TMPDIR"], now=now)
 
 
-def _parse_effort_outcomes(text: str) -> dict[str, tuple[str, str]]:
-    """`routing.py efforts` lines as {class: (level or "", outcome)}. install_agent_files.parse_efforts drops the
-    outcome column and the `-` lines because the installer needs only the levels it writes; --print needs both."""
-    out: dict[str, tuple[str, str]] = {}
+def _parse_effort_outcomes(text: str) -> dict[str, tuple[str, str, str | None]]:
+    """`routing.py efforts` lines as {class: (level or "", outcome, asked)}: asked is "" for a `-`, and None when the
+    row has no fourth column — a snapshot older than the column, whose asked level is not known.
+    install_agent_files.parse_efforts drops the outcome column and the `-` lines because the installer needs only the
+    levels it writes; --print needs all of them."""
+    out: dict[str, tuple[str, str, str | None]] = {}
     for line in text.splitlines():
         parts = line.split()
         if len(parts) >= 3:
-            out[parts[0]] = ("" if parts[1] == "-" else parts[1], parts[2])
+            asked = ("" if parts[3] == "-" else parts[3]) if len(parts) >= 4 else None
+            out[parts[0]] = ("" if parts[1] == "-" else parts[1], parts[2], asked)
     return out
 
 
-def _snapshot_effort(row: tuple[str, str] | None, checkout: dict | None) -> dict | None:
-    """The effort dict routing.effort_phrase consumes, from a snapshot's `<level|-> <outcome>` row. The row does not
-    carry the asked level, so `intent` is this checkout's routed intent only when the checkout's own (level, outcome)
-    for the class equals the row: after a routing merge the two can differ, and an asked level the snapshot never had
-    would be printed as fact. Equal rows are necessary, not sufficient: an adapter maps several asked levels onto one
-    served pair, so a checkout that asks otherwise can still agree with the row; the snapshot's routing run does not
-    emit the asked level, and taking it from there is routing.py's. Otherwise `intent` is None and the phrase leaves the asked level out."""
+def _snapshot_effort(row: tuple[str, str, str | None] | None, checkout: dict | None) -> dict | None:
+    """The effort dict routing.effort_phrase consumes, from a snapshot's `<level|-> <outcome> [<asked|->]` row. The
+    asked level is the snapshot's own column: this checkout's routing can ask otherwise after a merge, and an adapter
+    maps several asked levels onto one (level, outcome) pair, so no match of the pair proves the checkout asks what the
+    snapshot asked (#693). A snapshot older than the column has none; then `intent` is this checkout's only where its
+    (level, outcome) equals the row, and otherwise None, so the phrase leaves the asked level out. An equal pair can
+    still hide another asked level: that limit is left only for such a snapshot, until it is reinstalled."""
     if row is None:
         return None
-    level, outcome = row
+    level, outcome, asked = row
+    if asked is not None:
+        return {"outcome": outcome, "level": level or None, "intent": asked or None}
     same = isinstance(checkout, dict) and (checkout.get("level") or "") == level and checkout.get("outcome") == outcome
     return {"outcome": outcome, "level": level or None, "intent": (checkout.get("intent") or None) if same else None}
 
@@ -247,7 +256,7 @@ def print_report(d: dict, routing, *, label: str, agent: str, role: str, provide
         iaf = _install_agent_files()
         tree = iaf.dispatch_guard_tree()
         snap_pins: dict[str, str] | None = None
-        snap_outcomes: dict[str, tuple[str, str]] = {}
+        snap_outcomes: dict[str, tuple[str, str, str | None]] = {}
         if tree is not None:
             try:
                 runs = {sub: iaf.routing_run(sub, provider, fabric_root, tree, stderr=subprocess.DEVNULL, timeout=20)
@@ -390,6 +399,60 @@ def trust_drain_copy(wc: str, home: str, env: dict) -> None:
         return
     if any(mark == "+" for _, mark in rows):
         say(f"launch: trusted the drain copy {wc} in Claude Code before it starts")
+
+
+def _main_checkout(top: str) -> str | None:
+    """The main checkout of the repository `top` belongs to: `top` itself when it is the main one, the common git
+    directory's parent for a linked worktree. None when git cannot say or the common directory is not a `.git`
+    (a bare repository or a separate git dir has no checkout to name): unknown stays unknown, never `top`'s parent."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=top,
+                             capture_output=True, text=True, check=True, timeout=10).stdout.strip()   # a local read; the launch waits on it
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # An old git echoes the unknown --path-format flag as a first line: anything but one absolute path is unknown.
+    common = os.path.realpath(out) if out and "\n" not in out and os.path.isabs(out) else ""
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
+def trust_project_copy(wc: str, home: str, env: dict) -> None:
+    """Trust a registered project's start folder and its main checkout in Claude Code before it starts (ADR-009 A 2026-12-19).
+
+    Claude Code 2.1.332 stops at its trust prompt in a linked worktree unless the worktree or its MAIN CHECKOUT is trusted;
+    a trusted ~/projects covers neither, because its walk ends at the git top. A job copy is such a worktree and bootstrap
+    trusts registered copies only when it runs, so a fresh job copy stopped a session nobody was there to answer (j307).
+    Only a git top whose origin remote the registry lists under the project resolve() names qualifies; a folder no registry entry names keeps
+    the trust it has. Best effort, as the drain copy's: a failure is said and the session still starts."""
+    if not wc or not os.path.isabs(home):
+        return
+    try:
+        wcm = _load("fabric_workingcopy", os.path.join(HERE, "workingcopy.py"))
+        wt = _load("fabric_workspace_trust", os.path.join(HERE, "workspace_trust.py"))
+        # SystemExit: resolve() refuses a project marker the registry does not know, in a message for a person.
+        registry = wcm.load_registry()   # one read for both questions below
+        got = wcm.resolve(wc, registry)
+        project = got.get("project")
+        # The registry must list this repository's own remote under the resolved project, whatever else says the project.
+        # A marker file is the repository's word about itself, so a clone from an unregistered remote that commits one would
+        # trust itself (review 1, F1). resolve() prefers the marker to the remote, so the remote is checked again here, not
+        # read from project_source: a registered copy that also carries its marker is still trusted (review 2, F2); and
+        # against that project's own list, not project_for_remote's first match, because a remote two projects share is
+        # both's and the marker is what tells them apart (review 3, F2), as git_rules._is_remote_of_project holds.
+        want = wcm.canonical_remote(got.get("remote") or "")
+        own = ((registry.get("projects") or {}).get(project) or {}).get("remotes") or []
+        if not project or not want or not any(isinstance(r, str) and wcm.canonical_remote(r) == want for r in own):
+            return
+        dirs = [wc]
+        main = _main_checkout(wc)
+        if main and os.path.realpath(main) != os.path.realpath(wc):
+            dirs.append(main)
+        rows = wt.trust(dirs, wt.config_path(env))
+    except (OSError, ValueError, SystemExit) as exc:
+        say(f"launch: {wc}: its trust was not recorded ({exc}); Claude Code may ask")
+        return
+    done = [d for d, mark in rows if mark == "+"]
+    if done:
+        say(f"launch: trusted {' and '.join(done)} ({project}) in Claude Code before it starts")
 
 
 # The carrier's session channel: the control and data plane delivered into the
@@ -696,14 +759,14 @@ def resume_session_id(args: list[str]) -> str:
     return ""
 
 
-def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | None:
-    """The folder a session last ran in, read from its transcript: the "cwd" of its latest
-    record, in <config>/projects/*/<id>.jsonl. Claude Code 2.1.322 (measured, -p) finds a
-    --resume <id> from any folder but runs it in the folder the launcher stood in, and
-    --continue only looks in the launcher's own folder's project: so the launcher must stand
-    where the session ran. None when no transcript has a cwd (unknown, not home)."""
+def transcript_cwds(home: str, session_id: str, config_dir: str = "") -> list[str]:
+    """The folders a session ran in, newest first and without repeats, read from its transcript: the "cwd"
+    of each record, in <config>/projects/*/<id>.jsonl (the newest file that names any). Claude Code 2.1.332
+    (read back 2026-12-15) finds a --resume <id> from any folder, appends to the original transcript and
+    records the folder it ran in as the new cwd; an unknown id from the same folder is refused. --continue
+    only looks in the launcher's own folder's project. [] when no transcript has a cwd (unknown, not home)."""
     if not _SESSION_ID.fullmatch(session_id):
-        return None     # a binding's session is data too: "*" or "../x" is no id, never a pattern
+        return []       # a binding's session is data too: "*" or "../x" is no id, never a pattern
     config = config_dir or os.path.join(home, ".claude")
     pattern = os.path.join(glob.escape(config), "projects", "*", glob.escape(session_id) + ".jsonl")
 
@@ -714,20 +777,17 @@ def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | No
             return 0.0      # gone between the glob and here: sorted last, then skipped by the open
     for path in sorted(glob.glob(pattern), key=age):
         try:
-            with open(path, "rb") as fh:
-                size = fh.seek(0, os.SEEK_END)
-                fh.seek(max(0, size - (1 << 20)))
-                lines = fh.read().splitlines()
+            found = resume_folder.cwds_in(path)
         except OSError:
             continue
-        for line in reversed(lines):
-            try:
-                cwd = json.loads(line).get("cwd")
-            except (ValueError, AttributeError, RecursionError):
-                continue    # a torn first line of the tail, a record that is not an object, or nested past the parser
-            if isinstance(cwd, str) and os.path.isabs(cwd):
-                return cwd
-    return None
+        if found:
+            return found
+    return []
+
+
+def transcript_cwd(home: str, session_id: str, config_dir: str = "") -> str | None:
+    """The folder a session last ran in: the newest of transcript_cwds, None when it names none."""
+    return next(iter(transcript_cwds(home, session_id, config_dir)), None)
 
 
 def own_dir(path: str) -> bool:
@@ -744,9 +804,11 @@ def own_dir(path: str) -> bool:
 def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir: str = "") -> tuple[str, str]:
     """(folder, why) the session is to start in; why is "" when it is the folder the launcher
     stands in and nothing need be said. Claude Code stops at its trust prompt in a folder it
-    has not met, $HOME first (j173: 14 resumed agents sat there). A resume starts in the folder
-    its transcript last names when this account owns it. When that folder is gone or not ours,
-    or no transcript names one and the launcher stands in $HOME, it starts in the binding's
+    has not met, $HOME first (j173: 14 resumed agents sat there), and a session's scratchpad
+    (language-culture-en, 2026-12-10). A resume starts in the newest folder its transcript names
+    that resume_folder.folder_counts (under ~/projects or in a git working copy, under no scratch root) and
+    this account owns; a scratch folder skipped is named in the line returned. When none is
+    left, or no transcript names one and the launcher stands in $HOME, it starts in the binding's
     working copy if that is ours, else ~/projects; a resume with no transcript from any other
     folder stays where it was launched. A launch from $HOME that is no resume, and any result
     that would be $HOME, start in ~/projects. A ~/projects this account does not own is not
@@ -769,20 +831,44 @@ def launch_folder(cwd: str, home: str, args: list[str], binding: str, config_dir
     if resuming:
         bound_session = bound("session")
         session = resume_session_id(args) or (bound_session if at_home and _SESSION_ID.fullmatch(bound_session) else "")
-        ran = transcript_cwd(home, session, config_dir) if session else None
-        if ran is not None and own_dir(ran):
-            folder, why = ran, f"the folder session {session} ran in"
-        elif ran is not None or at_home:
+        names = transcript_cwds(home, session, config_dir) if session else []
+        ran, passed, by_rule = resume_folder.pick(names, home, own_dir)
+        said = "".join(f", {p}" for p in passed)
+        if ran is not None:
+            folder, why = ran, f"the folder session {session} ran in{said}"
+        elif names or at_home:
             wc = bound("working_copy")
+            cause = f"the folder session {session} ran in{said}" if names else "no transcript of the session names its folder"
             if wc and own_dir(wc):
-                folder = wc
-                why = (f"the folder session {session} ran in, {ran}, is gone or not this account's; the binding's working copy"
-                       if ran is not None else "no transcript of the session names its folder; the binding's working copy")
+                folder, why = wc, f"{cause}; the binding's working copy"
             else:
                 folder = projects
-                why = "no folder the session ran in is left; the projects folder"
+                why = f"{cause}; the projects folder" if by_rule else "no folder the session ran in is left; the projects folder"
     elif at_home:
         folder, why = projects, "a session is never started in the home directory; the projects folder"
     if same(folder, home):
         folder, why = projects, "a session is never started in the home directory; the projects folder"
     return folder, why
+
+
+def interrupted_resume(args: list[str], session: object, state_dir: str, home: str, config_dir: str = "") -> tuple[list[str], str]:
+    """(the arguments to add, the line to say): `--resume <id>` and why, when the account's last session ended without a clean exit
+    (last_session.read) and its transcript is there to resume; ([], the reason) when it is interrupted but cannot be
+    resumed, or when the record cannot tell (last_session's `unknown`: the launch starts fresh and says so); ([], "") otherwise,
+    which is a clean exit, a session still running, and every launch that is not a plain one: a caller's resume flag, its own
+    prompt or -p, a help or version request. The caller has already refused --fresh and a restart's relaunch, which decide for themselves.
+    The decision is made here, before the session starts: its SessionStart hook rewrites the record this reads (ADR-009 §5 rule 4,
+    A 2026-12-27)."""
+    from fabric_launcher.argv import asks_help, resumes, wants_opening
+    if resumes(args) or asks_help(args) or not wants_opening(args):
+        return [], ""
+    last = last_session.read(session, state_dir)
+    if last.unknown:
+        return [], f"{last.why}; starting fresh"
+    if not last.interrupted:
+        return [], ""
+    if not transcript_cwds(home, last.session, config_dir):
+        # --resume names a session claude must find; one it cannot find is refused ("an unknown id from the same folder is
+        # refused", transcript_cwds), and a refused launch is worse than a fresh one the line explains.
+        return [], f"{last.why}; no transcript of it is left to resume, so starting fresh"
+    return ["--resume", last.session], f"{last.why}; resuming it (--fresh starts a new session)"

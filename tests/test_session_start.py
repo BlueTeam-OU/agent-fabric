@@ -313,6 +313,167 @@ def test_hook_survives_a_nul_in_an_import_token(tmp: str) -> None:
     assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
 
 
+def track(wc: str, *paths: str) -> None:
+    subprocess.run(["git", "-C", wc, "add", "--", *paths], check=True, env=git_env(), timeout=60)
+
+
+def _with_timeout(fn, seconds: float = 20):
+    """fn() on a thread joined with a bound: a regression that opens a FIFO blocks that thread, not the suite."""
+    box: list = []
+    t = threading.Thread(target=lambda: box.append(fn()), daemon=True)
+    t.start()
+    t.join(timeout=seconds)
+    assert not t.is_alive(), "the call blocked (a FIFO was opened?)"
+    return box[0]
+
+
+def test_tree_file_problem_refuses_an_in_tree_fifo(tmp: str) -> None:
+    hook = load_hook()
+    wc = os.path.join(tmp, "wc"); os.makedirs(wc)
+    fifo = os.path.join(wc, "pipe"); os.mkfifo(fifo)
+    assert _with_timeout(lambda: hook.tree_file_problem(os.path.realpath(fifo), wc)) == "is not a regular file"
+    with open(os.path.join(wc, "plain"), "w", encoding="utf-8") as fh:   # positive control: a regular file passes
+        fh.write("x")
+    assert hook.tree_file_problem(os.path.realpath(os.path.join(wc, "plain")), wc) is None
+
+
+def test_hook_refuses_an_in_tree_fifo_behind_a_link(tmp: str) -> None:
+    hook = load_hook()
+    def fifo(wc: str) -> None:
+        os.remove(os.path.join(wc, "AGENTS.md"))
+        os.mkfifo(os.path.join(wc, "pipe"))
+        os.symlink("pipe", os.path.join(wc, "AGENTS.md"))
+    ctx = agents_md_ctx(_sub(tmp, "a"), None, setup=fifo)
+    _notice_only(ctx)
+    assert "is not a regular file" in ctx, ctx
+    wc = os.path.join(tmp, "wc")
+    roles = os.path.join(wc, ".agent-fabric", "roles"); os.makedirs(roles)
+    os.mkfifo(os.path.join(wc, "pipe"))
+    os.symlink(os.path.join("..", "..", "pipe"), os.path.join(roles, "db-admin.md"))
+    out = "\n".join(_with_timeout(lambda: hook.project_layer("db-admin", "p", wc)))
+    assert "no remit for db-admin" in out and "was not read: is not a regular file" in out, out
+
+
+def test_hook_refuses_an_in_tree_untracked_link_target(tmp: str) -> None:
+    hook = load_hook()
+    for n, name in enumerate((".env", os.path.join(".git", "config"))):
+        def link(wc: str, name=name) -> None:
+            if name == ".env":
+                with open(os.path.join(wc, ".env"), "w", encoding="utf-8") as fh:
+                    fh.write("IN-TREE-SECRET-TEXT\n")
+            os.remove(os.path.join(wc, "AGENTS.md"))
+            os.symlink(name, os.path.join(wc, "AGENTS.md"))
+        ctx = agents_md_ctx(_sub(tmp, f"a{n}"), None, setup=link)
+        _notice_only(ctx, "IN-TREE-SECRET-TEXT")
+        assert "git does not track" in ctx and "[remote" not in ctx, ctx
+        wc = os.path.join(tmp, f"wc{n}")
+        git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
+        roles = os.path.join(wc, ".agent-fabric", "roles"); os.makedirs(roles)
+        with open(os.path.join(wc, ".env"), "w", encoding="utf-8") as fh:
+            fh.write("IN-TREE-SECRET-TEXT\n")
+        os.symlink(os.path.join("..", "..", name), os.path.join(roles, "db-admin.md"))
+        out = "\n".join(hook.project_layer("db-admin", "p", wc))
+        assert "no remit for db-admin" in out and "git does not track" in out, out
+        assert "IN-TREE-SECRET-TEXT" not in out and "[remote" not in out, out
+
+
+def _linked_wc(tmp: str, name: str = "real.md") -> str:
+    """A directory with AGENTS.md a link to `name`, which holds a secret marker; no repository."""
+    wc = os.path.join(tmp, "wc"); os.makedirs(wc)
+    with open(os.path.join(wc, name), "w", encoding="utf-8") as fh:
+        fh.write("LINKED-SECRET\n")
+    os.symlink(name, os.path.join(wc, "AGENTS.md"))
+    return wc
+
+
+def _refusal(hook, wc: str) -> str:
+    try:
+        data = hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100)
+    except OSError as exc:
+        return str(exc)
+    raise AssertionError(f"a link git did not vouch for was read: {data!r}")
+
+
+def _with_git(stubs: str, body: str | None):
+    """PATH with a `git` of `body` (None: no git at all) in front; returns the PATH to restore."""
+    os.makedirs(stubs, exist_ok=True)
+    if body is not None:
+        with open(os.path.join(stubs, "git"), "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(stubs, "git"), 0o755)
+    old = os.environ["PATH"]
+    os.environ["PATH"] = stubs if body is None else stubs + os.pathsep + old
+    return old
+
+
+def test_hook_refuses_a_link_when_git_cannot_say(tmp: str) -> None:
+    """git failing (exit 128: no repository, dubious ownership) refuses, named as git failing, not as "not
+    tracked"; a slow git refuses within the call's bound; no git refuses. The positive control is the tracked
+    case of test_hook_follows_links_that_stay_inside_the_tree. Stubs, not a real repository-less directory:
+    the hook strips GIT_CEILING_DIRECTORIES with every GIT_ variable, so a repository above tmp would answer."""
+    hook = load_hook()
+    cases = (("echo 'fatal: detected dubious ownership' >&2; exit 128",
+              ("could not say whether it tracks it (exit 128: fatal: detected dubious ownership)",)),
+             ("exec sleep 30", ("did not say within",)),
+             (None, ("git could not be run",)))
+    for n, (body, wanted) in enumerate(cases):
+        wc = _linked_wc(_sub(tmp, f"c{n}"))
+        old = _with_git(os.path.join(tmp, f"stubs{n}"), body)
+        try:
+            hook.LINK_TRACKED_CALL_S = 0.5
+            started = time.monotonic()
+            said = _refusal(hook, wc)
+            assert time.monotonic() - started < 10, "the git call was not bounded"
+        finally:
+            os.environ["PATH"] = old
+        assert all(w in said for w in wanted) and "does not track" not in said and "LINKED-SECRET" not in said, said
+
+
+def test_hook_refuses_an_untracked_link_target_whose_name_is_a_glob(tmp: str) -> None:
+    """An untracked `a[b]` behind the link, a tracked `ab` that the name matches as a glob: refused (#915 F1)."""
+    hook = load_hook()
+    wc = _linked_wc(tmp, "a[b]")
+    git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
+    with open(os.path.join(wc, "ab"), "w", encoding="utf-8") as fh:
+        fh.write("decoy\n")
+    subprocess.run(["git", "add", "ab"], cwd=wc, check=True, env=git_env())
+    said = _refusal(hook, wc)
+    assert "does not track" in said and "LINKED-SECRET" not in said, said
+    subprocess.run(["git", "add", "a[b]"], cwd=wc, check=True, env=git_env())   # positive control: tracked, read
+    assert hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100) == b"LINKED-SECRET\n"
+
+
+def test_a_working_copy_behind_a_link_is_no_followed_link(tmp: str) -> None:
+    """The working copy reached through a linked parent: its plain, untracked AGENTS.md is read, no git asked."""
+    hook = load_hook()
+    real_parent = os.path.join(tmp, "real"); os.makedirs(os.path.join(real_parent, "wc"))
+    with open(os.path.join(real_parent, "wc", "AGENTS.md"), "w", encoding="utf-8") as fh:
+        fh.write("PLAIN\n")
+    os.symlink(real_parent, os.path.join(tmp, "lnk"))
+    wc = os.path.join(tmp, "lnk", "wc")
+    old = _with_git(os.path.join(tmp, "stubs"), "exit 1")   # a git asked would say "not tracked"
+    try:
+        assert hook.read_tree_file(os.path.join(wc, "AGENTS.md"), wc, 100) == b"PLAIN\n"
+    finally:
+        os.environ["PATH"] = old
+
+
+def test_hook_still_loads_an_untracked_agents_md_named_directly(tmp: str) -> None:
+    ctx = agents_md_ctx(tmp, None)   # git init'd, nothing added
+    assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
+
+
+def test_hook_survives_a_fifo_as_claude_md(tmp: str) -> None:
+    def fifo(wc: str) -> None:
+        os.mkfifo(os.path.join(wc, "CLAUDE.md"))
+    result: list = []
+    def run() -> None:
+        result.append(agents_md_ctx(tmp, None, setup=fifo))
+    t = threading.Thread(target=run, daemon=True); t.start(); t.join(timeout=30)
+    assert not t.is_alive(), "the hook blocked on a FIFO CLAUDE.md"
+    assert result[0].count("AGENTS-MD-MARKER rule") == 1, result[0]
+
+
 def test_hook_never_follows_a_remit_directory_link_out_of_the_tree(tmp: str) -> None:
     hook = load_hook()
     outside = os.path.join(tmp, "outside"); os.makedirs(outside)
@@ -353,13 +514,16 @@ def test_hook_follows_links_that_stay_inside_the_tree(tmp: str) -> None:
         os.makedirs(os.path.join(wc, "docs"))
         os.rename(os.path.join(wc, "AGENTS.md"), os.path.join(wc, "docs", "agents.md"))
         os.symlink(os.path.join("docs", "agents.md"), os.path.join(wc, "AGENTS.md"))
+        track(wc, "docs/agents.md")
     ctx = agents_md_ctx(_sub(tmp, "a"), None, setup=link)
     assert ctx.count("AGENTS-MD-MARKER rule") == 1 and "could not be read" not in ctx, ctx
     wc = os.path.join(tmp, "wc")
+    git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
     roles = os.path.join(wc, ".agent-fabric", "roles"); os.makedirs(roles)
     with open(os.path.join(roles, "base.md"), "w", encoding="utf-8") as fh:
         fh.write("IN-TREE-REMIT\n")
     os.symlink("base.md", os.path.join(roles, "db-admin.md"))
+    track(wc, ".agent-fabric/roles/base.md")
     out = "\n".join(hook.project_layer("db-admin", "p", wc))
     assert "IN-TREE-REMIT" in out and "was not read" not in out, out
 
@@ -436,6 +600,131 @@ def test_hook_says_when_the_branch_sweep_is_due(tmp: str) -> None:
         json.dump(doc, fh)
     ctx = context_of(run_hook({"cwd": wc}, env))
     assert "branch sweep due in this working copy (last 2026-01-01)" in ctx, ctx
+
+
+def _subagent_env(tmp: str, claude: str | None, root: str = ROOT) -> tuple[dict, str, str]:
+    state = os.path.join(tmp, "state")
+    wc = os.path.join(tmp, "fixture-proj")
+    git_repo(wc, "git@example.org:fixture-org/fixture-proj.git")
+    for name, body in (("CLAUDE.md", claude), ("AGENTS.md", "AGENTS-MD-MARKER rule\n")):
+        if body is not None:
+            with open(os.path.join(wc, name), "w", encoding="utf-8") as fh:
+                fh.write(body)
+    binding = os.path.join(state, "agents", id_un(), "binding.json")
+    os.makedirs(os.path.dirname(binding))
+    with open(binding, "w", encoding="utf-8") as fh:
+        json.dump({"agent": id_un(), "host": HOST, "role": "db-admin", "updated_at": "x"}, fh)
+    return {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_STATE_DIR": state,
+            "AGENT_FABRIC_OPERATOR": operator(tmp)}, wc, binding
+
+
+def test_a_subagent_start_gives_agents_md_and_nothing_else(tmp: str) -> None:
+    """SessionStart never runs for a dispatched subagent; SubagentStart does, and carries only the AGENTS.md layer."""
+    env, wc, binding = _subagent_env(tmp, "# own rules, no import\n")
+    env_file = os.path.join(tmp, "claude-env")
+    before = open(binding, "rb").read()
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc, "session_id": "parent", "agent_id": "a1"},
+                    {**env, "CLAUDE_ENV_FILE": env_file})
+    assert proc.returncode == 0 and proc.stderr == "", proc.stderr
+    doc = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert doc["hookEventName"] == "SubagentStart" and doc["additionalContext"].count("AGENTS-MD-MARKER rule") == 1, proc.stdout
+    assert "agent-fabric: agent=" not in doc["additionalContext"] and "remit" not in doc["additionalContext"], doc
+    assert open(binding, "rb").read() == before, "the subagent mode touched the binding"
+    assert not os.path.exists(env_file), "the subagent mode wrote the session's env file"
+    # One level below the toplevel still finds it.
+    below = os.path.join(wc, "sub", "dir")
+    os.makedirs(below)
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": below}, env)
+    assert "AGENTS-MD-MARKER rule" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"], proc.stdout
+
+
+def test_a_subagent_start_gives_the_review_class_nothing(tmp: str) -> None:
+    """The reviewer runs without the project's instruction files (ADR-020 §5 rule 9); review of #915, F5."""
+    env, wc, _ = _subagent_env(tmp, "# own rules, no import\n")
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc, "agent_type": "code-review"}, env)
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == "", (proc.stdout, proc.stderr)
+    # The control: the same copy gives a writing class the file.
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc, "agent_type": "code-medium"}, env)
+    assert "AGENTS-MD-MARKER rule" in json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"], proc.stdout
+
+
+def test_no_agents_md_outside_a_repository(tmp: str) -> None:
+    """A directory no repository holds is no working copy: its AGENTS.md is loaded on neither the SubagentStart nor the
+    refused-binding path (review of #915, F6)."""
+    env, _, _ = _subagent_env(tmp, None, root=os.path.join(tmp, "no-such-root"))
+    loose = os.path.join(tmp, "loose")
+    os.makedirs(loose)
+    with open(os.path.join(loose, "AGENTS.md"), "w", encoding="utf-8") as fh:
+        fh.write("LOOSE-MARKER rule\n")
+    env = {**env, "GIT_CEILING_DIRECTORIES": tmp}
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": loose}, env)
+    # Silence, not a "not loaded" report: no repository is an answer, not a failure (round 5, F12).
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == "", (proc.stdout, proc.stderr)
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": loose}, env))
+    assert "could not resolve" in ctx and "LOOSE-MARKER" not in ctx and "was not loaded" not in ctx, ctx
+    # A GIT_DIR exported into the session does not turn a working copy's file into silence.
+    env2, wc, _ = _subagent_env(os.path.join(tmp, "wc2"), "# own rules, no import\n", root=os.path.join(tmp, "no-such-root"))
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, {**env2, "GIT_DIR": os.path.join(tmp, "nope")}))
+    assert "AGENTS-MD-MARKER rule" in ctx, ctx
+
+
+def test_a_git_failure_is_said_not_taken_for_no_repository(tmp: str) -> None:
+    """git refusing to answer (here: dubious ownership) is an unknown, never "outside a repository": the refused-binding
+    start says the file was not loaded, and SubagentStart says so on stderr (review of #915, F9)."""
+    env, wc, _ = _subagent_env(tmp, None, root=os.path.join(tmp, "no-such-root"))
+    stub = os.path.join(tmp, "stub-bin")
+    os.makedirs(stub)
+    with open(os.path.join(stub, "git"), "w", encoding="utf-8") as fh:
+        fh.write('#!/bin/sh\ncase "$*" in *--show-toplevel*) echo "fatal: detected dubious ownership in repository" >&2;'
+                 ' exit 128;; esac\nexec /usr/bin/git "$@"\n')
+    os.chmod(os.path.join(stub, "git"), 0o755)
+    env = {**env, "PATH": stub + os.pathsep + env.get("PATH", "")}
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, env))
+    assert "could not resolve" in ctx and "AGENTS.md of this working copy was not loaded" in ctx, ctx
+    assert "dubious ownership" in ctx, ctx   # the reason, not only the fact (round 5, F13)
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
+    assert proc.returncode == 0 and proc.stdout == "" and "AGENTS.md not loaded" in proc.stderr, (proc.stdout, proc.stderr)
+
+
+def test_a_subagent_start_is_silent_when_claude_md_imports_agents_md(tmp: str) -> None:
+    env, wc, _ = _subagent_env(tmp, "@AGENTS.md\n")
+    proc = run_hook({"hook_event_name": "SubagentStart", "cwd": wc}, env)
+    assert proc.returncode == 0 and proc.stdout == "" and proc.stderr == "", (proc.stdout, proc.stderr)
+
+
+def test_a_session_start_that_cannot_resolve_still_gives_agents_md(tmp: str) -> None:
+    """identity.py refusing (here: absent from the root) costs the binding, not the project's instructions."""
+    env, wc, _ = _subagent_env(tmp, None, root=os.path.join(tmp, "no-such-root"))
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": wc}, env))
+    lines = ctx.splitlines()
+    assert lines[0].startswith("agent-fabric: session-start could not resolve this session's binding"), ctx
+    assert ctx.count("AGENTS-MD-MARKER rule") == 1, ctx
+    # A cwd that is no directory: git cannot answer, which is an unknown, so the not-loaded line follows with git's
+    # reason (review of #915, round 6, F14).
+    ctx = context_of(run_hook({"hook_event_name": "SessionStart", "cwd": os.path.join(tmp, "gone")}, env))
+    assert "could not resolve" in ctx and "AGENTS-MD-MARKER" not in ctx, ctx
+    assert "was not loaded" in ctx and "cannot change to" in ctx, ctx
+
+
+def test_a_failing_agents_md_layer_on_the_error_path_is_said(tmp: str) -> None:
+    """An unknown is never silence: when the layer itself raises beside a refused binding, the context says so."""
+    import io
+    hook = load_hook()
+    hook.FABRIC_ROOT = os.path.join(tmp, "no-such-root")
+    hook.agents_md_layer = lambda wc: (_ for _ in ()).throw(RuntimeError("boom"))
+    old_in, old_out, old_err = sys.stdin, sys.stdout, sys.stderr
+    old_env = os.environ.get("CLAUDE_ENV_FILE")
+    os.environ.pop("CLAUDE_ENV_FILE", None)
+    sys.stdin, sys.stdout, sys.stderr = io.StringIO(json.dumps({"hook_event_name": "SessionStart", "cwd": tmp})), io.StringIO(), io.StringIO()
+    try:
+        rc = hook.main()
+        out = sys.stdout.getvalue()
+    finally:
+        sys.stdin, sys.stdout, sys.stderr = old_in, old_out, old_err
+        if old_env is not None:
+            os.environ["CLAUDE_ENV_FILE"] = old_env
+    ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+    assert rc == 0 and "could not resolve" in ctx and "AGENTS.md of this working copy was not loaded" in ctx, ctx
 
 
 def test_a_subagent_start_never_rebinds_the_login(tmp: str) -> None:
@@ -1230,10 +1519,26 @@ def main() -> int:
              test_hook_does_not_load_agents_md_when_claude_md_is_the_same_file,
              test_hook_never_follows_a_remit_link_out_of_the_tree,
              test_hook_follows_links_that_stay_inside_the_tree,
+             test_tree_file_problem_refuses_an_in_tree_fifo,
+             test_hook_refuses_an_in_tree_fifo_behind_a_link,
+             test_hook_refuses_an_in_tree_untracked_link_target,
+             test_hook_refuses_a_link_when_git_cannot_say,
+             test_hook_refuses_an_untracked_link_target_whose_name_is_a_glob,
+             test_a_working_copy_behind_a_link_is_no_followed_link,
+             test_hook_still_loads_an_untracked_agents_md_named_directly,
+             test_hook_survives_a_fifo_as_claude_md,
              test_hook_survives_a_nul_in_an_import_token,
              test_hook_never_follows_a_remit_directory_link_out_of_the_tree,
              test_hook_strips_front_matter_from_a_crlf_remit,
-             test_hook_names_the_client_of_the_project, test_hook_records_context_not_identity, test_a_subagent_start_never_rebinds_the_login,
+             test_hook_names_the_client_of_the_project, test_hook_records_context_not_identity,
+             test_a_subagent_start_gives_agents_md_and_nothing_else,
+             test_a_subagent_start_gives_the_review_class_nothing,
+             test_no_agents_md_outside_a_repository,
+             test_a_git_failure_is_said_not_taken_for_no_repository,
+             test_a_subagent_start_is_silent_when_claude_md_imports_agents_md,
+             test_a_session_start_that_cannot_resolve_still_gives_agents_md,
+             test_a_failing_agents_md_layer_on_the_error_path_is_said,
+             test_a_subagent_start_never_rebinds_the_login,
              test_hook_gives_the_project_layer_from_the_working_copy,
              test_hook_says_when_the_binding_drifted_from_the_launch,
              test_hook_from_the_parent_directory_has_no_project,

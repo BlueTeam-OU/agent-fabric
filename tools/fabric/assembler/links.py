@@ -98,10 +98,13 @@ def _is_field(path: str) -> bool:
     return os.path.abspath(path).startswith(os.path.abspath(roots.memory_dir()) + os.sep)
 
 
-def _candidates(rel: str, bases: list[str]) -> list[str]:
+def _candidates(rel: str, bases: list[str], project_root: str = "") -> list[str]:
     """The files a report name may denote under `bases`; the fabric root's share is where its keys resolve (an operator's
-    tree outside it included: core.report_places)."""
+    tree outside it included: core.report_places). A corpus's logical name (`.agent-fabric/memory/…`) is first the file
+    under `project_root`, the corpus itself, wherever it is kept (agent-fabric ADR-075 §5 rule 4)."""
     paths: list[str] = []
+    if project_root and rel.startswith(layout.CORPUS_KEY + "/"):
+        paths.append(os.path.join(project_root, rel[len(layout.CORPUS_KEY) + 1:]))
     for base in bases:
         if os.path.abspath(base) == os.path.abspath(layout.FABRIC_ROOT):
             paths += [p[0] for p in report_places(rel)]
@@ -110,12 +113,13 @@ def _candidates(rel: str, bases: list[str]) -> list[str]:
     return paths
 
 
-def _slice_texts(files: list[str], bases: list[str]):
-    """(rel, path, text) for each slice of `files` (named as the report names them) found under one of `bases`, once, in order."""
+def _slice_texts(files: list[str], bases: list[str], project_root: str = ""):
+    """(rel, path, text) for each slice of `files` (named as the report names them) found under `project_root` by its
+    logical name or under one of `bases`, once, in order."""
     for rel in sorted(set(files)):
         if not rel.endswith(".md") or os.path.basename(rel) == "INDEX.md":
             continue
-        path = next((p for p in _candidates(rel, bases) if os.path.isfile(p)), None)
+        path = next((p for p in _candidates(rel, bases, project_root) if os.path.isfile(p)), None)
         if path is None:
             continue
         try:
@@ -127,7 +131,7 @@ def _slice_texts(files: list[str], bases: list[str]):
 
 
 def unresolved_links(files: list[str], bases: list[str], fabric_root: str, project_root: str, other_roots: list[str],
-                     undrained: set[str]) -> list[dict[str, str]]:
+                     undrained: set[str], project_tree: str | None = None) -> list[dict[str, str]]:
     """One row per link or References topic of `files` (slices, named as the report names them) that no corpus its reader
     has answers, and per bare ADR-NNN whose record the slice's repository lacks (why "no such record"): {slice, heading, target, why, in}. `bases` are what a file's name is relative to. `project_root` is the project's `.agent-fabric/memory`; a file under
     the operator's memory (`roots.memory_dir()`) is a field slice."""
@@ -138,14 +142,19 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
         if os.path.isdir(root):
             elsewhere |= names_in(root)
     field_adrs = adr.record_numbers(roots.adr_dir()) | adr.record_numbers(roots.engine_adr_dir(engine=fabric_root))
-    # `project_root` is <tree>/.agent-fabric/memory: the records of the project's own repository sit two levels above it,
-    # never another project's same number.
-    # An empty root names no tree: roots.adr_dir(root="") would read docs/adr of the current directory.
-    project_adrs = adr.record_numbers(roots.adr_dir(root=os.path.dirname(os.path.dirname(project_root)))) if project_root else set()
+    # The records of the project's own repository, never another project's same number: in the tree the corpus belongs to
+    # (layout.corpus_tree), which for a corpus the operator holds is the project's checkout, not the operator's. No tree
+    # (an empty root, or an operator-held corpus whose checkout is not here) reads none: roots.adr_dir(root="") would read
+    # docs/adr of the current directory. `project_tree` is that checkout as a caller with its own layout knows it (lint).
+    tree = project_tree or (layout.corpus_tree(project_root) if project_root else None)
+    project_adrs = adr.record_numbers(roots.adr_dir(root=tree)) if tree else set()
     # The fabric's own project slices live in the fabric repository, whose records include its operator tree, as the field's do.
-    fabric_project = bool(project_root) and os.path.realpath(os.path.dirname(os.path.dirname(project_root))) == os.path.realpath(fabric_root)
+    fabric_project = bool(tree) and os.path.realpath(tree) == os.path.realpath(fabric_root)
+    # An operator-held corpus whose project's checkout is not here has no records to hold a citation to: unknown, never
+    # "no such record" for every one (the operator's CI lints such corpora with no project checkout).
+    records_unknown = not tree and bool(project_root) and layout.project_of_corpus(project_root) is not None
     rows: list[dict[str, str]] = []
-    for rel, path, text in _slice_texts(files, bases):
+    for rel, path, text in _slice_texts(files, bases, project_root):
         is_field = _is_field(path)
         reads = fabric if is_field else fabric | project
         unreachable = (project | elsewhere) if is_field else elsewhere
@@ -156,7 +165,7 @@ def unresolved_links(files: list[str], bases: list[str], fabric_root: str, proje
                     continue
                 cited = ADR_ENTRY_RE.fullmatch(target)
                 if cited:
-                    if cited.group(1) not in records:
+                    if cited.group(1) not in records and (is_field or not records_unknown):
                         rows.append({"slice": rel, "heading": heading, "target": target, "why": NO_SUCH_RECORD, "in": source})
                     continue
             if target in reads:
@@ -223,7 +232,7 @@ def unresolved_sections(files: list[str], bases: list[str], project_root: str) -
     section, why: "no such section"}. The readers are unresolved_links's. A target no reader has is that function's dead link and
     gives no row here; the section is unknown, not absent. A name two slices share is one target whose sections are theirs together."""
     refs: list[tuple[str, bool, list[tuple[str, str, str]], str]] = []
-    for rel, path, text in _slice_texts(files, bases):
+    for rel, path, text in _slice_texts(files, bases, project_root):
         found = section_refs_of(text)
         if found:
             refs.append((rel, _is_field(path), found, text))

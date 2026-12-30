@@ -56,6 +56,7 @@ BACKUP = "agent-fabric-state-backup"
 RELAY = "gzcoord-relay"
 RBK = "agent-fabric-relay-backup"
 TIDY = "agent-fabric-tidy"
+IDLE = "agent-fabric-idle-sweep"
 HARNESS = "agent-fabric-harness"
 COORDINATOR_UNITS = ("agent-fabric-drain", "agent-fabric-scheduled-red", "agent-fabric-deaf-alarm", "agent-fabric-disk-alarm")
 SCHEDULED_RED = "agent-fabric-scheduled-red"
@@ -703,11 +704,22 @@ def first_run() -> None:
     check("step 6a': …the timer daily at 05:30 with a 30 min delay, persistent, clear of both backups",
           "OnCalendar=*-*-* 05:30:00\n" in tmr and "RandomizedDelaySec=30min\n" in tmr and "Persistent=true\n" in tmr
           and "WantedBy=timers.target\n" in tmr, tmr)
+    iu = f"{a.units}/{IDLE}"
+    check("step 6a'-b: the idle sweep's service and timer installed on every account, the timer's enabling refused for want of a manager, said",
+          L[k + 8:k + 11] == [f"  +  {iu}.service", f"  +  {iu}.timer",
+                              f"  !  {IDLE}.timer: installed, not enabled — no user manager at {a.run}/bus "
+                              f"(systemd absent, or no login session; the next bootstrap with one enables it)"], "\n".join(L[k + 8:k + 11]))
+    isvc, itmr = read(f"{iu}.service"), read(f"{iu}.timer")
+    check("step 6a'-b: …both the fabric's files, a oneshot running `jobs.py tidy --idle`, bounded, niced, idle I/O, every 15 minutes",
+          all(read(f"{iu}.{x}") == read(f"{FR}/runtime/control/{IDLE}.{x}") and mode(f"{iu}.{x}") == 0o644 for x in ("service", "timer"))
+          and "Type=oneshot\n" in isvc and "ExecStart=/usr/local/bin/fabric-python %h/projects/agent-fabric/tools/fabric/jobs.py tidy --idle\n" in isvc
+          and "TimeoutStartSec=30min\n" in isvc and "Nice=10\n" in isvc and "IOSchedulingClass=idle\n" in isvc
+          and "OnUnitInactiveSec=15min\n" in itmr and "WantedBy=timers.target\n" in itmr, isvc + itmr)
     hu = f"{a.units}/{HARNESS}.service"
     check("step 6a'': the harness unit installed on every account, its start refused for want of a manager, said",
-          L[k + 8:k + 10] == [f"  +  {hu}",
+          L[k + 11:k + 13] == [f"  +  {hu}",
                               f"  !  {HARNESS}: installed, not started — no user manager at {a.run}/bus "
-                              f"(loginctl enable-linger {LOGIN}, or the next login starts it)"], "\n".join(L[k + 8:k + 10]))
+                              f"(loginctl enable-linger {LOGIN}, or the next login starts it)"], "\n".join(L[k + 11:k + 13]))
     check("step 6a'': …the fabric's file, mode 644",
           read(hu) == read(f"{FR}/runtime/control/{HARNESS}.service") and mode(hu) == 0o644)
     check("step 6: no user manager: systemctl and loginctl never called", a.calls("systemctl") == [] and a.calls("loginctl") == [],
@@ -717,7 +729,7 @@ def first_run() -> None:
 
     # Step 7.
     check("step 7: the detector's venv made and its package installed, said",
-          L[k + 10] == f"  +  {VENV} ({pkg})", L[k + 10:k + 11])
+          L[k + 13] == f"  +  {VENV} ({pkg})", L[k + 13:k + 14])
     check("step 7: …by the venv's own pip, quietly, the pinned package",
           a.calls("pip") == [["pip", "install", "-q", pkg]] and a.calls("venv-python") == [["venv-python", "-m", "venv", VENV]]
           and a.calls("python3") == [],
@@ -727,15 +739,15 @@ def first_run() -> None:
 
     # The summary counts the script's own puts, links, the user settings and
     # step 5's lines; the agent files, steps 4, 5b and 7 are not in it.
-    n_written = 2 + 2 + len(cmds) + 1 + 1 + len(SKILLS) + 4 + 1 + 2 + 1
+    n_written = 2 + 2 + len(cmds) + 1 + 1 + len(SKILLS) + 4 + 1 + 2 + 1 + 2
     # The operator's checkout (ADR-045 §6) is the last step before the summary: its clone has nowhere to go in
     # this account, so it says one uncounted "!" line, and the counts are the same as without it.
     check("the operator checkout's unreachable remote: one uncounted line before the summary",
-          len(L) > k + 11 and L[k + 11].startswith(f"  !  operator checkout {P}/blueteam-fabric not cloned from file://") and
-          "no-operator.git" in L[k + 11], "\n".join(L[k + 11:]))
+          len(L) > k + 14 and L[k + 14].startswith(f"  !  operator checkout {P}/blueteam-fabric not cloned from file://") and
+          "no-operator.git" in L[k + 14], "\n".join(L[k + 14:]))
     check("the summary counts what was written",
-          L[k + 12:] == [f"bootstrap: {n_written} written, 2 already current.",
-                         f"Launch from {P}: cd \"{P}\" && claude   — the session starts as {LOGIN}."], "\n".join(L[k + 12:]))
+          L[k + 15:] == [f"bootstrap: {n_written} written, 2 already current.",
+                         f"Launch from {P}: cd \"{P}\" && claude   — the session starts as {LOGIN}."], "\n".join(L[k + 15:]))
     check("curl, ss, pgrep, uv and sudo never called",
           not [c for c in a.calls() if c[0] in ("curl", "ss", "pgrep", "uv", "sudo", "pip3")], a.calls())
     check("the script's own temporary directory is gone", os.listdir(a.tmp) == [], os.listdir(a.tmp))
@@ -749,7 +761,7 @@ def first_run() -> None:
     check("second run: the tree is unchanged (paths, modes, content)", before == after, diff(before, after))
     plus = [x for x in r2.lines if x.startswith("  +  ") or x.startswith("  -  ")]
     check("second run: nothing said written or removed", plus == [], "\n".join(plus))
-    n_same = 2 + 2 + len(cmds) + 1 + 1 + len(SKILLS) + 6 + 1 + 2 + 1
+    n_same = 2 + 2 + len(cmds) + 1 + 1 + len(SKILLS) + 6 + 1 + 2 + 1 + 2
     check("second run: the summary says all of it current",
           f"bootstrap: 0 written, {n_same} already current." in r2.lines, r2.out)
     check("second run: step 4 says =", f"  =  {FR}: core.hooksPath = {HOOK_REL}" in r2.lines)
@@ -1063,6 +1075,8 @@ def user_manager() -> None:
                                    ["systemctl", "--user", "restart", f"{BACKUP}.timer"], ["systemctl", "--user", "is-active", f"{BACKUP}.timer"],
                                    ["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", f"{TIDY}.timer"],
                                    ["systemctl", "--user", "restart", f"{TIDY}.timer"], ["systemctl", "--user", "is-active", f"{TIDY}.timer"],
+                                   ["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", f"{IDLE}.timer"],
+                                   ["systemctl", "--user", "restart", f"{IDLE}.timer"], ["systemctl", "--user", "is-active", f"{IDLE}.timer"],
                                    ["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", HARNESS],
                                    ["systemctl", "--user", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", HARNESS],
                                    ["systemctl", "--user", "start", "--no-block", HARNESS],
@@ -1089,6 +1103,9 @@ def user_manager() -> None:
                                    ["systemctl", "--user", "enable", "--now", f"{TIDY}.timer"],
                                    ["systemctl", "--user", "is-active", f"{TIDY}.timer"],
                                    ["systemctl", "--user", "daemon-reload"],
+                                   ["systemctl", "--user", "enable", "--now", f"{IDLE}.timer"],
+                                   ["systemctl", "--user", "is-active", f"{IDLE}.timer"],
+                                   ["systemctl", "--user", "daemon-reload"],
                                    ["systemctl", "--user", "enable", HARNESS],
                                    ["systemctl", "--user", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", HARNESS],
                                    ["systemctl", "--user", "is-active", HARNESS]], a.calls("systemctl"))
@@ -1103,7 +1120,7 @@ def user_manager() -> None:
     a.clear_log()
     r = bootstrap(a, env=a.env(FAKE_RELOAD_RC="1"))
     check("a manager that will not reload: installed, not started, said; nothing enabled",
-          a.calls("systemctl") == [["systemctl", "--user", "daemon-reload"]] * 4
+          a.calls("systemctl") == [["systemctl", "--user", "daemon-reload"]] * 5
           and f"  !  {UNIT}: installed, not started — no user manager at {a.run}/bus (loginctl enable-linger {LOGIN}, or the next login starts it)" in r.lines,
           f"{a.calls('systemctl')}\n{r.out}")
     a.clear_log()

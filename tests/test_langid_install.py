@@ -178,8 +178,9 @@ class Langid(unittest.TestCase):
         self.assertFalse(os.path.exists(self.installed))
 
     def test_the_venv_is_made_by_this_interpreter_not_the_host_python3(self) -> None:
-        # ADR-040 rule 1: a python3 first on PATH is never asked, however old or broken. Its call is logged; the venv
-        # still appears, made by the interpreter running the script.
+        # ADR-040 rule 1: a python3 first on PATH is never asked, however old or broken. Its call is logged; the venv is
+        # made by the interpreter running the script, or that interpreter's own `-m venv` failure is said (a host
+        # without ensurepip makes none).
         fakebin = os.path.join(self.sandbox, "fakebin")
         os.makedirs(fakebin)
         asked = os.path.join(self.sandbox, "python3-asked")

@@ -473,3 +473,95 @@ Two exceptions were left as they are and declined as jobs:
 The live read-back on a real host is job j982, at j924's first run. It is not done in this amendment.
 
 Written by fabric-coordinator as job j73 (moved from develop-qzapp/user's j981, REQUEST 01a24d81).
+
+### Amendment 2026-12-15 — A landed worktree is held only by an active job
+
+rust-ui-dev-02 (REPLY 01a26deb-d16c-7fd3-955c-a59035efb195) freed 96.2 GiB by hand with
+`cargo clean` in the copy of its job j206, whose pull request (InterWeave#894) had merged.
+`fabric-jobs tidy --dry-run` had kept that copy whole: a later queued job, j273, was
+recorded against it, though j273's work ran on another job's branch and built nothing
+there. /home went from 94% to 78% full.
+
+Rule 13 now releases a linked worktree as it releases a main clone, when only jobs that
+are not active name it and the commit checked out in it is on the remote default branch
+as last fetched (an ancestor of `origin/HEAD`, or of the remote's default branch where
+that ref is absent). The work in such a copy has landed, so its build output belongs to
+no job: a later job that wants it rebuilds, and a build is cheaper than a full disk.
+Uncommitted edits are not build output and are never touched. A process of the account
+standing in the copy still keeps it, and the kept line names that process, as for a main
+clone. An active job still holds any tree it names, because its session builds there.
+
+What stays held: a head with any commit not on the remote default branch (a branch not
+yet merged, or one merged by squash or rebase, which ancestry cannot see: the safe side),
+a copy whose remote default branch cannot be read, and any copy git cannot be asked
+about. Tidy runs offline on a timer and fetches nothing, so a ref that lags keeps a copy
+held until the next fetch, never the other way round. A worktree created for a queued job
+and not yet worked on has its head on the default branch and is released; it has no
+build output unless someone built there.
+
+Written by fabric-coordinator as job j1469; the build is python-dev's.
+
+### Amendment 2026-12-18 — Held build output is swept when idle
+
+Rule 13 said a held tree's build output is measured and never removed. ADR-037's amendment of the same day adds the idle sweep, `fabric-jobs tidy --idle`, which a 15-minute user timer runs on every account: it reads no job list and removes a `target` or `node_modules` that no process of the account holds and under which nothing changed for 3 hours, or 15 minutes when the filesystem holding `$HOME` has less than 10% free. So a held tree's output is no longer kept for good, and rule 13, where a reader looks for what happens to build output (ADR-037 A 2026-12-03 points here), now says so and points at ADR-037 for the sweep's rules. The daily tidy is unchanged. Found by the review of #906, round 1, F7.
+
+Written by fabric-coordinator as job j1556.
+
+### Amendment 2026-12-19 — the keep for a mapped file is stated for every run
+
+Rule 13 said a target is kept for a file under it open or running from it. Since #908 `live_files` reads `/proc/<pid>/maps`, so a library a process has mapped keeps the target too, in plain tidy and in `switch` as well as `--idle`; ADR-037's amendment of 2026-12-18 records it for `--idle` only. Rule 13 now says "open, mapped or running from it" at both places it lists the files. An earlier commit made the edit under `ADR-Editorial:`; it widens what the rule keeps, so it is recorded here (#909 round 1 F5).
+
+### Amendment 2026-12-20 — A host's own operator holds a narrow role
+
+§5 rule 14. A host's own operator, `operator-<host id>`, holds a narrow
+`operator` role: it runs the host (sudo, provisioning, managed
+settings, the fabric checkout) and changes no role's definition. It
+is not a fabric-coordinator holding. The coordinator signs fleet
+actions beside it, from the registry's `coordinator` entry (ADR-009
+§5 rule 10, A 2026-12-20). develop-qzapp's `user`, the coordinator,
+gives way to operator-develop-qzapp in the four steps that amendment
+sets. Lint's transition entry for develop-qzapp goes in the last step,
+with the registry change that names the new operator.
+
+Why: the owner, 2026-12-20, asked which role operator-develop-qzapp
+holds: "A new narrow role", not fabric-coordinator's third holder as
+operator-fabric-h2 is its second. A coordinator holding that also runs
+the host would be the "another agent's second job" rule 14 rules out,
+seen from the other side.
+
+Not decided here: operator-fabric-h2's role, which stays
+fabric-coordinator's second holder until the owner says otherwise.
+
+Written by fabric-coordinator as job j1218.
+
+### Amendment 2026-12-22 — The narrow role is host-operator; the coordinator keeps its own sudo on a host it reaches locally
+
+§5 rule 14. The narrow role the amendment of 2026-12-20 named
+`operator` has the slug `host-operator`. `operator` already names the
+registry's field, the operator repository and its `operator/` path,
+and one word for four things would leave a grep, a lint rule or a
+sentence unable to say which one it means. The logins keep the name
+`operator-<host id>`.
+
+Every host's operator holds the role. operator-fabric-h2, today
+fabric-coordinator's second holder, moves to it in a later job, after
+operator-develop-qzapp. fabric-coordinator then has one holder again.
+
+On a host the coordinator is placed on, the coordinator keeps its own
+sudo. hostexec runs the worker locally, as the caller, on the host it
+runs on (§2, A 2026-12-05), and the coordinator stands on
+develop-qzapp. Making
+operator-develop-qzapp the operator therefore moves no command to it.
+The coordinator's sudo is the Qubes AppVM's default user's, not
+something the fabric granted it. The operator holds its own sudo, the
+host's `operator_key` and the fabric checkout, and the coordinator
+sends it the host's work by REQUEST. Taking the coordinator's sudo
+away was rejected for now: every local hostexec run, `new_agent.py`
+and `fabric-ctl` included, would then have to reach the operator over
+loopback ssh.
+
+Why: the owner, 2026-12-22, asked by the j1218 session. On the
+coordinator's sudo: "Keep both". On the slug: "host-operator". On
+operator-fabric-h2: "Yes, same role".
+
+Written by fabric-coordinator as job j1218.

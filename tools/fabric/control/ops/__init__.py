@@ -48,15 +48,18 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Mapping
 
 from . import util  # noqa: F401 — first: it puts tools/fabric on sys.path
+from . import account_log  # noqa: F401
 from .identity import identity, fabric, session, presence, replaced_harness_servers  # noqa: F401
 from .usage import (USAGE_URL, MESSAGES_URL, PROBE_MODEL, usage, windows_from_headers, ACCOUNTS_TIMEOUT_MS,  # noqa: F401
                     ACCOUNT_SLUG, accounts_dir, take_read_lock, account_slugs, claude_bin, parse_usage_report,
                     read_account, accounts, TOKEN_RATIOS, TOKENS_DAYS, equivalent, cache_hit, tokens)
+from .daily_counts import ACTIVITY_DAYS, daily_activity  # noqa: F401 — not `activity`: that name is the ops/activity.py submodule
 from .keys import KEY_NAMES, keys, STORE_ROW, store_refusal, SIGNING_ROW, signing_secret, CODEX_ROW, codex_signin  # noqa: F401
 from .host import host, DISK_TIMEOUT_MS, DISK_MAX_BUFFER, DISK_TOP, disk  # noqa: F401
 from .activity import (script_counts, langid_cmd, languages, recall_kind, recall, notes_dir, script,  # noqa: F401
                        WORKER_TYPE, worker_transcripts, source_locale, SOURCE_TAG)
 from .. import space  # noqa: F401
+from .. import ssh_agent  # noqa: F401
 from .. import fleet_hold  # noqa: F401
 from .memory import MEMORY_PART_BYTES, memory_slug, memory_dirs, memory  # noqa: F401
 from .account_drift import FINDINGS_MAX, drift_report, section as _drift_section  # noqa: F401
@@ -229,10 +232,21 @@ def _run_kw(ctx: Mapping[str, Any]) -> dict:
     return {"run": ctx["run"]} if ctx.get("run") else {}
 
 
+def _identity(c: Mapping[str, Any]) -> dict:
+    # The daemon's context names its state directory; a caller's without one leaves no log behind (a test's home is not the login's).
+    out = identity(c.get("home"), c.get("who"))
+    if c.get("state"):
+        try:
+            account_log.observe(c["state"], c.get("home"))
+        except Exception:  # noqa: BLE001 — bookkeeping beside the identity read must never cost the identity (observe raises nothing it knows of)
+            pass
+    return out
+
+
 # Each section and how a request's context reaches it. `who` unset is
 # whoami() per request, so a rebind shows.
 SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
-    "identity": lambda c: identity(c.get("home"), c.get("who")),
+    "identity": _identity,
     "usage": lambda c: c["usage_cached"]() if c.get("usage_cached") else usage(c.get("home"), **({"fetch": c["fetch"]} if c.get("fetch") else {})),
     "keys": _keys,
     "fabric": lambda c: fabric(c.get("root"), **_run_kw(c)),
@@ -241,6 +255,8 @@ SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
     "script": lambda c: script(c.get("home"), source=source_locale(c.get("who"), root=c.get("root"))),
     "recall": lambda c: recall(c.get("home")),
     "tokens": lambda c: tokens(c.get("home"), state=c.get("state") or util.state_dir(), **({"days": c["days"]} if c.get("days") else {})),
+    "activity": lambda c: daily_activity(c.get("home"), state=c.get("state") or util.state_dir(), ident=identity(c.get("home"), c.get("who")),
+                                   **({"days": c["days"]} if c.get("days") else {})),
     "memory": lambda c: memory(c.get("home"), all=True, **({"run": c["run_bounded"]} if c.get("run_bounded") else {}),
                                **({"part_bytes": c["part_bytes"]} if c.get("part_bytes") else {})),
     "host": _host,
@@ -258,6 +274,7 @@ SECTIONS: dict[str, Callable[[Mapping[str, Any]], Any]] = {
     CARRIER_NAME: _carrier,
     "switch": _switch,
     "deaf": _deaf,
+    "ssh-agent": lambda c: ssh_agent.section(c.get("home"), **(c.get("ssh_agent_opts") or {})),
     "space": lambda c: space.section(c.get("home")),
     "fleet_hold": lambda c: fleet_hold.section(c.get("hold_read")),
     "accounts": lambda c: c["accounts_cached"]() if c.get("accounts_cached") else accounts(c.get("home"), **(c.get("accounts_opts") or {})),

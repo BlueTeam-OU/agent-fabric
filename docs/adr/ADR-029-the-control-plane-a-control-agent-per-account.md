@@ -74,16 +74,16 @@ sudo are in the loop.
 | `disk` | what the account's home holds, by its largest directories, one bounded scan shared by the requests that arrive while it runs |
 | `script` | the letters of the notes, the visible text, stored thinking and the locale worker's transcripts, by script and language, counts only (ADR-027) |
 | `recall` | which corpus paths the account's sessions read over 24 h — index, slice, charter — paths and counts only |
-| `tokens` | the login's own spend per model over a window, direct-path and broker models summed apart; the only place a login's share of a Claude account can be read |
+| `tokens` | the login's own spend per model over a window, direct-path and broker models summed apart; the only place a login's share of a Claude account can be read; as optional fields (A 2026-12-22), `days_series`, one entry per UTC day and the provider account signed in at request time (`unknown` where the login's `account_log` does not cover it), with cache use split by lifetime and cold requests, and `concurrency`, the hours the login made a request in and its peak a minute; read by a rescan of the window, no persisted rollup; `fabric-ctl` reads a field an older agentd lacks as `unknown`, never 0, and each total says how many logins answered it |
 | `memory` | the drain: the account's own harvest, in bundles (rule 9) |
 | `accounts` | the Claude accounts this login observes and their usage windows (ADR-031) |
 | `jobs` | the account's open jobs (ADR-037), each with its `branch`, `worktree` and `working_copy` as optional fields (A 2026-12-13) |
-| `worktree` | operator only, one argument `job`, an open job's id: its worktree `clean`, `dirty` with a count, or `missing`, and `ahead` and `pushed` from local refs; no fetch, no lock, nothing written; the path from the account's own list, never the request (ADR-046 rule 2) (A 2026-12-13) |
+| `worktree` | operator only, one argument `job`, an open job's id: its worktree `clean`, `dirty` with a count, or `missing`, and `ahead` and `pushed` from local refs; no fetch, no lock, nothing written; the path from the account's own list, never the request (ADR-046 rule 2) (A 2026-12-13); `fetched`, when the ref `ahead` counts from last moved, from that ref's own log, else from the `clone:` entry of origin/HEAD's, ISO 8601 UTC, null where there is no ref or neither log gives one; it runs beside the read loop, as an action does (rule 12), so its git calls hold no other read of the account (A 2026-12-16) |
 | `local` | per working copy, the per-clone harness settings: env key names and which are synced secrets, permission rules by count — never a value (ADR-038) |
 | `tools` | the account's tools report: every tool the bound role's projects declare, found or missing, with the report's age; written by the daemon from `fabric-tools --all --json` at start, hourly and after a rebind |
 | `pool-list` | a role's open pool of jobs, a public op (ADR-037) |
 | `pool-claim` | a claim of one pool job for the asker's own list, a public op, checked against the role the asker's own daemon reports (ADR-037) |
-| `job-state` | one job's state, open or closed, by its id or by the request it was taken from, to that request's sender only, and `absent` to anyone; a public op (ADR-037 rule 8) |
+| `job-state` | one job's state, an open one or `closed` (done and dropped alike), by its id or by the request it was taken from, to that request's sender only; `absent` to any other asker, whether the job exists or not; a public op (ADR-037 rule 8) |
 | `state` | the account's newest `state` record (rule 16) as its control agent keeps it in its state directory, with the answering account's address; no record, or one that cannot be read, is answered `null` with why, never an empty record; no arguments; a public op (`tools/fabric/control/state_record.py`) |
 | `deaf` | whether a session runs with no inbox watch for over 10 minutes while work waits for it, from the account's watch log, its process table and its jobs (ADR-022 rule 2); `idle`, whether that session has ended its turn, from its own transcript; unreadable input answers `unknown`, never "not deaf"; no arguments; also a section of `status` (`tools/fabric/control/deaf.py`, #714) |
 | `upgrade` | *action*: the account to the pinned Claude Code or to the merged fabric (ADR-009); `upgrade fabric` ends with `interweave-plugin-install`, and its failure fails the upgrade, while its refusal on a host whose managed settings do not carry the plugin yet is said in the reply and does not (A 2026-12-08) |
@@ -104,12 +104,14 @@ sudo are in the loop.
 | `interweave-stop` | *action*, no arguments: the client unit then the daemon unit disabled and stopped, answered `stopped` only once neither runs; `config.yaml` and the programs stay. The rollback drill of ADR-064 rule 11 (`tools/fabric/control/carrier_install.py`) |
 | `interweave-evidence` | *signed read*, arguments `section` (`arrivals`, `deliveries`, `shown`, `acks`, `backfills` or `watch`), `since` and `until` (`YYYY-MM-DDTHH:MM:SSZ`, `since` before `until`), nothing else; the files ADR-064 rule 11's parity report is computed from: the account's `gzcoord-arrivals.jsonl` lines with `t` in the window, or its InterWeave delivery records with `queued` in it, oldest first, and for arrivals the kind (direct, role, broadcast) of each message from the account's journal, opened read-only. For the relay-outage drill (A 2026-11-08), `shown` is the lines of `gzcoord-shown.jsonl` without the text hash, and `acks` the lines of `gzcoord-acks.jsonl` (MESSAGE-ID, addressee, time, whether the relay answered); a line whose MESSAGE-ID is not a UUIDv7 is left out of both. For its fourth property (A 2026-11-13), `backfills` is the lines of `gzcoord-backfill.jsonl` with `at` in the window (MESSAGE-ID, outcome `posted`, `present` or `over-age`, `at`, `delay_s`, channel): the sender's record of what became of each message the carrier alone delivered once the relay returned: posted, found already present, or over the age bound and not posted; any other line is skipped and counted, and a non-UUIDv7 MESSAGE-ID left out. For the drill's restarts and give-ups (A 2026-11-15), `watch` is the lines of `gzcoord-watch.jsonl` with `t` in the window: one `start` line when a watch began and one `end` line when it ended, rebuilt from the keys `t`, `event`, `pid`, `reason` and `code`, the reason from a closed set; any other line is left out and counted. Beside the log's lines, `backfills` carries one derived row per outbound message the account's journal holds as accepted by the relay with its send time in the window (MESSAGE-ID, outcome `relay-took-send`, `at`, channel null, no `delay_s`): the relay had it from the send, so the log holds no line for it, and a log line claiming that outcome is skipped like any other; the reply's `send_rows` says `ok`, `absent` or `unreadable` of the journal the rows came from, and `fabric-ctl` records in the collection whether every page said `ok` (A 2026-11-14). A failure of the backfills or the watch section ends only it, and of the shown and acks only them: the account's arrivals and deliveries still make a report. Rows are built key by key from a closed list, each value a short string but for the booleans `ok` (acks) and `pending` and `flagged` (shown, present only when true), a backfill row's `delay_s`, a finite number (absent from a derived row), and its channel, a short string or null; a body never leaves the account. A page is at most 64 KiB of rows, cut on a whole second; `next` is the `since` of the following page, and `fabric-ctl` pages every account to completion. Refused: an argument other than the three, a section other than the six, a time not in that form, a window that is empty, a second holding more than a page (`tools/fabric/control/carrier_evidence.py`, `evidence_collect.py`) |
 | `interweave-mode` | *action*, one argument `mode` (`relay-record`, `carrier-record` or `carrier-only`), nothing else: the account's GZCoord transport mode (ADR-064 §7), written to the account's own state as the login its control agent runs as and never to a committed file, the record naming the operator who signed it; the reply gives the mode set and the one before (`null` when the file could not be read, which the action rewrites). `fabric-ctl` refuses `carrier-only`, sending nothing, while any placed account reports `relay-record` or does not report, a check only the fleet's view can make; an account that does not answer is not moved, and is named. The `interweave` read shows the mode, who set it and when, and an unreadable file as unknown, never as the default. Refused: a missing or unknown mode, any other argument, a request that does not say who signed it (`tools/fabric/control/transport_mode.py`, `tools/fabric/gzcoord/transport/mode.py`) |
+| `clone` | *action*, one argument `project`, a registry id (`REGISTRY_ID`), refused otherwise or when the registry holds no such project with a remote (an id a project was renamed from names the project it became, and is cloned under the current id): this account's working copy of the project in `~/projects/<id>`, cloned from the registry's remote beside the destination and renamed into place, or `present` with its origin pointed at the registry's remote as provisioning's step 6 does; then the fabric checkout's `bootstrap.sh`, also after `present`, run with the daemon restart deferred. The reply carries `status` (`cloned`, `present`, `failed`, or `refused` for a bad argument or an id the registry does not know), and a bootstrap that leaves the unit changed adds the warning that the restart is owed; bootstrap's exit status, last line and "restart left to the caller" line are what the action relies on (`tools/fabric/bootstrap.py`'s "relied on" list names `control/clone.py`) (A 2026-12-28) |
 | `interweave-plugin-install` | *action*, no arguments: retires this account's own copy of the session-channel plugin once the host's managed settings carry it from the root-owned marketplace (ADR-043 rules 1 and 3): enabled, from a directory marketplace that exists, read as the launcher reads it. It uninstalls a user-scope entry for the plugin, removes the user-declared marketplace only where it points at the account's own copy, removes that copy and the old install's marker, and reads the plugin list back, answering `managed`. Where the managed settings do not carry the plugin it answers `refused`, naming the operator's reinstall, and changes nothing, since a copy that is the only one loading is never removed; a list it cannot read is `failed`. It installs nothing (A 2026-12-08) |
 | `pool-add` | *action*, on the pool's holder only: a job on a role's pool (ADR-037 rule 9) |
-| `status` | identity, usage, keys, fabric, session, harness, managed, inbox, `deaf` and `space` together; `space` is the filesystem holding the account's `$HOME`, low under 10% free to an unprivileged writer, `unknown` when it cannot be asked (`tools/fabric/control/space.py`, #761) (A 2026-12-03) |
+| `status` | identity, usage, keys, fabric, session, harness, managed, inbox, `deaf`, `space` and `fleet_hold` together; `space` is the filesystem holding the account's `$HOME`, low under 10% free to an unprivileged writer, `unknown` when it cannot be asked (`tools/fabric/control/space.py`, #761) (A 2026-12-03); `fleet_hold` is the account's fleet hold, `{status: ok, held: false}`, or `held: true` with the record's `reason`, `decision`, `set_by` and `set_at`, or `{status: unknown, reason}` when `hold.json` cannot be read, never held or not held then (`tools/fabric/control/fleet_hold.py`, #792) (A 2026-12-20) |
 
 - **The switch controller** (ADR-052) runs in the coordinator's control
-  agent, on the host operator's account only: a timer every `interval_s`
+  agent, on the coordinator's account (ADR-009 rule 10; a host
+  operator's where the registry names no coordinator): a timer every `interval_s`
   of `routing/policies/account-switch.json`, one run at a time under an
   exclusive flock (`<state>/account-switch.lock`) shared with a person's
   `fabric-accounts switch --tick`. A run asks the fleet with the
@@ -197,17 +199,13 @@ claimant (rule 4).
    reorders no job; a forged claim takes a job off the pool for a role's
    holder. `pool-list` shows unclaimed jobs only, so the claim and its
    claimant are seen in the pool holder's `pool.json`. `job-state`
-   answers one job's state, open or closed, only to its request's
-   `source.from`, and `absent` to any asker; it never carries a title, a
-   list or another job. It says more than `jobs` does in two ways, and
-   each passes the test above. A closed job's state tells `done` from
-   `dropped`, where `jobs` shows both as the row's absence: the REPLY
-   that closes a request's job, its delivery or its reason for the drop
-   (ADR-037 rule 14), is on the one GZCoord channel. And refused against
-   `absent` tells any asker whether a job exists: ids are minted in
-   order, so `jobs` shows that every id below its highest has been
-   used, and whether a request became a job is in that REPLY
-   (A 2026-11-09). `state` passes it: its record is the one the account posts on the
+   answers one job's state only to its request's `source.from`: an open
+   state, or `closed` for a job that is done or dropped, never the two
+   apart. To any other asker a job that exists answers `absent`, as an
+   id with no job does. So it says nothing `jobs` and the channel do
+   not: not how a closed job ended, and not whether a job exists. It
+   never carries a title, a list or another job (A 2026-11-09)
+   (A 2026-12-28). `state` passes it: its record is the one the account posts on the
    state channel under `relay` and `dual`, which every token holder reads
    (A 2026-11-25).
 5. An action (`sign.py` `ACTION_OPS`) is answered only when it carries
@@ -376,9 +374,34 @@ with Doppler (ADR-038 §5 rule 8).
       row is the InterWeave copy, whose sender is authenticated; a relay
       copy that differs from it is flagged in the row, never shown as
       the account's answer; a row only the relay carried says so;
-    - a send never outlives its request's `ttl_s`, and nothing is left
+    - a request's send never outlives its request's `ttl_s`, and a
+      reply's send has its own 10 s (A 2026-12-19); nothing is left
       pending for a later run; what the human store holds of a record is
       deleted after its line is printed, never before;
+    - a memory reply's records leave in order from one thread, each
+      settled before the next is handed to the child (A 2026-12-19). One
+      whose send failed for a transient reason (the child ended or did
+      not drain, the channel restarting, no answer, the daemon's
+      `Overloaded`) is handed over again, the same record under the same
+      id, after `BACKOFF_S` and once the child is ok, until the lesser of
+      100 s and what is left of the request's `ttl_s`, never under one
+      10 s send, so a request that expired while it was answered still
+      has its parts tried once; an off channel, a refused line, a roster
+      miss or a refused loopback fails at once. A record unsent at that
+      bound, and each after it, is journalled with its part n of m and
+      both ids. Every other reply is tried once. `fabric-ctl`'s fan-out
+      hands a failed request's send over again the same way, inside the
+      lesser of the ask's wait and the request's `ttl_s`. An answer that
+      reaches the asker while the asker's own child restarts is lost on
+      the asker's side, and `fabric-ctl` asks again for what is missing
+      (A 2026-12-20): after a memory read's wait, each account that gave
+      no answer or fewer parts than it announced is asked once more, a
+      fresh request with its own id, over the channel the run is
+      configured for, never by hostexec, waiting at most `SECOND_ASK_S`
+      (30 s); only an account the second ask makes whole replaces the
+      first ask's answer, its row says `second_ask`, and the bundles are
+      written once, from one ask. Only a memory read is asked again: it
+      is idempotent;
     - rule 9's parts and `interweave-evidence`'s pages are bounded by
       the carriers that send them: an account on both splits once, at
       the InterWeave bound, a figure measured on this path before the
@@ -519,6 +542,10 @@ with Doppler (ADR-038 §5 rule 8).
     - only reports, naming why, a session that is not idle (a tool call
       waiting at a permission prompt, or a turn still running) or whose
       idleness is `unknown`: a restart would discard what it waits on;
+    - only reports a session whose claude started after its transcript
+      was last written (A 2026-12-15): it has not begun a turn, so it
+      is held before one, at a prompt such as folder trust, and a
+      restart brings it back to the same prompt;
     - says in its message what it did and the reply `restart` gave;
     - restarts nothing under `--no-restart` or `--dry-run`.
     Built by python-dev-03's j192 (#722).
@@ -676,3 +703,10 @@ The body above reads current; each change's full note is in [history/ADR-029-ame
 | 2026-12-08 | A carrier render may take 120 s | §5 rule 12: `interweave-install` 4729 s (own 3469 s), `interweave-start` 1785 s, each 90 s more for the render's bound of 120 s (#824, j218) |
 | 2026-12-08 | The plugin action retires the account's copy | §2: `interweave-plugin-install` retires the user-scope copy where the host's managed settings carry the plugin (ADR-043 A 2026-12-08), `refused` and unchanged where they do not; the `upgrade` row: a refusal is said, not a failed upgrade; rule 12: its budget 240 s |
 | 2026-12-13 | The jobs read names each job's branch and worktree; the worktree read | §2 table: the `jobs` row's optional `branch`, `worktree` and `working_copy`; a `worktree` row, operator only; §5 rule 3: its one `job` argument; rule 12: its budget (ADR-046 A 2026-12-13, j143) |
+| 2026-12-15 | The deaf alarm does not restart a session held before its first turn | §5 rule 20: a claude started after its transcript's last write is held at a prompt: reported, not restarted (ADR-009 A 2026-12-15, j1420) |
+| 2026-12-16 | The worktree read says how old its refs are, and runs beside the loop | §2 table: the `worktree` row's `fetched` and its running beside the read loop (#896, j325; j1543) |
+| 2026-12-19 | A memory reply's parts and the fan-out's sends are retried, in order, within a bound | §5 rule 18: a memory reply's records sent in order, each settled; a transient failure handed over again under the same id after `BACKOFF_S`, bounded by 100 s and the request's `ttl_s`, never under one 10 s send; unsent records journalled; the fan-out within its own budget; a request's send, not a reply's, bounded by `ttl_s`; the asker's inbound leg during its own child restart left open (#907, python-dev j329 and j334; j1519) |
+| 2026-12-20 | A memory read short of an answer is asked once more | §5 rule 18: the asker's inbound leg during its own child restart closed as `fabric-ctl`'s second ask: each account with no whole answer asked once more, a fresh request over the configured channel, never hostexec, within `SECOND_ASK_S` (30 s); only a whole second answer replaces the first; bundles written once (#911, python-dev j336; j1564) |
+| 2026-12-20 | The status read says the fleet hold | §2 table: `status` names its `fleet_hold` section, the account's hold record or `unknown`, never a guess (#792, python-dev j293; j1278) |
+| 2026-12-22 | The tokens read gives a per-day series by the account at request time, and when the login worked | §2 table: the `tokens` row's optional `days_series`, `account_log` and `concurrency`; `--by day|account`; `unknown` from an older agentd (#925, python-dev j224; j1607) |
+| 2026-12-28 | job-state answers only what a token holder already sees; clone is a row with its four statuses | §2 table: the `clone` action row, its statuses (`cloned`, `present`, `failed`, `refused`) and an old id cloned under its current one; §2 table and §5 rule 4: `job-state` answers `closed` for done and dropped, and `absent` to any asker but its request's sender, so it passes the public-op test (#527 F8, F9; #957 F3) |

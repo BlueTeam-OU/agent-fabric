@@ -228,15 +228,35 @@ def subdirs(path: str) -> list[str]:
 
 def project_roots(root: str, memory: str) -> list[str]:
     """The project-memory roots this run can see: legacy memory/projects/<id>/
-    here, and .agent-fabric/memory/ in every working copy we know of."""
+    here, and the corpus of every working copy we know of, wherever its
+    project keeps it (layout.project_memory_root: the working copy's
+    .agent-fabric/memory/, or the operator's projects/<id>/memory)."""
     env = os.environ
     wcs = [root, env.get("AGENT_FABRIC_WORKING_COPY", "")]
     wcs += env.get("AGENT_FABRIC_WORKING_COPIES", "").split(":")
     wcs += binding_working_copy()
     found = subdirs(f"{memory}/projects")
-    found += [f"{wc}/.agent-fabric/memory" for wc in sort_u([w for w in wcs if w.strip(" \t")])
-              if os.path.isdir(f"{wc}/.agent-fabric/memory")]
+    for wc in sort_u([w for w in wcs if w.strip(" \t")]):
+        corpus = corpus_of_working_copy(wc)
+        if corpus and os.path.isdir(corpus) and corpus not in found:
+            found.append(corpus)
     return found
+
+
+def corpus_of_working_copy(wc: str) -> str | None:
+    """The corpus of the project `wc` is a checkout of; for a checkout no registry names, its own .agent-fabric/memory as
+    before. None when its project's corpus has no place this run can say (a pointer the registry does not back, or any
+    pointer in a checkout no registry names)."""
+    import layout
+    import workingcopy
+    try:
+        pid = workingcopy.resolve(wc).get("project")
+    except (Exception, SystemExit):  # noqa: BLE001 — a bad marker is the session's to fix; the query still answers
+        pid = None
+    try:
+        return layout.project_memory_root(pid, wc) if pid else layout.corpus_place.working_copy_corpus(wc)
+    except LookupError:
+        return None
 
 
 def crossrefs(root: str, memory: str) -> list[str]:
@@ -248,11 +268,14 @@ def crossrefs(root: str, memory: str) -> list[str]:
 
 def label_of(f: str) -> str:
     """project/role: the legacy dir is named for the project; a working copy's
-    .agent-fabric/memory/ is labelled by the working copy's basename."""
+    .agent-fabric/memory/ is labelled by the working copy's basename, and a
+    corpus the operator holds (projects/<id>/memory) by its project id."""
     d = os.path.dirname(f)
     p = os.path.dirname(d)
     if p.endswith("/.agent-fabric/memory"):
         p = os.path.dirname(os.path.dirname(p))
+    elif os.path.basename(p) == "memory" and os.path.basename(os.path.dirname(os.path.dirname(p))) == "projects":
+        p = os.path.dirname(p)
     return f"{os.path.basename(p)}/{os.path.basename(d)}"
 
 

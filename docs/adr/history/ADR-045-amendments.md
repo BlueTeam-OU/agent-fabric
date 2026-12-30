@@ -210,7 +210,7 @@ Step D removes `operator/` from agent-fabric, and its CI keeps no copy of the op
 
 The owner chose on 2026-12-12 ("R1c A") that those checks run in `BlueTeam-OU/blueteam-fabric`'s own CI, against the engine at the commit its `engine-ref` pins, and that agent-fabric's CI keeps its engine checks and the authority-and-signing step. The private operator never enters a job that runs a pull request's code. Where a check needs operator data and none is present, it says it was skipped, in one line naming the check; it never passes in silence. Until step D nothing changes.
 
-The run says so with one marker, `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`. `ci.yml`'s platform-smoke and `stripped-nightly.yml`'s AlmaLinux leg set it from a probe of `origin/main` and the head under test, so it is empty while both keep the tree and set on step D's own pull request, whose head has none. `roots.operator_checks_elsewhere` is its one reader: the marker is exactly `1` and the operator tree is no directory. It looks at the tree, never at one file, so a present operator that lacks a file still fails, and an unmarked run without an operator fails as it did. The lint prints one `corpus lint: SKIPPED` line for each operator rule and counts them in its last line. It still judges the engine's half of a mixed rule (the repository's licence, the skills, the harness capture's shape, every cited path except a live check). The routing check leaves out the review grade and the overlay and judges the capabilities, shims, aliases and effort. A live-data test raises a skip that names the path it did not read, and the engine cases in the same file still run. The blueteam-fabric workflow that runs these checks is its own pull request there.
+The run says so with one marker, `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`. `ci.yml`'s platform-smoke and `stripped-nightly.yml`'s AlmaLinux leg set it from a probe of `origin/main` and the head under test, so it is empty while both keep the tree and set on step D's own pull request, whose head has none. `tests/stripped_run.py`'s `ci_env` sets it for every file it runs, probe or not (A 2026-12-28). `roots.operator_checks_elsewhere` is its one reader: the marker is exactly `1` and the operator tree is no directory. It looks at the tree, never at one file, so a present operator that lacks a file still fails, and an unmarked run without an operator fails as it did. The lint prints one `corpus lint: SKIPPED` line for each operator rule and counts them in its last line. It still judges the engine's half of a mixed rule (the repository's licence, the skills, the harness capture's shape, every cited path except a live check). The routing check leaves out the review grade and the overlay and judges the capabilities, shims, aliases and effort. A live-data test raises a skip that names the path it did not read, and the engine cases in the same file still run. The blueteam-fabric workflow that runs these checks is its own pull request there.
 
 ### Amendment 2026-12-13 — Step D: the engine keeps no operator tree
 
@@ -230,3 +230,35 @@ A project's `INDEX.md` linked the operator's files as if they were still in the 
 them through the operator's clone (`../blueteam-fabric/...`). Until the first drain after step E renders every index
 again, the readers (the corpus lint's index checks, `layout.resolve_link`, the memory index) take both spellings.
 
+### Amendment 2026-12-24 — arm.py's import closure is judged in agent-fabric's authority step
+
+Rule 9 sent every check that reads operator data to the operator's CI. One of them,
+`tests/test_arm_fabric_config.py`'s case that every module `arm.py` imports is inside agent-fabric's security boundary,
+judges a property of a pull request's code. The operator's CI runs it only against the engine at `engine-ref`, after
+the merge. #925 added imports that took `arm.py`'s closure 14 modules past the boundary. Its own CI skipped the case,
+and blueteam-fabric's `main` went red on 2026-12-23 until #938 narrowed the closure again (j1634).
+
+The case is now a guard, `tools/fabric/guards/arm_closure_boundary.py`. It runs in the authority step, the one step
+that holds the operator's checkout. Main's copy runs there, as for the other checks in that step, and reads the
+branch's tree as data: imports found by `ast`, never by importing a branch module. It prints the branch's engine paths
+and never the boundary's patterns, because the operator is private and the logs are public. While main has no copy,
+a branch that adds one passes with a notice, and a branch where neither has one is refused, so the tolerance ends on
+the merge that brings the guard. The suite's test computes the closure with the guard's function. It also holds the
+guard's reading of the boundary equal to `arm_rules.load_config`'s on the live file. Read back: red on #925's merge
+(5db8f62a1: 16 modules, the 14 #938 removed and two `lint_rules/` siblings reached only by relative imports, which the
+suite's old walk skipped), green on its first parent (49) and on main (50).
+
+The guard follows a relative import against its module's directory, as strict as Python's resolution or stricter, and refuses one that climbs out of `tools/fabric/`. It
+refuses any module reached through a symbolic link, whether or not the link's target exists. The operator's checkout
+sits beside the tree in that step, and a followed link would make the verdict itself, not only its text, answer
+whether a guessed private file exists (review of #939, F1).
+
+Rule 7 lists the readers of CI's operator checkout and said "to nothing else". It now names this guard and the
+branch-size guard, which has had the checkout since 98b305425 (2026-12-14) moved it into the authority step after
+step D, and was missing from the list.
+
+### Amendment 2026-12-28 — The stripped-run marker is also set by tests/stripped_run.py
+
+What changed: rule 9, the 2026-12-12 row, its DIGEST bullet and its note said a CI probe sets `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`. Two things set it. The CI probes in `ci.yml` and `stripped-nightly.yml` do, as before. `tests/stripped_run.py`'s `ci_env` does too, on every file it runs: its copy of the tree holds no instance data and no operator tree by design, and `NOT_CI` strips every `AGENT_FABRIC_*` the workflow exported, so the marker is set there.
+
+Why: a case that reads the operator's committed data (`instance_fixtures.live()`) went red on a runner with no operator clone from 2026-12-23 on, until `ci_env` set the marker (j343). The record said the probe alone sets it, and a reader would have looked for the marker in the workflow. The marker's one reader, `roots.operator_checks_elsewhere`, is unchanged: exactly `1` and no operator tree. A present operator is still checked.

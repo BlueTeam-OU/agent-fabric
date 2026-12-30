@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# bin/fabric-git-rules — the git rules for a working copy, rendered (ADR-019 §5 rule 9). The path is the contract (the session-start
+# bin/fabric-git-rules [--refresh] [--repo <owner>/<name> | <path>] — the git rules for a working copy, rendered (ADR-019 §5 rule 9);
+# --refresh replaces the account's copy of the repository's policy and git.md without a pull request (one line, exit 1 with the copy as it was on failure).
+# The path is the contract (the session-start
 # hook's text, the skills and any harness name it); the work and its contract are in tools/fabric/git_rules.py. Reached through
 # a symlink in ~/.local/bin, which no bash builtin resolves, so Python does: the real path of this file, the module beside its bin/.
 # The fleet's pinned Python (runtime/python.json, ADR-040), one per host;

@@ -166,21 +166,12 @@ def main() -> int:
         check("no session_id: silent", nudge.decide({}, 1000.0, path, table(), yes, own_pid=ME, run_dir=run_dir) is None)
         check("a non-string session_id: silent",
               nudge.decide({"session_id": 5}, 1000.0, path, table(), yes, own_pid=ME, run_dir=run_dir) is None)
+        # The relay-down marker an older watch left is read by nobody: a fresh one, no watch, nudges (j1122).
         down = os.path.join(run_dir, "agent-fabric", "gzcoord-inbox-x.relay-down")
         with open(down, "w", encoding="utf-8") as fh:
             fh.write("900\n")
-        # No probe on a per-tool hook: the relay and carrier probes raise if called (review of #705, F3).
-        ws = nudge.on_stop()
-        probes = (ws.relay_answers, ws.carrier_answers)
-        def probed(*a, **k):
-            raise AssertionError("a relay or carrier probe ran")
-        ws.relay_answers = ws.carrier_answers = probed
-        try:
-            check("a fresh relay-down marker: silent, no probe", go(table(), 1000.0) is None)
-        finally:
-            ws.relay_answers, ws.carrier_answers = probes
-        out = go(table(), 900.0 + stop.RELAY_DOWN_S)
-        check("…the reason ended: the spell it kept silent is reminded", out is not None, out)
+        out = go(table(), 1000.0)
+        check("a fresh relay-down marker, no watch: nudges", out is not None, out)
         os.remove(down)
         fresh()
         # a damaged record is no record

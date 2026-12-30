@@ -575,6 +575,16 @@ class Ctl(unittest.TestCase):
         self.assertEqual(ctl.ACTION_OK["branches-sweep"], ["swept"])
 
 
+class ParseSweep(unittest.TestCase):
+    def test_a_kept_local_branch_is_counted_and_an_indented_origin_keep_is_not(self):
+        # The sweep indents its origin rows precisely so this parser, which counts local rows, passes over them.
+        out = "\n".join(["KEPT local-b \u2014 the branch of a live job",
+                         "  KEPT origin/x \u2014 the branch of a live job",
+                         "  KEPT origin/y \u2014 the job list cannot be read"])
+        got = bo._parse_sweep(out)
+        self.assertEqual((got["kept"], got["kept_total"]), (["local-b"], 1))
+
+
 class Daemon(Scratch):
     def test_the_daemon_answers_the_sweep_with_its_own_home_and_the_read_through_collect(self):
         self.clone("alpha")

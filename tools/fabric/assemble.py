@@ -7,6 +7,7 @@ Turn distiller claims into the knowledge corpus, filed by scope.
     tools/fabric/assemble.py --claims DIR --drain DIR --project <project> --stamp DATE
     tools/fabric/assemble.py --bundle FILE|- --project <project> --stamp DATE
     tools/fabric/assemble.py … --flags [--send]      # then the flag phase (memory_flagrun.py): dry run, or --send
+    tools/fabric/assemble.py --index-only --project <project> --stamp DATE   # only the INDEX.md lines a held half lacks, no report
     tools/fabric/assemble.py … --commit-message FILE  # the commit body for the drain, built from its report (commit with -F)
 
 A BUNDLE is the drain as one tar with a manifest (harvest_memory.py
@@ -28,7 +29,8 @@ accepted as the variable's value; while operator/ is in the engine neither holds
 Where a slice lands is decided by tools/fabric/layout.py from its class:
 domain knowledge under memory/domains/<role>/, everything learned about
 the project under <working copy>/.agent-fabric/memory/<role>/ (the
-project's own repository; fabric-coordinator's to write), multi-owner
+project's own repository, or the operator's projects/<id>/memory/ where its
+registry entry keeps it there, ADR-075; fabric-coordinator's to write), multi-owner
 slices under the matching shared/. The generated INDEX.md for each
 (project, role) lists all of it with paths relative to the working copy
 (fabric-side slices through ../agent-fabric/), plus the role's authored
@@ -63,12 +65,19 @@ What it does:
     --allow-missing-hygiene lets it through and the report names each project assembled without its list. A checkout named
     by --working-copy PROJECT=DIR counts as found: its hygiene.json is read, and a checkout without one is found with no list.
 
+WHO WROTE EACH SECTION (`section_writers`, ADR-050 rule 3) is not a key of the report since j360 (it was 72% of the lines a drain added):
+the project's keys are in drain-writers.json beside the report (layout.project_writers_path), the keys of the operator repository
+(`operator/<path>` in the report's spelling) in the operator's own drain-writers.json (layout.fabric_writers_path) as `<path>`, so each file
+holds only paths of the repository it is committed in. Both are replaced whole before the report is, and a file that cannot be read as a
+JSON object refuses the run like an unreadable report. A report that still has the key (written before the split) is read as the previous
+writers, the files overriding it key by key; the run drops the key. drain_writers.py is the one reader and writer.
+
 A project-scoped claim (solution, intersection, rationale, workflow, threads) whose role the project's taxonomy does not bind is
 not admitted to that project's corpus (the owner, 2026-11-11; drain of 2026-11-08). fabric-coordinator's goes to agent-fabric's
-own .agent-fabric/memory/fabric-coordinator/ instead, that role's remit covering the control plane wherever it learned the
+own corpus (its .agent-fabric/memory/fabric-coordinator/, wherever layout.project_memory_root keeps it) instead, that role's remit covering the control plane wherever it learned the
 lesson, and the report's `rehomed` names each (its stderr section and the commit body count them). That pass records
-its decisions in agent-fabric's own last-drain-report.json, in the keys section_writers, applied_corrections,
-replaced_sections, collision_decisions, retitles and dropped_collisions only; any other key of that report stays as it is, and a report that
+its decisions in agent-fabric's own last-drain-report.json, in the keys applied_corrections,
+replaced_sections, collision_decisions, retitles and dropped_collisions, and in the writers files (below), only; any other key of that report stays as it is, and a report that
 cannot be read is not replaced: the run refuses (exit 1) before the pass writes anything. The drained project's own
 last-drain-report.json that cannot be read as a JSON object is refused the same way, before anything is written, naming the
 file; an absent one is no refusal. Any other role refuses the
@@ -77,7 +86,8 @@ co-owns (shared_with) stays; a project with no taxonomy, the fabric's own projec
 When the project has a taxonomy that does not bind fabric-coordinator (and is not the control plane), the role's earlier
 directory under the project's memory (the copies of drains before the re-home) is removed after every refusal, named in the
 report's `retired_copies`, on stderr and in the commit body. A shared slice the role co-owns with a bound role stays under
-shared/; the role gets an index again only where a claim of its own (a domain claim) still brings it into the run.
+shared/; the role gets an index again only where a claim of its own (a domain claim) still brings it into the run, or where --hold names
+the shared slice of a claim it co-owns (the hold is applied before the unbound owners are noted, so the held claim still counts as the role's own).
 
 Merge mode is the default: existing slices are read, and a claim whose
 `merge_target` names an existing section updates it instead of appending
@@ -150,13 +160,15 @@ from assembler.anchorkeep import keep_resolving_anchors  # noqa: E402
 from assembler.collisions import check_collisions  # noqa: E402
 from assembler.shapes import check_correction_shapes, drop_replayed, drop_undoing_curation, verify_replacements  # noqa: E402
 from assembler.writer import write_shared, write_role  # noqa: E402
-from assembler.index import bound_roles_with_domain_slices, index_role, read_crossref_index, roles_with_project_directory  # noqa: E402
-from assembler.report import report, record_rehomed, read_rehome_report  # noqa: E402
+from assembler.index import bound_roles_with_domain_slices, index_only, index_role, read_crossref_index, roles_with_project_directory  # noqa: E402
+from assembler.report import report, record_rehomed, read_rehome_report, rekey_rehomed  # noqa: E402
 
 
 def main() -> int:
     args = parse_args()
     run = Run(args=args, project=open_layout(args))
+    if args.index_only:
+        return index_only(run)
     if read_claims(run):
         return 1
     # Before anything is written: the passes read this report for the corrections they already applied (shapes._earlier,
@@ -220,6 +232,8 @@ def rehome(run: Run, claims: list) -> int:
         rc = assemble_project(other)
     finally:
         load_hygiene(run.args, run.project)
+    if not rc:       # a refused pass moved nothing a rerun cannot move again: its refusal says to discard the tree
+        rekey_rehomed(run, other.section_moves)
     # From the claims the pass screened (a rejected one is gone from them), not those read: see rehomed_row.
     run.decided_claims |= other.decided_claims   # the project's copy of a re-homed drop ends when the owner ends it
     run.rehomed = [rehomed_row(run, c) for role in sorted(other.all_claims) for c in other.all_claims[role]]

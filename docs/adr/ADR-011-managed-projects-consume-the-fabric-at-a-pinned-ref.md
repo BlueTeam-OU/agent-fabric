@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-09-27, by arming agent-fabric #51 (ratification by merge, the owner's rule of 2026-09-27)
 **Decision Makers:** fabric-coordinator, after the CEO's challenge of 2026-09-18 ("all time the same error … did you learn?"); the pin in gzapp's CI landed there (gzapp#854, gzapp#857)
-**Scope:** `<working copy>/.agent-fabric/fabric-ref` in every managed project; the checkout step of a project's CI that runs the fabric's guards; the order in which a drain lands (memory/README.md, "Landing a drain"); `fabric_ref_findings` in tools/fabric/lint.py
+**Scope:** `<working copy>/.agent-fabric/fabric-ref` in every managed project and `.agent-fabric/operator-ref` in every private one; the checkout step of a project's CI that runs the fabric's guards; the order in which a drain lands (memory/README.md, "Landing a drain"); `fabric_ref_findings` in tools/fabric/lint.py
 **Pillar:** P1
 **Class:** engine
 
@@ -35,6 +35,17 @@ Until the pin is live on a project's `main`, a fabric push that changes
 what that project's index must list is held: it waits for an empty merge
 queue and goes out with the index pull request in the same minute.
 
+Since ADR-045 step D the engine holds no instance data: the role
+catalogue, the domain slices a project's indexes link and the policies the
+guards read live in the operator repository, which is private. A private
+project whose CI runs the fabric's guards therefore also checks out the operator,
+read-only, **at a second pin**: `.agent-fabric/operator-ref`, the operator
+commit the project's indexes and taxonomy were checked against. It reads
+it with a fine-grained token that can only read that one repository,
+held as an organisation secret, and names the checkout to the
+guards through `AGENT_FABRIC_OPERATOR`. Without the operator, the engine's
+lint cannot tell a role it does not know from one it cannot see.
+
 ## 3. Alternatives Considered
 
 - **Sequencing alone** — push the fabric, open and arm the project PRs
@@ -57,17 +68,52 @@ and the indexes that match it.
    `tools/fabric/lint.py` (`fabric_ref_findings`) refuses anything else.
 2. A project whose CI runs the fabric's guards checks out the commit
    `fabric-ref` names, never the fabric's default branch.
-3. Landing a drain: the domain slices commit and push here first; then, on
-   each project's drain branch, `fabric-ref` is written with that commit
+3. Landing a drain: the domain and shared slices land first, in the
+   operator repository since ADR-045 step D; then, on each project's
+   drain branch, `fabric-ref` is written with the engine's `origin/main`
    (`git -C agent-fabric rev-parse origin/main >
-   <wc>/.agent-fabric/fabric-ref`) and the project pull requests are
-   opened and armed at once.
+   <wc>/.agent-fabric/fabric-ref`), on a private project's also
+   `operator-ref` with the operator's (rules 6, 8; a public project has
+   none, rule 9), and the project pull requests are opened and armed at
+   once.
 4. The ref moves only in a project pull request that carries the indexes
    matching it.
 5. While a project's CI has not pinned the ref, a fabric push that changes
    what that project's index must list waits for the project's merge queue
    to be empty and goes out with the index PR in the same minute; a queue
    holding one longer is said on the relay.
+6. A private project whose CI checks out an engine commit at or after
+   ADR-045 step D, pinned or not, also holds `.agent-fabric/operator-ref`, in
+   rule 1's shape, naming an operator commit; the project's CI reader
+   refuses another shape, and no fabric lint checks the file yet. Its CI checks the operator repository
+   out at that commit, beside the engine and outside the project's tree,
+   with the organisation secret `BLUETEAM_FABRIC_READ_TOKEN` (rule 7), never persisting
+   the credential, and runs every fabric guard with
+   `AGENT_FABRIC_OPERATOR` and `AGENT_FABRIC_OPERATOR_GIT` naming that
+   checkout and `AGENT_FABRIC_OPERATOR_REF=HEAD`. The checkout leaves the
+   workspace before the project's own guards run, as the engine's does.
+7. The token is a fine-grained personal access token with Contents
+   read-only on the operator repository alone. The owner creates it and
+   holds one copy per GitHub organisation that has managed projects, as
+   an organisation secret available to private repositories only, never
+   to a public one, whose CI logs would publish what the guards print
+   from the operator; a repository secret of the same name would shadow
+   it, so none is kept. Where Dependabot pull requests run the fabric's
+   guards, it is also a Dependabot secret. The owner rotates it before it
+   expires. It never enters an agent's store, a committed file or a
+   message.
+8. `operator-ref` moves with `fabric-ref` under rules 3 and 4: a drain
+   writes both on a private project's branch, the operator commit being the one its operator half
+   landed at, and a change to a project's taxonomy that names a role the
+   pinned operator does not know moves `operator-ref` in the same pull
+   request.
+9. A public project holds no `operator-ref`, and its CI checks out no
+   operator and is given no token (rule 7): it runs the fabric's guards
+   with `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, as the engine's own
+   CI does (ADR-045), so a check that reads operator data says it is
+   unchecked instead of failing. Those checks of a public project's
+   corpus run in agent sessions, where the operator is present, until the
+   operator repository's CI covers that corpus.
 
 ## 6. Consequences
 
@@ -77,6 +123,10 @@ and the indexes that match it.
   and the ref says which.
 - `fabric-ref` is optional: a project without it is still read at the
   fabric's head, and rule 5 applies to it.
+- A private project's required check now depends on a credential the owner holds:
+  an expired or missing token turns the check red with a checkout error,
+  which says so, rather than letting the operator-dependent checks pass
+  unseen.
 
 ## 7. Future Evolution
 
@@ -93,3 +143,12 @@ Accepted and in force.
 - `tools/fabric/lint.py` `fabric_ref_findings`.
 - gzapp#854, gzapp#857 (the project's checkout step pinned).
 - ADR-004 (the order a new role lands in, which a drain follows).
+- ADR-045 (engine, operator and clients; step D left the engine without instance data).
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-011-amendments.md](history/ADR-011-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-16 | A project's CI reads the operator at a pinned operator-ref | Scope, §2, §5 rule 3, rules 6–9 (new), §6: past step D, a project's CI checks out the operator at `.agent-fabric/operator-ref` with a read-only token the owner holds as an organisation secret |

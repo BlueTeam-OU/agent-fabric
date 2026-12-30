@@ -164,22 +164,32 @@ that killed the host without privilege and without anything going stale.
     directory) is the exception: only an active job holds it, whichever
     field names it, or a process of the account standing in it (a
     process table that cannot be read holds it too); a linked worktree
-    stays held by any active, queued, paused or blocked job. Each run
+    stays held by any active, queued, paused or blocked job, unless
+    only jobs that are not active name it and its checked-out commit is
+    on the remote default branch as last fetched: its work has landed,
+    and a later job recorded against the copy holds no build there, so
+    it is released as a main clone is, a process standing in it still
+    keeping it. A head not on that branch, or a branch that cannot be
+    read, keeps it held; tidy fetches nothing (A 2026-12-15). Each run
     that reaches the checkouts names every one it looked at, "no build
     output" where there is none, so a run that frees nothing can be
     checked (A 2026-12-01).
     `fabric-jobs switch` cleans the left job's cargo
     `target/` directories (ADR-037 §5 rule 10); its `node_modules/`
-    waits for the daily run. A held tree's output is measured and never
-    removed, and the run warns at 85% of the filesystem under
-    `~/projects`. Output from a job closed after the day's run waits for
-    the next run, up to a day. The coordinator reads the disk with
+    waits for the daily run. The daily run measures a held tree's output
+    and never removes it; the idle sweep, ADR-037 §5 rule 10's
+    `fabric-jobs tidy --idle` every 15 minutes, removes build output no
+    process holds and nothing changed under for 3 hours (15 minutes under
+    10% free), whatever job holds its tree (A 2026-12-18). The daily
+    run warns at 85% of the filesystem under
+    `~/projects`. Output from a job closed after the day's run, if the
+    idle sweep has not taken it, waits for the next run, up to a day. The coordinator reads the disk with
     `fabric-ctl all disk` and the machine row of `fabric-ctl all status`
     (A 2026-11-17).
     The daily tidy never removes a build directory in use (A 2026-12-03):
     a process of the account standing anywhere in the checkout that holds
     it (a build at its crate, a subagent in its worktree), or holding a
-    file under it open or running from it, keeps it, and the kept line
+    file under it open, mapped or running from it (A 2026-12-19), keeps it, and the kept line
     names that process when it was found in the checkout or by an open
     file; a process table whose open files cannot be listed keeps
     everything. `switch` applies the same check to the left job's
@@ -189,7 +199,7 @@ that killed the host without privilege and without anything going stale.
     keep a target by standing in the checkout or by an open file; the
     harness's other descendants (its MCP servers, the inbox watch, a
     shell) do not keep one by standing in the checkout, and still keep it
-    by a file under it open or running from it, a build the session
+    by a file under it open, mapped or running from it (A 2026-12-19), a build the session
     started. A process standing inside the target, a held `.cargo-lock`
     and any process outside the session's tree keep it as before. When
     no session is found above `switch`, or its chain cannot be read, only
@@ -209,7 +219,17 @@ that killed the host without privilege and without anything going stale.
     is named in lint's transition list with that login, until the
     commit that makes its own agent the operator removes the entry;
     lint (`tools/fabric/lint.py`) refuses any other multi-agent host
-    whose operator is not `operator-<host id>`.
+    whose operator is not `operator-<host id>`. Every host's operator
+    holds the narrow `host-operator` role, which runs the host and
+    changes no role's definition, not a fabric-coordinator holding
+    (operator-fabric-h2 stays a fabric-coordinator holder until its own
+    job moves it); the
+    coordinator signs beside it (ADR-009 rule 10, whose amendment sets
+    the order in which develop-qzapp's `user` gives way to
+    operator-develop-qzapp) (A 2026-12-20). On a host the coordinator
+    is placed on, hostexec runs locally as the caller, so the
+    coordinator keeps its own sudo there; the host's work goes to the
+    operator by REQUEST (A 2026-12-22).
 15. **Each account's memory is bounded by its slice** (A 2026-12-08):
     every `user-<uid>.slice` on a host carries `MemoryMax` from that
     host's `account_memory_max` in `policies/host-load.json`; a host
@@ -317,3 +337,8 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-08 | The account quota: MemoryMax per account slice, persisted; a memory floor on the cargo shim | §2, §5 rules 9 and 15, §7 (j1362) |
 | 2026-12-09 | A rustup account's cargo reaches the cpu shim through a per-login wrapper | §5 rule 9: the October rejection of a per-login shim is narrowed (#834, j1362, j1397) |
 | 2026-12-12 | Provisioning's privileged surface: batching only inside the account's own shell; a probe error stops the run | §5 rule 6: what a probe's error means; §5 rule 17 (#663, j168, j73) |
+| 2026-12-15 | A landed worktree is held only by an active job | §5 rule 13: a linked worktree whose head is on the remote default branch is released like a main clone (j1469) |
+| 2026-12-18 | Held build output is swept when idle | §5 rule 13: a held tree's output is no longer kept for good: the idle sweep (ADR-037 §5 rule 10, A 2026-12-18) removes what no process holds and nothing changed under for 3 h (15 min under 10% free); the daily tidy's rules are unchanged |
+| 2026-12-19 | the keep for a mapped file is stated for every run | §5 rule 13: a build directory is kept for a file under it open, mapped or running from it, in plain tidy and `switch` as well as `--idle` (#908, #909 round 1 F5) |
+| 2026-12-20 | A host's own operator holds a narrow role | §5 rule 14: the `operator` role, not a coordinator holding; develop-qzapp's sequence is ADR-009 A 2026-12-20 (j1218) |
+| 2026-12-22 | The narrow role is host-operator; the coordinator keeps its own sudo on a host it reaches locally | §5 rule 14: the role's slug is `host-operator`, held by every host's operator, operator-fabric-h2 included in a later job; on the coordinator's own host it keeps its sudo and sends host work by REQUEST (j1218) |

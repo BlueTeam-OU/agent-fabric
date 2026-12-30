@@ -66,10 +66,10 @@ the terminal that started it.
   presence ask before an addressed send and the status op's inbox
   section (`control/ops` `_inbox`, `fabric-ctl <login> status`), which
   reads the relay channel's cursor; outside `carrier-only`, whatever
-  `control_carrier` says, two readers: `fabric-status`'s inbox line
-  (`status.py` `inbox_state`), which reads the same cursor, and the
-  Stop hook (`watch-on-stop.py`), which probes the relay in
-  `relay-record` or when the mode cannot be read (A 2026-11-28).
+  `control_carrier` says, one reader: `fabric-status`'s inbox line
+  (`status.py` `inbox_state`), which reads the same cursor (A 2026-11-28).
+  The Stop hook (`watch-on-stop.py`) reads no mode file and probes
+  neither the relay nor the carrier (A 2026-12-19).
 - **The human relay is the fallback.** When a message cannot leave by
   its sender's transport of record (rule 7), a person carries it between
   terminals and is the adapter;
@@ -227,3 +227,4 @@ The body above reads current; each change's full note is in [history/ADR-033-ame
 | 2026-11-28 | Gate 2: the relay carries control only | §2 third bullet: every account in `carrier-only`; §2 fourth bullet; §5 rule 5: the unit keeps the relay up; §5 rule 7: the trigger is the sender's own transport of record; §6 first bullet; §7 second bullet; §8 |
 | 2026-11-28 | W15: one transport, the mode picks none | §2 third bullet: the modes name stages, InterWeave alone in every mode; §5 rule 5: no session start brings the relay up; §5 rule 7: the trigger is the account's own carrier in every mode; §6 first bullet; §8 (#723) |
 | 2026-12-02 | Gate 3: control leaves the relay | §2 third bullet: control rode the relay until gate 3, no control request, reply or state record goes to it, the job intake no longer asks it; §6 first bullet; §7 second bullet; §8 (ADR-029 A 2026-12-02, j1106) |
+| 2026-12-19 | the Stop hook reads no mode file and probes no transport | §2 third bullet: the relay's readers outside `carrier-only` are `fabric-status`'s inbox line alone; the Stop hook probes neither relay nor carrier (#909 round 1 F4) |

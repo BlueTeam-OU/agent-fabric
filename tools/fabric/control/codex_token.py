@@ -10,7 +10,7 @@ token never leaves that home. Every other login gets the access token and the ac
         --refresh refreshes the sign-in first when it has under 72 hours left. Human logins are refused: a human
         runs no review (ADR-044).
 
-  the tick (`start`, agentd, on the host operator's account like the account switch): every TICK_S, and first
+  the tick (`start`, agentd, on the coordinator's account like the account switch: the registry's `coordinator`, else the host operator's): every TICK_S, and first
         FIRST_TICK_S after the daemon starts, when the sign-in has under REFRESH_BELOW_S left it is refreshed
         (`CODEX_HOME=<home> codex exec` once, ADR-053 rule 8 and review_gateway.py's header) and distributed to
         every placed agent; a fresh one is handed out again at the first tick and then once a day, and at the next tick
@@ -258,7 +258,7 @@ class Tick:
 
 def start(ticker: Callable[..., Any], log: Callable[[str], None], *, agents: Callable[[], list[str]],
           env: dict[str, str] | None = None, root: str | None = None) -> None:
-    """agentd's timer, on the host operator's account."""
+    """agentd's timer, on the coordinator's account (the host operator's where the registry names no coordinator)."""
     tick = Tick(env=dict(os.environ) if env is None else env, root=root or roots.engine_root(),
                 agents=agents, log=log)
     ticker("codex sign-in", tick, TICK_S, first_s=FIRST_TICK_S).start()

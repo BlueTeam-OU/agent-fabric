@@ -175,6 +175,11 @@ class Spellings(unittest.TestCase):
             self.assertIn("missing", lint_lines(eng)[0])
             write(os.path.join(eng, hh.HASHES_FILE), json.dumps({"scheme": "other/v0"}))
             self.assertIn("is not scheme", lint_lines(eng)[0])
+            for kind in hh.KINDS:
+                # Every kind in turn: a file of the right scheme that lacks one must name it, not read as empty.
+                write(os.path.join(eng, hh.HASHES_FILE), json.dumps(
+                    {"scheme": hh.SCHEME, "max_words": 3, **{k: [] for k in hh.KINDS if k != kind}}))
+                self.assertIn(f"has no {kind}", lint_lines(eng)[0], kind)
             os.remove(os.path.join(eng, roots.ENGINE_MARKER))
             os.remove(os.path.join(eng, hh.HASHES_FILE))
             self.assertEqual(lint_lines(eng), [], "a data tree with no engine code has no hashes to keep")

@@ -394,9 +394,13 @@ class Alarm(unittest.TestCase):
                 with open(argv[argv.index("-o") + 1], "w") as fh:
                     fh.write("[GZCOORD/1] INFO\nTO: h/user\nSUBJECT: s\n\nCONTEXT:\n\nNOTES:\n\nREFERENCES:\n")
                 return subprocess.CompletedProcess(argv, 0, "", "")
-            with open(argv[1], "a") as fh:
-                fh.write(f"MESSAGE-ID: id-{len(composed)}\n") if "MESSAGE-ID" not in open(argv[1]).read() else None
-            ids.append(open(argv[1]).read().count("MESSAGE-ID"))
+            with open(argv[1]) as fh:
+                text = fh.read()
+            if "MESSAGE-ID" not in text:
+                with open(argv[1], "a") as fh:
+                    fh.write(f"MESSAGE-ID: id-{len(composed)}\n")
+            with open(argv[1]) as fh:
+                ids.append(fh.read().count("MESSAGE-ID"))
             return subprocess.CompletedProcess(argv, next(codes), "", "")
         d = row("a", "end@1")["deaf"]
         with tempfile.TemporaryDirectory(prefix="deaf-test-") as pend:
@@ -971,6 +975,31 @@ class Idle(Scratch):
             os.chmod(path, 0o600)
         self.assertEqual(self.idle()[0], True)
 
+    def test_a_claude_started_after_the_last_write_has_not_begun_a_turn(self) -> None:
+        # j1420: folder-trust prompt after a resume; the old transcript's ended turn is not this session's
+        path = self.transcript(ENDED, age_s=3600)
+        written = NOW - 3600
+        r = self.idle(started=written + 60)
+        self.assertEqual(r[0], "unknown")
+        self.assertIn(deaf._utc(written), r[1])
+        self.assertIn(deaf._utc(written + 60), r[1])
+        self.assertIn("pane", r[1])
+        # the control: a claude that started before the last write is judged as before
+        self.assertEqual(self.idle(started=written - 60)[0], True)
+        self.assertEqual(self.idle(started=None)[0], True)
+        self.assertEqual(self.idle(started=written)[0], True)   # a write at the very start is a turn begun
+        self.assertTrue(os.path.exists(path))
+
+    def test_the_section_reads_the_start_from_presence(self) -> None:
+        self.transcript(ENDED, age_s=3600)
+        self.log({"t": iso(-3600), "event": "start", "pid": 11}, {**END5, "t": iso(-3000)})
+        ctx = {"deaf_opts": {"now": NOW, "state": self.state, "uid": UID, "proc": self.proc, "home": self.home, "session": lambda: SID, "is_watch": lambda a: False}}
+        for since, want in ((iso(-1800), "unknown"), (iso(-7200), True)):
+            sec = deaf.section(ctx, presence=lambda: {"status": "ok", "online": True, "sessions": 1, "since": since},
+                               inbox=lambda: {"status": "ok", "source": "interweave", "unread": 0},
+                               jobs=lambda: {"status": "ok", "jobs": [{"id": "j1", "state": "queued", "title": "x (REQUEST 01a2180d-ab5f-7fd1-82dd-a3347d5076f0)"}]})
+            self.assertEqual((sec["deaf"], sec["idle"]), (True, want), sec)
+
     def test_the_section_carries_idle_and_why_only_when_deaf(self) -> None:
         self.transcript(PENDING_TOOL)
         self.log({"t": iso(-3600), "event": "start", "pid": 11}, {**END5, "t": iso(-3000)})
@@ -1184,7 +1213,8 @@ class LockAndSave(unittest.TestCase):
             self.assertEqual(first.execute("a", "end@1"), "restarted")
             self.assertTrue(second.execute("a", "end@1").startswith(deaf_alarm.ALREADY + "restarted"))
             self.assertEqual(calls, ["a"])
-            self.assertEqual(len(json.load(open(path))["a"]["times"]), 1)
+            with open(path) as fh:
+                self.assertEqual(len(json.load(fh)["a"]["times"]), 1)
 
     def test_f4_the_alarm_ledger_is_saved_after_each_send(self) -> None:
         rows = [row("a", "end@1"), row("b", "end@2")]

@@ -175,8 +175,8 @@ the same command asks on one account and not on another.
     landed, attached or
     detached, never the one it runs in nor one a live session stands in
     (by the session registry below, or `AGENT_FABRIC_BRANCHES_KEEP`),
-    nor one a queued, active, paused or blocked job of the login names
-    as its worktree; a job list that cannot be read, or a record in it
+    nor one a queued, active, paused, blocked or handing-over job (A 2026-12-19) of the
+    login names as its worktree; a job list that cannot be read, or a record in it
     the sweep does not understand, keeps every worktree (A 2026-10-24);
     a branch with commits off it is kept and brought to the person.
     A branch a queued, active, paused, blocked or handing-over job of
@@ -312,3 +312,4 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-12-09 | A live job's branch is never swept | §5 rule 11: a branch a queued, active, paused, blocked or handing-over job names is kept by every landing rule, locally and on origin; an unreadable job list keeps every landed branch, said (j227, #842) |
 | 2026-12-09 | A project's hooks reach the fabric from any worktree | §5 rule 9: a managed project's `.claude/settings.json` is the template rendered by `fabric_settings.py --project`, with `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}` in place of the sibling path (j162) |
 | 2026-12-10 | The watch has no exit 5 since W15-A | §5 rule 2: run again after a delivery, a quiet end and a timeout; the relay give-up (exit 5) is gone with the inbox's relay half |
+| 2026-12-19 | the worktree keep names a handing-over job | §5 rule 11: a worktree a queued, active, paused, blocked or handing-over job of the login names is kept, as `WANTED_STATES` and the branch keep say (#909 round 1 F5, j1405) |

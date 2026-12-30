@@ -79,6 +79,43 @@ def main() -> int:
         ("captured by backticks", "x=`gzcoord-inbox`"),
         ("read by a process substitution", "while read -r l; do :; done < <(gzcoord-inbox)"),
         ("written into a process substitution", "gzcoord-inbox > >(head)"),
+        ("a coprocess: bash pipes its stdout", "coproc gzcoord-inbox --wait 5"),
+        ("a named coprocess group", "coproc INBOX { gzcoord-inbox; }"),
+        ("a coprocess after a separator", "cd x && coproc gzcoord-inbox"),
+        # j1557: time's own options stand between it and the reserved word (bash 5.3 runs both as a coprocess).
+        ("a coprocess timed with -p", "time -p coproc gzcoord-inbox"),
+        ("a coprocess timed with -p --", "time -p -- coproc gzcoord-inbox > out.txt"),
+        # Review of #906, F5: `{` before coproc, in a group or a function body.
+        ("a coprocess in a brace group", "{ coproc gzcoord-inbox; }"),
+        ("a coprocess in a brace group, stderr away", "{ coproc gzcoord-inbox --wait 5; } 2>/dev/null"),
+        ("a coprocess in a function body", "f(){ coproc gzcoord-inbox; }; f"),
+        ("a coprocess in a function keyword's body", "function f { coproc gzcoord-inbox; }; f"),
+        # A coproc beside a consuming run is refused whatever its redirections (review of #906 round 2, F8-F10).
+        ("a coprocess to a file", "coproc gzcoord-inbox > out.txt"),
+        ("a coprocess group whose run writes a file", "coproc { gzcoord-inbox > out.txt; }"),
+        ("a named coprocess group sent to a file", "coproc INBOX { gzcoord-inbox; } > out.txt"),
+        ("a coprocess to a file, stderr folded after it", "coproc gzcoord-inbox > out.txt 2>&1"),
+        ("a coprocess &> a file", "coproc gzcoord-inbox &> out.txt"),
+        ("a coprocess running a function that drains", "f(){ gzcoord-inbox; }; coproc f"),
+        ("a coprocess running a function that drains, on a new line", "f(){ gzcoord-inbox; }\ncoproc f"),
+        ("a coprocess group calling a function that drains", "g(){ gzcoord-inbox --wait 5; }\ncoproc W { g; }"),
+        ("a coprocess running sh -c", 'coproc sh -c "gzcoord-inbox --wait 5"'),
+        ("a coprocess group with a double-quoted `}`", 'coproc { echo "}"; gzcoord-inbox; }'),
+        ("a coprocess group with an escaped `}`", "coproc { echo \\}; gzcoord-inbox; }"),
+        ("a coprocess group, one run filed, a quoted `}`, one not",
+         'coproc { gzcoord-inbox > f; echo "}"; gzcoord-inbox; }'),
+        ("a coprocess to /dev//stdout", "coproc gzcoord-inbox > /dev//stdout"),
+        ("a coprocess to /proc/thread-self/fd/1", "coproc gzcoord-inbox > /proc/thread-self/fd/1"),
+        # As at a36f648de: any coproc as a command word makes the closed reading's loose scan decide, so a drain
+        # beside one is refused though the coprocess runs only cat.
+        ("a coprocess of cat beside a bare drain", "coproc cat; gzcoord-inbox"),
+        ("a coprocess with stderr to a file", "coproc gzcoord-inbox 2> err.txt"),
+        ("a coprocess to a file, then piped", "coproc gzcoord-inbox > f | head"),
+        ("a coprocess dup to stderr", "coproc gzcoord-inbox >&2"),
+        ("a coprocess to /dev/stdout", "coproc gzcoord-inbox > /dev/stdout"),
+        ("a coprocess filed, then back to the pipe", "coproc gzcoord-inbox > f >&3"),
+        ("a coprocess group with one run unfiled", "coproc { gzcoord-inbox > f; gzcoord-inbox; }"),
+        ("a coprocess into a process substitution", "coproc gzcoord-inbox > >(head)"),
         ("a brace group piped", "{ gzcoord-inbox; } | head"),
         ("a subshell piped", "( gzcoord-inbox ) | head"),
         ("a loop piped", "while gzcoord-inbox --wait 5; do :; done | head"),
@@ -134,17 +171,56 @@ def main() -> int:
         ("the way out piped, an escaped quote after it", 'f=$(mktemp -t inbox.XXXXXX); gzcoord-inbox | head; echo \\"$f\\"'),
         ("a capture after an unquoted heredoc", "cat <<EOF\n)(\nEOF\nx=$(gzcoord-inbox)"),
         ("a backtick capture open across an escaped quote", "x=`gzcoord-inbox; echo \\\"x`"),
+        # A partly quoted delimiter is the whole word, quotes removed: `<<"E"OF` ends at EOF, not at a line `E`, so
+        # the drain after it is live (#721 round 3, j1131). Mutation: cut the delimiter at its first closing quote.
+        ("a drain piped after a partly quoted heredoc", 'cat <<"E"OF\nx\nEOF\ngzcoord-inbox | head'),
+        ("a drain piped after a partly single-quoted heredoc", "cat <<E'O'F\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain piped after a heredoc whose quoted part holds a space", "cat <<'E O'F\nx\nE OF\ngzcoord-inbox | head"),
+        # bash removes a backslash-newline before it reads the delimiter, and `$'…'`/`$"…"` are quoting: each of these
+        # ends at a line EOF and the drain after it runs (#915 round 6, F12; round 3, section 2). Mutation: keep the
+        # newline in the delimiter, or read `$` as a literal.
+        ("a drain after a heredoc whose delimiter opens with a backslash-newline", "cat <<\\\nEOF\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain after a heredoc whose delimiter holds a backslash-newline", "cat <<E\\\nOF\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain after a double-quoted delimiter holding a backslash-newline", 'cat <<"E\\\nOF"\nx\nEOF\ngzcoord-inbox | head'),
+        ("a drain after an ANSI-C quoted delimiter", "cat <<$'EOF'\nx\nEOF\ngzcoord-inbox | head"),
+        ("a drain after a locale-quoted delimiter", 'cat <<$"EOF"\nx\nEOF\ngzcoord-inbox | head'),
+        # A delimiter the scan cannot read as bash does is no delimiter: an ANSI-C escape bash decodes, an expansion
+        # whose word runs past a space or a paren. Each ends where bash ends it and the drain after it runs; a crafted
+        # line equal to the scan's guess must hide nothing (#915 round 7, F18).
+        ("a drain after an ANSI-C delimiter holding an escape", "cat <<$'E\\x4fF'\nx\nEOF\ngzcoord-inbox | head\nE\\x4fF"),
+        # bash's word runs on through a glued `<(`/`>(` (#915 round 9, F21).
+        ("a drain after a delimiter glued to <(", "cat <<'E'<(x)\nE<(x)\ngzcoord-inbox | head\nE"),
+        # A quote past bash's real end of a glued delimiter's body made the scan read the drain as inert (round 10).
+        ("a drain after a quote past a glued delimiter's real end", "cat <<'E'<(x)\nE<(x)\necho \"\nE\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain after a quote past an ANSI-C delimiter's real end", "cat <<$'E\\x4fF'\nEOF\necho \"\nE\\x4fF\n'\"\ngzcoord-inbox | head\n'\n'"),
+        # An earlier cause (an unnamed word, a wrapper) no longer hides the heredoc one (#915 round 11, F21).
+        ("a drain past a glued delimiter after an unnamed word", "$c true\ncat <<'E'<(x)\nE<(x)\necho \"\nE\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain past an ANSI-C delimiter after a wrapper", "xargs -r rm -f < list.txt\ncat <<$'E\\x4fF'\nEOF\necho \"\nE\\x4fF\n'\"\ngzcoord-inbox | head\n'\n'"),
+        ("a drain after a delimiter glued to >(", "cat <<'E'>(x)\nE>(x)\ngzcoord-inbox | head\nE"),
+        ("a drain after a delimiter whose expansion holds a space", "cat <<'E'${x y}\nE${x y}\ngzcoord-inbox | head\nE${x"),
+        ("a drain after a delimiter holding a command substitution", "cat <<'E'$(x)\nE$(x)\ngzcoord-inbox | head\nE$"),
+        # The same inside double quotes: an inner quote belongs to the substitution (#915 round 8, F19).
+        ("a drain after a double-quoted delimiter whose substitution holds a quote",
+         'cat <<"$(echo ")")"\nbody1\n$(echo ))\ngzcoord-inbox | head\n$(echo '),
+        ("a drain after a double-quoted delimiter whose expansion holds a quoted space",
+         'cat <<"E${x:-"a b"}"\nbody1\nE${x:-a b}\ngzcoord-inbox | head\nE${x:-a'),
+        # A quoted body no line ends is where the scan and bash may disagree: read as live, the guard fails closed.
+        ("a drain inside a quoted heredoc no line ends", "cat <<'XYZ'\nx\ngzcoord-inbox | head"),
     ]
     for label, cmd in refused:
         check(f"refused: {label}", g.refused(cmd), cmd)
 
     allowed = [
         ("the bare drain", "gzcoord-inbox"),
+        ("a joined line inside an unquoted body, then a bare drain", "cat <<EOF\na \\\nb\nEOF\ngzcoord-inbox"),
         ("the armed watch, as session-start and the gzcoord-receive skill spell it", "gzcoord-inbox --until-delivery"),
         ("the watch re-armed in place", "gzcoord-inbox --until-delivery --replace"),
         ("--wait bare", "gzcoord-inbox --wait 60"),
         ("to a file", 'gzcoord-inbox > "$f"'),
         ("appended to a file, then read whole", "gzcoord-inbox >> inbox.txt; cat inbox.txt"),
+        ("coproc as an argument is a mention", "grep -n coproc notes.txt; gzcoord-inbox"),
+        ("coproc after an option that is not time's is a mention (j1557)", "ls -p coproc; gzcoord-inbox"),
+        ("clobbered into a file: >| is no pipe", "gzcoord-inbox >| inbox.txt"),
         ("&> a file", "gzcoord-inbox &> inbox.txt"),
         ("--replay piped: nothing is consumed", "gzcoord-inbox --replay 01a2b3 | head"),
         ("--history piped", "gzcoord-inbox --history | tail"),
@@ -158,6 +234,12 @@ def main() -> int:
         ("the self-kill guard's incident, single-quoted", "pgrep -f 'gzcoord-inbox --follow' | xargs kill"),
         ("a comment", "ls # gzcoord-inbox | head"),
         ("a quoted heredoc body", "cat <<'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        ("an ANSI-C quoted heredoc body: the control for the cases above", "cat <<$'EOF' | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        # The backslash-newline cases' controls: bash reads each delimiter as quoted EOF, so the body is inert and the
+        # drain in it never runs. Keeping the newline in the delimiter refuses these (#915 round 7, F17).
+        ("a quoted delimiter split by a backslash-newline", "cat <<'E'\\\nOF | gzcoord-send -\ngzcoord-inbox | head\nEOF"),
+        ("a double-quoted delimiter split by a backslash-newline", 'cat <<"E\\\nOF" | gzcoord-send -\ngzcoord-inbox | head\nEOF'),
+        ("a partly quoted heredoc body, a line holding only the quoted part", 'cat <<"E"OF | gzcoord-send -\nE\ngzcoord-inbox | head\nEOF'),
         ("a pipe in another command after ;", "gzcoord-inbox; git log | head"),
         ("a pipe in another command after &&", "gzcoord-inbox && git log | head"),
         ("a subshell, no pipe", "(gzcoord-inbox)"),
@@ -190,6 +272,18 @@ def main() -> int:
     ]
     for label, cmd in allowed:
         check(f"allowed: {label}", not g.refused(cmd), cmd)
+
+    # #909 round 1: reserved_at recursed once per `time -p` pair, so a thousand pairs raised RecursionError, an exit 1
+    # the fallback turns into an ask. Mutation: restore the recursive call.
+    timed = "time -p " * 5000
+    for label, cmd, want in (("a coprocess timed 5000 times", timed + "coproc gzcoord-inbox > f", g.Verdict.COPROC),
+                             ("coproc after ls and 5000 time -p pairs", "ls " + timed + "coproc; gzcoord-inbox",
+                              g.Verdict.PASS)):
+        try:
+            got = g.refused(cmd)
+        except RecursionError as exc:
+            got = exc
+        check(f"{label}: decided without recursion", got == want, got)
 
     # A hook past its 5 s timeout is read as no objection: a long command holding the word, a runner, a pipe and
     # nested substitutions is decided well inside it, end to end.
@@ -247,6 +341,32 @@ def main() -> int:
           (deny.returncode, deny.stdout, deny.stderr))
     check("deny: the reason names the way out (bare, a file, --replay)",
           "bare" in reason and "file" in reason and "gzcoord-inbox --replay <MESSAGE-ID>" in reason, reason)
+    check("deny: a pipe's reason does not speak of coproc", "coproc" not in reason, reason)
+    # #915 round 11, F26: a heredoc refusal names the delimiter, never the pipe's way out a bare drain already took.
+    hd = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cat <<$'E\\x4fF'\nhi\nEOF\ngzcoord-inbox"}}))
+    hd_reason = (json.loads(hd.stdout) if hd.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+        "permissionDecisionReason", "")
+    check("deny: an unreadable delimiter's reason names the heredoc, not the pipe",
+          decision(hd.stdout) == "deny" and "Refused for: a heredoc delimiter" in hd_reason
+          and "run the drain bare" not in hd_reason, hd_reason)
+    # Review of #906 round 3, F12: a coproc already sent to a file is refused, so its reason must name coproc.
+    co = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "coproc gzcoord-inbox > out.txt"}}))
+    co_reason = (json.loads(co.stdout) if co.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+        "permissionDecisionReason", "")
+    check("deny: a coproc's reason says to drop coproc",
+          decision(co.stdout) == "deny" and "drop coproc" in co_reason, co_reason)
+    # Round 4, F15: the sentence follows the coproc refused() reads, not the word in the raw text.
+    for label, cmd, want in (("a pipe into grep coproc", "gzcoord-inbox | grep coproc", False),
+                             ("a coproc split by a backslash-newline", "co\\\nproc gzcoord-inbox > f", True),
+                             # j1563: the raw text holds no `coproc`, the lexer's word does. bash runs neither as
+                             # the reserved word (`coproc: command not found`); the guard reads it closed, as coproc.
+                             ("a coproc split by empty quotes", 'co""proc gzcoord-inbox > f', True),
+                             ("a coproc split by a backslash", "co\\proc gzcoord-inbox > f", True)):
+        r = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
+        why = (json.loads(r.stdout) if r.stdout.strip() else {}).get("hookSpecificOutput", {}).get(
+            "permissionDecisionReason", "")
+        check(f"deny: {label}, coproc named only when one runs",
+              decision(r.stdout) == "deny" and ("drop coproc" in why) == want, why)
     sub = run(json.dumps({"tool_name": "Bash", "agent_id": "a1", "agent_type": "code-low",
                           "tool_input": {"command": "gzcoord-inbox | tail -2"}}))
     check("a subagent's call is judged as the session's", decision(sub.stdout) == "deny", sub.stdout)

@@ -27,7 +27,7 @@ from the newest record on the channel and waits after it, 55 s a poll.
 A `since_id_not_found` (the relay's history was cleared) re-primes.
 
 THE FENCE, v1. A request is answered only when its `from` is a host
-operator's address as runtime/hosts/registry.json places it — except a
+operator's address, or the registry's `coordinator` address, as runtime/hosts/registry.json places it — except a
 PUBLIC op (control/ops PUBLIC_OPS: `presence`, `pool-list`, `pool-claim`, `job-state` and `state`), answered for any placed
 <host>/<login>, since every sender needs it and a relay-token holder
 could already get it by forging an operator's `from` on an unsigned
@@ -40,10 +40,10 @@ not a proof — the relay verifies no sender; it stops any other session
 from asking), its op is one of the closed set, its `ts` plus `ttl_s` is
 not in the past, and its id was not seen before (an LRU of 256). An
 ACTION op (sign.ACTION_OPS) additionally needs `sig`, an Ed25519
-signature by the operator's committed key, lives at most 10 minutes,
+signature by the operator's committed key (or, for the registry's `coordinator` entry, by its key: ADR-009 rule 10), lives at most 10 minutes,
 and must be newer than the last action accepted from that operator (a
 ledger in the account's fabric state), and no more than a minute in
-its future. A read op takes no argument but `tokens`'s `days` (a number
+its future. A read op takes no argument but `tokens`'s and `activity`'s `days` (a number
 capped at 90), pool-list's `role` and pool-claim's `id`; an action takes
 only its closed set (check_args in control/upgrade.py, control/secrets.py and control/restart.py,
 check_job_args in control/jobs.py, check_pool_args in control/pool.py). No field of a
@@ -267,9 +267,34 @@ def _entries(o: Any) -> list[tuple[str, Any]]:
     return []
 
 
+def coordinator_entry(registry: str | None = None) -> tuple[str, Any] | None:
+    """(address, key spec) of the registry's top-level `coordinator` (ADR-009 rule 10), or None when it names none.
+    An entry that is no object, or whose address is no non-empty string, names none: the daemon never guesses an
+    address, and a registry without the entry behaves as it did before it existed."""
+    return _coordinator_of(_registry(registry))
+
+
+def _coordinator_of(d: Any) -> tuple[str, Any] | None:
+    """coordinator_entry on a registry already read: one read serves the hosts and the entry of one call."""
+    c = d.get("coordinator") if isinstance(d, dict) else None
+    if not isinstance(c, dict):
+        return None
+    address = c.get("address")
+    if not isinstance(address, str) or not address:
+        return None
+    return address, c.get("key")
+
+
+def coordinator_address(registry: str | None = None) -> str | None:
+    c = coordinator_entry(registry)
+    return c[0] if c else None
+
+
 def operator_list(registry: str | None = None) -> list[str]:
-    """The operators in the registry's order (the Node's Set kept it, and
-    the start-up line prints it)."""
+    """Every address that may sign an action, in the registry's order (the Node's Set kept it, and the start-up line
+    prints it): each host's operator, then the coordinator (ADR-009 rule 10), whose address may also be one of them.
+    Whoever reads "may order an action here" reads this one set (accept, the start check, the carrier's admission,
+    break-glass, fabric-ctl); what is the coordinator's alone asks coordinator_address()."""
     d = _registry(registry)
     out: dict[str, None] = {}
     for h, v in _entries(d.get("hosts") if isinstance(d, dict) else None):
@@ -277,11 +302,21 @@ def operator_list(registry: str | None = None) -> list[str]:
             return []   # `v.operator` throws on null, inside the Node's try: nobody
         op = v.get("operator") if isinstance(v, dict) else None
         out[f"{h}/{js.string(op) if op is not None else 'user'}"] = None
+    c = _coordinator_of(d)
+    if c is not None:
+        out[c[0]] = None
     return list(out)
 
 
 def operator_addresses(registry: str | None = None) -> set[str]:
     return set(operator_list(registry))
+
+
+def coordinator_account_addresses(registry: str | None = None) -> set[str]:
+    """Who runs the coordinator's account's work (the account switch, the Codex sign-in refresh, the pool): the registry's
+    `coordinator`, and where it names none the host operators, as before ADR-009 rule 10."""
+    coordinator = coordinator_address(registry)
+    return {coordinator} if coordinator is not None else operator_addresses(registry)
 
 
 def account_addresses(registry: str | None = None) -> set[str]:
@@ -302,8 +337,9 @@ LEDGER_LOCK_WAIT_S = 5.0
 # Reads that run beside the read loop, like the actions: each can take
 # minutes, and the loop must keep answering behind it. `gateway` hashes
 # the installed binary and runs it, up to ten seconds; `branches` asks git of every working copy of the account
-# (a status per copy and per linked worktree), up to a minute each.
-BESIDE_LOOP_OPS = ["disk", "gateway", CARRIER_NAME, "branches", "drift"]
+# (a status per copy and per linked worktree), up to a minute each; `worktree` runs the jobs list and up to seven git calls (worktree.BUDGET_S,
+# ADR-029 rule 12), which must not hold another read of the account; `ssh-agent` asks the user manager and ssh-add, five seconds each.
+BESIDE_LOOP_OPS = ["disk", "gateway", CARRIER_NAME, "branches", "drift", "worktree", "ssh-agent"]
 # Beside the loop too, but only where the reader asks the op: `pool-claim` then asks its claimant's state over the carrier, whose
 # answer comes in on the thread that handles requests, so the claim must not be handled there. Its race is the pool's own flock, not
 # this loop's one-at-a-time. Where the relay is read, the claim stays inline as it was.
@@ -484,6 +520,17 @@ def operator_keys(registry: str | None = None) -> dict[str, bytes]:
         if key:
             op = v.get("operator") if isinstance(v, dict) else None
             out[f"{h}/{js.string(op) if op is not None else 'user'}"] = key
+    # After the hosts, and not over one: an address that is both a host's operator and the coordinator verifies against the
+    # host entry's key, as the registry's owner decided (j258). One sender has one key; lint (the schema and lint patch on
+    # the record's PR) refuses the registry that gives such an address two different ones.
+    c = _coordinator_of(d)
+    if c is not None and c[0] not in out:
+        try:
+            key = public_key_from(c[1]) if c[1] is not None else None
+        except Exception:  # noqa: BLE001 — as above: no usable key, no action
+            key = None
+        if key:
+            out[c[0]] = key
     return out
 
 
@@ -1090,6 +1137,20 @@ def jobs_sweep(run: Callable[..., Any] = subprocess.run, log: Callable[[str], No
 # The holder reads its claimants' state records for the pool's own end (ADR-037 rule 14, R2c and R2d). A record is posted at
 # least every ten minutes, so a quarter of an hour sees each claimant's newest; the reopening waits a day on top of it.
 POOL_CLAIMS_EVERY_S = 900
+# What a reply's parts may spend being sent again: inside fabric-ctl's wait for a memory read (120 s by default; ctl.py), and
+# never past the request's own ts + ttl_s, which ctl's --timeout never exceeds (ctl.py: ttl = max(cfg ttl, ceil(timeout))).
+PARTS_BOUND_S = 100.0
+
+
+def parts_bound_s(request: dict, now_ms: float | None = None) -> float:
+    """The seconds a memory reply's parts may take in all, retries included: PARTS_BOUND_S, less than the request has left.
+    Never under one send's own wait, so a request that expired while it was answered still has its parts tried once."""
+    now = time.time() * 1000 if now_ms is None else now_ms
+    ts = sessions.date_parse(request.get("ts")) if isinstance(request.get("ts"), str) else math.nan
+    ttl = number_of(_scalar_or_nan(request.get("ttl_s", js.UNDEFINED)))   # as accept() reads it: a list is no ttl
+    if not math.isnan(ts) and math.isfinite(ttl) and ttl > 0:
+        return max(control_link.SEND_WAIT_S, min(PARTS_BOUND_S, (ts + ttl * 1000 - now) / 1000))
+    return PARTS_BOUND_S
 
 
 def pool_claims_tick(*, me: str, holder: Callable[[], str | None], file: Callable[[], str], state_of, log: Callable[[str], None] = _stderr) -> None:
@@ -1131,7 +1192,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     disk_keeper = accounts_keeper(lambda: ops.disk(), cache_ms=DISK_CACHE_MS)
     drift_keeper = accounts_keeper(lambda: ops.drift_report(), cache_ms=DRIFT_CACHE_MS)
     # no `who`: identity() resolves it per request
-    ctx: dict[str, Any] = {"me": me, "started": started, "usage_cached": usage_cached,
+    ctx: dict[str, Any] = {"me": me, "started": started, "usage_cached": usage_cached, "state": state_dir(),
                            "accounts_cached": keeper.cached, "disk_cached": disk_keeper.cached,
                            "drift_cached": drift_keeper.cached}
     if self_only:
@@ -1236,8 +1297,10 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         pressure_sampler.tick()
         Ticker("memory pressure", pressure_sampler.tick, pressure.SAMPLE_INTERVAL_MS / 1000, first_s=pressure.SAMPLE_INTERVAL_MS / 1000).start()
         # The account switch controller (ADR-052) runs where the templates are, the coordinator's account: the
-        # host operator's. Its own lock keeps one run at a time beside a person's `fabric-accounts switch --tick`.
-        if me["address"] in operator_addresses():
+        # host operator's until the registry names a coordinator (ADR-009 rule 10), then that address alone: a host
+        # operator of its own does not hold the templates. Its own lock keeps one run at a time beside a person's
+        # `fabric-accounts switch --tick`.
+        if me["address"] in coordinator_account_addresses():
             from control import account_switch
             account_switch.start(Ticker, _stderr)
             # The Codex review's ChatGPT sign-in (ADR-053 rule 8) lives in this account's home: refreshed here when it
@@ -1269,7 +1332,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
     carrier_box: list[Any] = [None]
     inline_lock = threading.Lock()   # the ops answered inline run one at a time, as the one read loop made them
 
-    def deliver(reply: dict, request: dict, via: str) -> None:
+    def deliver(reply: dict, request: dict, via: str, followups: list[dict] | None = None) -> None:
         """Both carriers at once: a relay that is down or slow must not hold the other copy back, and a
         second channel that is off must not stop the relay's. A relay failure is the read loop's (raised, as
         before) for a request that came by the relay; for one that came by the second carrier there is no relay loop to
@@ -1281,7 +1344,11 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             # which may be the only one the operator gets.
             def second() -> None:
                 try:
-                    iw.reply(request, reply)
+                    if followups:
+                        # One thread for the whole reply: its parts leave in order, each settled before the next is handed over.
+                        iw.reply_in_order(request, [reply, *followups], parts_bound_s(request))
+                    else:
+                        iw.reply(request, reply)
                 finally:
                     with leave.lock:
                         inflight.discard(thread)
@@ -1292,12 +1359,13 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
             thread.start()
         if alone:
             return   # the other carrier's copy is the only one: the relay's control channel is not posted to
-        try:
-            post(reply)
-        except Exception as e:  # noqa: BLE001
-            if via == "relay":
-                raise
-            _stderr(f"agentd: relay copy of {request['op']} reply for {request['from']} not posted: {e}")
+        for record in [reply, *(followups or [])]:
+            try:
+                post(record)
+            except Exception as e:  # noqa: BLE001
+                if via == "relay":
+                    raise
+                _stderr(f"agentd: relay copy of {request['op']} reply for {request['from']} not posted: {e}")
 
     def beside(rec: dict, ledgered: bool, via: str = "relay") -> None:
         """An action can take minutes (a session to stop, an install): run
@@ -1399,9 +1467,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         with inline_lock:
             reply = answer(request, ctx)
         followups = reply.pop("_followups", None) or []
-        deliver(reply, request, via)
-        for f in followups:
-            deliver(f, request, via)
+        deliver(reply, request, via, followups)
         _stderr(f"agentd: answered {request['op']} for {request['from']} ({request['id'][:8]}){tag}{control_link.id_tail(request['id'])}")
 
     def hold_for_ctl() -> Callable[[], None] | None:
