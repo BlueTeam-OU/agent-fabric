@@ -11,6 +11,7 @@ A table that cannot be read, or whose shape is not the one this reads, refuses t
 price is worse than no figure."""
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
@@ -23,6 +24,8 @@ RATES = ("input", "output", "cache_write_5m", "cache_write_1h", "cache_read")
 TIER_COUNTS = ("requests", "input", "output", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit")
 MILLION = Decimal(1000000)
 BASIS = "API list-price equivalent"
+# The owner's number (j1631 reply): a table is read as old past this many days, and the output says so under the figures.
+STALE_DAYS = 90
 
 
 # round() of a Decimal works in the default 28 digits and raises past them; a sum of many hostile-sized cells is far past.
@@ -99,6 +102,16 @@ def parse(doc: Any) -> dict[str, Any]:
         else:
             out[name] = [(None, _rates(spec, name))]
     return {"as_of": as_of, "source": doc.get("source") if isinstance(doc.get("source"), str) else None, "models": out}
+
+
+def age_days(as_of: str, now: float) -> int | None:
+    """Whole days from the table's date to `now` (epoch seconds, UTC), or None when `as_of` is no date: an unreadable date is an
+    age not known, never 0 and never fresh. A date after today is a negative age, which no warning treats as old."""
+    try:
+        then = datetime.date.fromisoformat(as_of)
+    except ValueError:
+        return None
+    return (datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date() - then).days
 
 
 def load(path: str) -> dict[str, Any]:

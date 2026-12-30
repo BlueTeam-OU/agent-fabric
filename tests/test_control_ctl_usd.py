@@ -461,12 +461,28 @@ class TheTable(unittest.TestCase):
         self.assertTrue(prices.load(path)["models"])
 
 
+class TheTableAge(unittest.TestCase):
+    def test_the_age_is_in_whole_utc_days_and_a_non_date_is_none(self):
+        import datetime
+        at = lambda iso: datetime.datetime.fromisoformat(iso).timestamp()
+        self.assertEqual(prices.age_days("2026-11-03", at("2027-02-01T23:59:59+00:00")), 90)
+        self.assertEqual(prices.age_days("2026-11-03", at("2027-02-02T00:00:01+00:00")), 91)
+        self.assertEqual(prices.age_days("2026-11-03", at("2026-11-02T12:00:00+00:00")), -1, "a date after today is not old")
+        for bad in ("", "x", "2026-13-40", "last spring"):
+            self.assertIsNone(prices.age_days(bad, at("2027-02-01T00:00:00+00:00")), bad)
+
+
 class TheCommand(unittest.TestCase):
     """main() with a table: what is sent, and what is printed from what came back (the rendering tests above call annotate and table
     directly, so only this one fails when main stops annotating or stops passing the table to the printer)."""
 
-    def run_main(self, argv, path=None):
+    def run_main(self, argv, path=None, today="2026-12-30"):
+        import datetime
+        import time
         import test_control_ctl as base
+        # main's clock also bounds its wait for answers, so it moves from `today` at real speed; a frozen one would never time out.
+        start = time.time()
+        noon = datetime.datetime.fromisoformat(today + "T12:00:00+00:00").timestamp()
         rows: list[dict] = []
         posts: list[dict] = []
         reg = base.registry_file(self)
@@ -488,14 +504,35 @@ class TheCommand(unittest.TestCase):
         said: list[str] = []
         errs: list[str] = []
         rc = ctl.main(argv, registry=reg, call=call, out=said.append, err=errs.append, sleep=lambda _s: None,
+                      now=lambda: noon + (time.time() - start),
                       who={"host": base.H, "agent": base.ME["agent"], "project": "agent-fabric"}, token="t", prices_path=path)
         return rc, posts, "\n".join(said), errs
 
-    def good_table(self):
+    def good_table(self, **over):
         path = os.path.join(tempfile_dir(self), "prices.json")
         with open(path, "w") as fh:
-            json.dump(DOC, fh)
+            json.dump({**DOC, **over}, fh)
         return path
+
+    def test_a_table_past_ninety_days_says_so_and_at_ninety_it_does_not(self):
+        # DOC is as of 2026-11-03: 2027-02-01 is its 90th day, 2027-02-02 its 91st.
+        _rc, _posts, at_90, _errs = self.run_main(["db-admin", "tokens", "--usd", "--timeout", "3"], self.good_table(), today="2027-02-01")
+        self.assertIn("prices as of 2026-11-03", at_90, "the control: the table's date line is there in both runs")
+        self.assertNotIn("days old", at_90)
+        rc, _posts, at_91, errs = self.run_main(["db-admin", "tokens", "--usd", "--timeout", "3"], self.good_table(), today="2027-02-02")
+        self.assertEqual((rc, errs), (0, []), at_91)
+        self.assertIn("warning: the prices are 91 days old (over 90)", at_91)
+
+    def test_a_table_date_that_is_no_date_says_its_age_is_not_known(self):
+        rc, _posts, out, errs = self.run_main(["db-admin", "tokens", "--usd", "--timeout", "3"], self.good_table(as_of="last spring"))
+        self.assertEqual((rc, errs), (0, []), out)
+        self.assertIn("as_of is not a YYYY-MM-DD date, so how old its prices are is not known", out)
+        self.assertNotIn("days old", out)
+
+    def test_without_the_flag_an_old_table_is_not_even_read(self):
+        _rc, _posts, out, _errs = self.run_main(["db-admin", "tokens", "--timeout", "3"], self.good_table(), today="2027-06-01")
+        self.assertNotIn("days old", out)
+        self.assertNotIn("warning", out)
 
     def test_it_sends_the_thresholds_and_prints_the_column_and_the_date(self):
         rc, posts, out, errs = self.run_main(["db-admin", "tokens", "--usd", "--timeout", "3"], self.good_table())

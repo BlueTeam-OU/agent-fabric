@@ -2130,6 +2130,12 @@ def _usd_notes(table: dict, summaries: list) -> list[str]:
     both = prices.merge(got)
     notes = [f"usd: {prices.BASIS} of the claude path, never a bill (the accounts are flat-rate plans); prices as of {esc(meta['as_of'])}"
              + (f", {esc(meta['source'])}" if meta.get("source") else "")]
+    if "age_days" in table:
+        age = table["age_days"]
+        if age is None:
+            notes.append("warning: the table's as_of is not a YYYY-MM-DD date, so how old its prices are is not known")
+        elif age > prices.STALE_DAYS:
+            notes.append(f"warning: the prices are {age} days old (over {prices.STALE_DAYS}); a price or model changed since is not in them")
     if both["unsplit_cache_write_tokens"]:
         notes.append(f"* includes {_magnitude(both['unsplit_cache_write_tokens'])} cache-write tokens priced at the 5m rate: the record does not say their lifetime")
     if both["unpriced"]:
@@ -2921,6 +2927,7 @@ def main(argv: list[str] | None = None, *, registry: str | None = None, call: Ca
     if args.get("usd"):
         try:
             args["usd"] = prices.load(prices_path if prices_path is not None else os.path.join(FABRIC_ROOT, prices.FILE))
+            args["usd"]["age_days"] = prices.age_days(args["usd"]["as_of"], now())
         except prices.PriceError as e:
             err(f"fabric-ctl: --usd: the price table {e}; nothing sent")
             return 2
