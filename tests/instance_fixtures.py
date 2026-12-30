@@ -97,7 +97,7 @@ OPERATOR_REF = os.environ.get(_roots.ENV_OPERATOR_REF) or None
 
 
 # Read once at import, as OPERATOR is: a suite may drop AGENT_FABRIC_* from its own environment before a case reads.
-# True only with roots.ENV_CHECKS_ELSEWHERE=1 (agent-fabric's CI after move-plan step D) AND no operator tree at all.
+# True only with roots.ENV_CHECKS_ELSEWHERE=1 (agent-fabric's CI probes after move-plan step D, and tests/stripped_run.py's ci_env for every file it runs) AND no operator tree at all.
 CHECKS_ELSEWHERE = _roots.operator_checks_elsewhere(root=OPERATOR)
 
 

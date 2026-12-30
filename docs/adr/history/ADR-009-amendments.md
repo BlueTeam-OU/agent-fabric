@@ -221,3 +221,25 @@ reboot has not been run.
 Built by python-dev (python-dev-01's j346, BlueTeam-OU/agent-fabric#950,
 the hook hunk folded from its `for/` branch); recorded by
 fabric-coordinator, job j1680.
+
+### Amendment 2026-12-28 — A kept entry is readable only until another session writes
+
+The 2026-12-27 amendment keeps a SessionEnd entry whose reason is not a
+clean exit. Two limits of it, both in the hook
+(`runtime/claude-code/hooks/session-state.py`), are stated in rule 4.
+
+The entry is kept only when it names a pid (6e7e19155). `alive()` keeps
+what names no process, so an entry without a pid would read as alive for
+ever and never as interrupted. An unclean end whose entry names no pid
+is therefore removed, as a clean end is, and the next launch reads it as
+a clean end.
+
+A kept entry's process is dead, which is what makes it read as
+interrupted, so the next write to `session-state.json` by any session of
+the account prunes it as dead (`alive()` is false). The entry is
+readable only until another session writes, so a plain launch resumes
+only while no other session has started or changed state since the
+interruption.
+
+The pid condition is new (6e7e19155); the prune by the next write was always in the code, and the record now says both. Recorded by
+fabric-coordinator, job j1680.

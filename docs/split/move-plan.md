@@ -332,8 +332,8 @@ falls back to the account's operator clone, `<home>/projects/blueteam-fabric`, b
 the record says: `engine_root()` stops honouring `AGENT_FABRIC_ROOT`. Whether that lands in
 step D or in a pull request right after it is the owner's choice. Engine CI reads its
 instance data from the operator's `main` (§4). The checks that read operator data (the corpus lint's operator rules, `routing.py check`'s review grade, the
-live-data tests) run from then on in blueteam-fabric's CI against `engine-ref`, and agent-fabric's CI, finding no
-operator tree on `origin/main` or the head under test, sets `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, so each says it was skipped
+live-data tests) run from then on in blueteam-fabric's CI against `engine-ref`, agent-fabric's CI probes (`ci.yml`, `stripped-nightly.yml`), finding no
+operator tree on `origin/main` or the head under test, set `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, as does `tests/stripped_run.py`'s `ci_env` for every file it runs, so each says it was skipped
 (ADR-045 rule 9).
 
 **Step E: distribution.** One account first: pull both checkouts, relaunch, run

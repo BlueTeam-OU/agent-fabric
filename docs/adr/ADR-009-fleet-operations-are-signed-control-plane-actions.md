@@ -7,7 +7,7 @@
 **Scope:** bin/fabric-ctl and its `upgrade` pieces (tools/fabric/control/agentd.py, tools/fabric/control/upgrade.py), bin/fabric-accounts, runtime/claude-code/harness.json, the operator's signing key, distribution after a merge, runtime/claude-code/commands.json and the fabric commands' links and allow rules
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md
+**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md, docs/live-checks/2026-12-27-session-end-reason-by-exit-kind.md
 
 ## 1. Context and Problem
 
@@ -129,12 +129,15 @@ revertable one-line change.
    gone and restart.json has no `fresh` marker. A SessionEnd whose
    reason is not a clean exit keeps the entry, marked `ended`, since
    a shutdown's SIGTERM sends SessionEnd with reason `other` as a
-   terminal's close does (`ENDED_CLEAN` in the session-state hook).
+   terminal's close does (`ENDED_CLEAN` in the session-state hook),
+   when its entry names a pid. A kept entry's process is dead, so the
+   next write to `session-state.json` by any session of the account
+   prunes it as dead: it is readable only until then.
    A reading that is unknown never resumes, a session with no
    transcript starts fresh and says so, and `--fresh` starts a new
    one. The launcher decides before the new session's SessionStart
    rewrites the record, and `fabric-resume` takes the same reading
-   (`tools/fabric/last_session.py`) (A 2026-12-27).
+   (`tools/fabric/last_session.py`) (A 2026-12-27) (A 2026-12-28).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -213,3 +216,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-12-19 | A launch into a project's copy trusts it first | §5 rule 4: a registered project's working copy or job worktree, and its main checkout, are trusted before Claude Code starts |
 | 2026-12-20 | The coordinator signs beside the operators | §5 rule 10: a registry `coordinator` entry; its key accepted for all `ACTION_OPS`; account switch, Codex sign-in, pool and queued REQUESTs follow it, the host follows its operator |
 | 2026-12-27 | A plain launch resumes an interrupted session | §5 rule 4: no resume flag and the last session interrupted (entry kept, process gone, no `fresh` marker) resumes it; an unclean SessionEnd keeps the entry; unknown never resumes; `--fresh` |
+| 2026-12-28 | A kept entry is readable only until another session writes | §5 rule 4: an unclean SessionEnd keeps the entry only when it names a pid, and the next write by any session prunes it; with no pid it is removed, so the next launch reads a clean end |
