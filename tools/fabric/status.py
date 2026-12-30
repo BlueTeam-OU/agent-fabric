@@ -1067,7 +1067,7 @@ def render(report, base):
     if report.get("obsolete_memories") is None and report.get("working_copy") and report.get("project"):
         p("obsolete     unknown (a drain report could not be read)")
     for row in report.get("obsolete_memories") or []:
-        p(f"obsolete     {row['file']}: the text of {row['slice']}#{row['heading']}, which a correction replaced and the drain "
+        p(f"obsolete     {row['file']}: the text of {row['slice']}#{row['heading']}, which a correction replaced or a curation took out, and the drain "
           f"did not write — {row['action']}")
     if moveto["installed"]:
         p(f"moveto       {moveto['status']}: {moveto['detail']}" if moveto["status"] == "drift" else f"moveto       {moveto['status']}")

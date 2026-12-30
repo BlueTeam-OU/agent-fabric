@@ -427,6 +427,19 @@ def _opens_list(line: str) -> bool:
     return line.endswith((":", ".", "!", "?")) or bool(_LABEL.fullmatch(line))
 
 
+def _continues_list(line: str, last: str) -> bool:
+    """Whether the marker line `line` is the next item of the open list whose latest item began with the marker line `last`: the
+    same bullet character, or the next number (or the same one, as "1. 1. 1." lists do) with the same delimiter. Any other marker
+    inside an item ("to\n34. Then", "found\n+ x" in a "-" list) is a re-wrap's line break and the item runs on."""
+    now, before = _LIST_MARK.match(line), _LIST_MARK.match(last)
+    if not (now and before):
+        return False
+    a, b = now.group().strip(), before.group().strip()
+    if not a[0].isdigit() or not b[0].isdigit():
+        return a == b
+    return a[-1] == b[-1] and int(a[:-1]) - int(b[:-1]) in (0, 1)
+
+
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
 # A list marker after a stop, a colon or a bold lead-in starts a unit too, in the joined paragraph as _opens_list does line by
 # line: the two rules split at the same places, so a re-wrap moves no unit. Every unit loses a leading marker for the same reason.
@@ -438,14 +451,16 @@ def section_units(text: str) -> list[str]:
     found: list[str] = []
     paragraph: list[str] = []
     fenced = False
-    in_list = in_table = False
+    in_table = False
+    item = ""      # the marker line that opened the latest item of the open list
 
     def flush() -> None:
-        nonlocal in_list, in_table
+        nonlocal item, in_table
         if paragraph:
             found.extend(_LIST_MARK.sub("", " ".join(u.split())) for u in _SENTENCE_END.split(" ".join(paragraph)))
             paragraph.clear()
-        in_list = in_table = False
+        item = ""
+        in_table = False
     for raw in text.split("\n"):
         line = raw.strip()
         if line.startswith("```"):
@@ -455,17 +470,17 @@ def section_units(text: str) -> list[str]:
             found.append(line)
         elif not line:
             flush()
-        # A list marker opens a unit at the start of a block, inside a list, or after a lead-in or a finished sentence
+        # A list marker opens a unit at the start of a block, as the next item of an open list, or after a lead-in or a finished sentence
         # (_opens_list); a table row at the start of a block or inside a table. Elsewhere it is a re-wrap's line break inside
         # a sentence ("to\n34. Then", "slice\n- it never", "found\n| x"), and the paragraph runs on.
         elif line.startswith("|") and (not paragraph or in_table):
             flush()
             found.append(line)
             in_table = True
-        elif _LIST_MARK.match(line) and (not paragraph or in_list or _opens_list(paragraph[-1])):
+        elif _LIST_MARK.match(line) and (not paragraph or _opens_list(paragraph[-1]) or (item and _continues_list(line, item))):
             flush()
             paragraph.append(_LIST_MARK.sub("", line))
-            in_list = True
+            item = line
         else:
             paragraph.append(line)
     flush()

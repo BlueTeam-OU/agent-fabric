@@ -1044,6 +1044,44 @@ def test_a_list_straight_under_a_lead_in_line_is_a_unit_per_item(_tmp: str) -> N
     assert shapes.section_units(steps) == ["Do the first long thing here now", "Do the second long thing here too"], shapes.section_units(steps)
 
 
+ITEMS = ("**Why:**\n- First reason that is long enough to count here\n- Second reason, which a later review took out of it\n"
+         "- Third reason with the count at 12 up to 34. Then it runs on and ends here")
+
+
+def test_a_curation_that_only_rewraps_an_item_of_an_open_list_does_not_hold_a_later_update(tmp: str) -> None:
+    """A re-wrap that starts a line inside an item with a marker of another kind ("34." in a bullet list) is a line break, never
+    a new item; the positive control is the next case, where a curation took an item out."""
+    def break_item(path: str) -> None:
+        text = ta.read(path).replace("at 12 up to 34. Then", "at 12 up to\n34. Then")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    original = claim("t", "Status v1 of the thing", f"{ITEMS}\n\n{TAIL}", "h1")
+    drain, claims_dir, out, path = curated_three(tmp, break_item, original)
+    assert "up to\n34. Then" in ta.read(path), "precondition: the curation re-wrapped the item"
+    update = claim("t", "A retitled status of the thing", f"{ITEMS}\n\n{TAIL}\n\nA new paragraph the author added since the drain.", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert "A new paragraph the author added" in ta.read(path), "held: the re-wrap moved a unit"
+    assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+
+
+def test_an_item_of_an_open_list_a_curation_took_out_is_still_held(tmp: str) -> None:
+    original = claim("t", "Status v1 of the thing", f"{ITEMS}\n\n{TAIL}", "h1")
+    def take_out(path: str) -> None:
+        text = ta.read(path).replace("- Second reason, which a later review took out of it\n", "")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    drain, claims_dir, out, path = curated_three(tmp, take_out, original)
+    assert "Second reason" not in ta.read(path), "precondition"
+    update = claim("t", "A retitled status of the thing", f"{ITEMS}\n\n{TAIL}\n\nA new paragraph the author added since the drain.", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    assert "A new paragraph the author added" not in ta.read(path), "the update was written over the curation"
+    rows = [n for n in listed_rows(out) if "memory 't'" in n]
+    assert len(rows) == 1 and "Second reason" in rows[0], rows
+
+
 def test_a_file_an_earlier_correction_was_applied_into_is_no_one_memorys_to_rewrite(tmp: str) -> None:
     """The collision pass writes a no-cue claim there as a new section (ADR-050 rule 11): nothing is replaced, nothing reinstated.
     The positive control is the same drain without the correction record, held."""
@@ -1116,6 +1154,8 @@ def main() -> int:
         test_another_agents_claim_is_not_held_against_a_section_it_would_not_retire,
         test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit,
         test_a_list_straight_under_a_lead_in_line_is_a_unit_per_item,
+        test_a_curation_that_only_rewraps_an_item_of_an_open_list_does_not_hold_a_later_update,
+        test_an_item_of_an_open_list_a_curation_took_out_is_still_held,
         test_a_file_an_earlier_correction_was_applied_into_is_no_one_memorys_to_rewrite,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).

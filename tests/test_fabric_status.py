@@ -244,6 +244,10 @@ def main() -> int:
             check("launch profile, pins and credentials", "launch profile p\npins         A=1, B=2\ncredentials  K: set" in text)
             check("a base URL says the sign-in is plain claude's", "claude sign-in own /login (none recorded)  (plain claude's; this session goes to vanilla claude and uses neither)" in text)
             check("findings are counted and joined", "routing      2 finding(s): f1; f2" in text)
+            report["obsolete_memories"] = [{"file": "/m/a.md", "slice": "s/t.md", "heading": "H", "action": "re-send it"}]
+            check("an obsolete memory is one a correction replaced or a curation took out",
+                  "obsolete     /m/a.md: the text of s/t.md#H, which a correction replaced or a curation took out, and the drain did not write — re-send it"
+                  in status.render(report, "https://x"))
             check("memory line", "memory       1 drainable (roles_class set) and 2 private (none) written since the last drain — /m" in text)
             now_ms = 1_800_000_000_000
             check("the age: whole days waited, against the bound",
