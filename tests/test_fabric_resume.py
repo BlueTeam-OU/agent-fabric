@@ -264,6 +264,10 @@ def main() -> int:
             check(f"{label}: started fresh, not resumed, the marker's text never printed",
                   r.returncode == 0 and "--resume" not in r.stdout and "starting a fresh session fresh" in r.stdout
                   and "--help" not in r.stdout and "\x1b" not in r.stdout, r.stdout + r.stderr)
+        keep({**kept, "job": "j397:", "note": "a\nb"})
+        r = run("--print")
+        check("a job and note the launcher normalises (':' dropped, whitespace collapsed) are announced as it will pass them on",
+              r.returncode == 0 and "starting job j397 fresh" in r.stdout, r.stdout + r.stderr)
         keep(None)
         r = run("--print")
         check("…and with no marker, today's behaviour", r.returncode == 0 and f"--resume {SID}" in r.stdout, r.stdout + r.stderr)

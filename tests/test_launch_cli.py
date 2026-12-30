@@ -1471,7 +1471,8 @@ print("a" * 40, "b" * 40)
             write_kept({**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"})
             rc, out = runa("--provider", "openrouter")
             check("a kept marker for another session is stale: today's behaviour (the session's end removes a marker it did not obey)",
-                  rc == 0 and "RUN2:" in out and "fresh, not resuming" not in out and "started this one fresh" not in out, f"rc={rc}\n{out}")
+                  rc == 0 and "RUN2:" in out and "fresh, not resuming" not in out and "started this one fresh" not in out
+                  and not os.path.exists(f"{agent_dir}/restart.json"), f"rc={rc}\n{out}")
             write_kept(kept)
             rc, out = runa("--provider", "openrouter", "--resume", "someid-1234")
             check("an explicit --resume overrides the kept marker: resumed as asked, no fresh start",
@@ -1492,9 +1493,9 @@ print("a" * 40, "b" * 40)
                 check(f"{label}: the kept fresh start is not taken",
                       "fresh, not resuming" not in out and "started this one fresh" not in out and "Traceback" not in out,
                       f"rc={rc}\n{out}")
-                if "session" in doc:
-                    # A launch that runs a session ends in restart(), which removed any marker it did not obey (round 1 of
-                    # #967: fabric-resume then reopened the finished job).
+                if doc.get("fresh") is True and doc.get("session") == finished:
+                    # A launch that runs no session of its own leaves the binding where it was, and restart() must not delete a
+                    # marker that still names the bound session (round 1 of #967: fabric-resume then reopened the finished job).
                     check(f"…and the marker is still on disk after it ({label})", os.path.exists(f"{agent_dir}/restart.json"),
                           f"rc={rc}\n{out}")
             for label, doc in (("a C1 control character in the note", {**kept, "note": "a\u009b31mb"}),):

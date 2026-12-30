@@ -136,5 +136,14 @@ def kept_fresh(session: object, state_dir: str) -> dict | None:
 _JOB_ID = re.compile(r"(j[0-9]{1,9})?")
 
 
+def fresh_fields(marker: dict) -> tuple[str, str]:
+    """(job, note) of a fresh marker as the launcher passes them on: no ':' in the job, the note's whitespace collapsed and cut.
+    One reading for the launcher and for fabric-resume, so the line the second says is what the first does."""
+    job = str(marker.get("job") or "").replace(":", "")
+    note = " ".join(str(marker.get("note") or "").split())[:300]
+    return job, note
+
+
 def fresh_text_ok(job: str, note: str) -> bool:
-    return _JOB_ID.fullmatch(job) is not None and not any(unicodedata.category(c) == "Cc" for c in note)
+    # Cs: a lone surrogate decodes from JSON and cannot be encoded into an environment value, which raises where nobody catches it.
+    return _JOB_ID.fullmatch(job) is not None and not any(unicodedata.category(c) in ("Cc", "Cs") for c in note)

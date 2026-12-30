@@ -686,8 +686,8 @@ def fresh_written_back(state_dir: str, session: object, args: list[str], orig_ar
     if not wants_opening(args):
         say("launch: a fresh start is kept for this session, but this launch carries its own prompt; leaving it.")
         return
-    job = str(m.get("job") or "").replace(":", "")
-    note = " ".join(str(m.get("note") or "").split())[:300]
+    from fabric_launcher.session import last_session
+    job, note = last_session.fresh_fields(m)
     if not marker_text_ok(job, note):
         say("launch: the kept fresh start in restart.json names a job or note this launcher will not pass on; leaving it, "
             "and starting as an ordinary launch.")
@@ -714,11 +714,17 @@ def restart(state_dir: str, started: int, opening: bool, status: int, orig_args:
             held = json.load(fh)
     except (OSError, ValueError):
         held = None
-    if isinstance(held, dict) and "session" in held:
-        # The fresh start keep_fresh_intent wrote: not this session's decision to obey (fabric-fresh's marker names no
-        # session), and not ours to delete: a --help, -p or --resume launch that ran a session would otherwise end by
-        # removing it, and fabric-resume would reopen the finished job's conversation (round 1 of #967). It leaves with
-        # the plain start that takes it. Any launcher alive on the account reads it the same way, so none obeys it.
+    try:
+        with open(f"{state_dir}/binding.json", encoding="utf-8") as fh:
+            bound = json.load(fh).get("session")
+    except (OSError, ValueError, AttributeError):
+        bound = None
+    if isinstance(held, dict) and held.get("fresh") is True and isinstance(held.get("session"), str) and held["session"] == bound:
+        # The fresh start keep_fresh_intent wrote, for the session the binding still names: a launch that ran no session of its
+        # own (--version, a -p that never reached SessionStart) must not end by deleting it, or fabric-resume would reopen the
+        # finished job's conversation (round 1 of #967). One that started a session has moved the binding on, so the marker no
+        # longer names the bound session and goes the way every unobeyed marker goes: removed below. Left in place it would make
+        # last_session.read call every later interrupted session "ended by fabric-fresh" (round 2, F6).
         return
     resume = read_restart(marker, started, f"{state_dir}/binding.json",
                           os.environ.get("AGENT_FABRIC_RESTART_WAIT_S") or str(RESTART_WAIT_S))

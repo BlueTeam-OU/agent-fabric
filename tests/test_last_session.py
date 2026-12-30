@@ -118,8 +118,10 @@ def main() -> int:
         for bound in (None, "", "../../etc/passwd", SID + "\n", 5):
             check(f"a binding of {bound!r} has no kept start", ls.kept_fresh(bound, state) is None)
         drop("restart.json")
+        check("fresh_fields drops ':' from the job, collapses the note's whitespace and cuts it at 300",
+              ls.fresh_fields({"job": "j1:", "note": " a \n b " + "x" * 400}) == ("j1", ("a b " + "x" * 400)[:300]))
         for job, note, want in (("j1", "ok", True), ("", "", True), ("--help", "", False), ("j1\x00", "", False), ("j1", "a\x00b", False),
-                                ("j1", "a\u009bb", False), ("j1", "a\x7fb", False), ("j", "", False), ("j1\u00b2", "", False)):
+                                ("j1", "a\u009bb", False), ("j1", "a\x7fb", False), ("j1", "a\ud800b", False), ("j", "", False), ("j1\u00b2", "", False)):
             check(f"fresh_text_ok({job!r}, {note!r}) is {want}", ls.fresh_text_ok(job, note) is want)
 
         for label, bound in (("no session", None), ("an empty session", ""), ("a session that is a path", "../../etc/passwd"),

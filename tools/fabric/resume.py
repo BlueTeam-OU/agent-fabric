@@ -409,8 +409,8 @@ def plan() -> tuple[list[str], str, str]:
         # explicit `--resume <id>` after `--` still reaches the launcher, which then leaves the marker where it is.
         # The launcher passes on only a job id of the shape and a note without control characters, and otherwise
         # starts an ordinary launch: this line says no more than that, and never prints the marker's own text raw.
-        job = str(kept.get("job") or "")
-        if not last_session.fresh_text_ok(job, str(kept.get("note") or "")):
+        job, note = last_session.fresh_fields(kept)
+        if not last_session.fresh_text_ok(job, note):
             job = ""
         starts = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), os.path.expanduser("~")) if d]
         start = next((d for d in starts if own_dir(d)), None)
