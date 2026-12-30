@@ -221,9 +221,10 @@ InterWeave's bridge evidence on its main before W9 (#901, open). D1 to D8 (§11)
 precondition 3), `upgrade fabric` moves an account only as far as that pin
 (`control/upgrade.py`, `operator_checkout.engine_plan`). While it is in force, every distribution
 of this plan (W1 to W5 at G1, W7 at G2, W8 at G4, W9 at T+35, and every rollback row's revert)
-moves `engine-ref` to the merge commit first, and its read-back includes the pin. Who commits
-`engine-ref`, and on whose word, is still open in ADR-045; once it is settled, D6 names that
-commit's word for T+35 and the revert, and "nothing is committed except the pin" (§2) means
+moves `engine-ref` to the merge commit first, and its read-back includes the pin. fabric-coordinator
+commits `engine-ref`, in a one-file operator pull request under the class `engine-pin`, which arms
+without the owner's word (ADR-045 §5 rule 8, A 2026-12-30); the pin's pull request needs no word
+beyond D6's for the engine merge it follows, at T+35 and for a revert, and "nothing is committed except the pin" (§2) means
 `release.json` and, where in force, `engine-ref`. Whether it is
 in force is read before G1's first distribution and again at G5. Separately, once step D has
 removed `operator/` from the engine, `fabric-managed install` needs `--operator-sha`
