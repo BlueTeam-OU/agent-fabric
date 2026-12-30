@@ -412,7 +412,12 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
     goal = "origin/main" if verdict.target == "origin/main" else f"the operator's pin {verdict.target[:12]}"
     if os.environ.get("AGENT_FABRIC_ALLOW_STALE") == "1":
         say(f"launch: WARNING — agent-fabric is {behind} commit(s) behind {goal}; launching anyway (AGENT_FABRIC_ALLOW_STALE=1).")
-    elif (passes := pulled_passes())[0] >= MAX_PULL_PASSES:
+    elif (passes := pulled_passes())[0] >= MAX_PULL_PASSES and os.environ.get("AGENT_FABRIC_PULLED") \
+            and not re.fullmatch(r"[1-9][0-9]{0,2}(:[0-9a-f]{40})?", os.environ["AGENT_FABRIC_PULLED"]):
+        die(f"agent-fabric at {fabric_root} is {behind} commit(s) behind {goal}, and AGENT_FABRIC_PULLED="
+            f"{os.environ['AGENT_FABRIC_PULLED'][:60]!r} cannot be read as <pulls>:<commit>; not pulling.\n"
+            "  Unset it (a session started by an older launcher left it) and relaunch.")
+    elif passes[0] >= MAX_PULL_PASSES:
         die(f"agent-fabric at {fabric_root} is still {behind} commit(s) behind {goal} after {passes[0]} pull(s) "
             f"(the last reached {passes[1][:12] or 'an unrecorded commit'}); not relaunching again.\n"
             f"  Look at the checkout: git -C \"{fabric_root}\" status")
@@ -629,13 +634,9 @@ def relaunch_fresh(resume: str, nxt: list[str], base: dict, fabric_root: str, cw
 FRESH_NOTE_AT_START = ""
 
 
-# jobsparts' ids are j<number>. A job or note read from restart.json reaches a jobs.py command line and an environment
-# value, where a NUL byte is a ValueError the launcher does not catch: refused in words, with the marker left.
-JOB_ID = re.compile(r"(j[0-9]{1,9})?")
-
-
 def marker_text_ok(job: str, note: str) -> bool:
-    return JOB_ID.fullmatch(job) is not None and not any(ord(c) < 32 or ord(c) == 127 for c in note)
+    from fabric_launcher.session import last_session
+    return last_session.fresh_text_ok(job, note)
 
 
 def keep_fresh_intent(stopped: str) -> str:
@@ -707,6 +708,17 @@ def restart(state_dir: str, started: int, opening: bool, status: int, orig_args:
             fabric_root: str, cwd: str) -> None:
     marker = f"{state_dir}/restart.json"
     if not os.path.isfile(marker):
+        return
+    try:
+        with open(marker, encoding="utf-8") as fh:
+            held = json.load(fh)
+    except (OSError, ValueError):
+        held = None
+    if isinstance(held, dict) and "session" in held:
+        # The fresh start keep_fresh_intent wrote: not this session's decision to obey (fabric-fresh's marker names no
+        # session), and not ours to delete: a --help, -p or --resume launch that ran a session would otherwise end by
+        # removing it, and fabric-resume would reopen the finished job's conversation (round 1 of #967). It leaves with
+        # the plain start that takes it. Any launcher alive on the account reads it the same way, so none obeys it.
         return
     resume = read_restart(marker, started, f"{state_dir}/binding.json",
                           os.environ.get("AGENT_FABRIC_RESTART_WAIT_S") or str(RESTART_WAIT_S))
@@ -1142,8 +1154,8 @@ def launch(argv: list[str]) -> int:
     # it, are no longer the relaunch that restart() asked for.
     env.pop(RESTARTING, None)
     # AGENT_FABRIC_PULLED guards the relaunches after a pull (at most MAX_PULL_PASSES) (keep_fabric_current). Past that check it has
-    # done its work; left in the session's environment it makes every later launch from the session, and every
-    # test run in it, refuse a checkout that is behind instead of pulling.
+    # done its work; left in the session's environment it spends the pull bound of every later launch from the session, and of every
+    # test run in it, which then refuses a checkout that is behind instead of pulling.
     env.pop("AGENT_FABRIC_PULLED", None)
     try:
         status = run_session(cmd)

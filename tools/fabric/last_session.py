@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from typing import NamedTuple
 
 # The harness's session id; tools/fabric/control/sessions.py SESSION_ID is the same pattern. Anything else in a binding is no
@@ -128,3 +129,12 @@ def kept_fresh(session: object, state_dir: str) -> dict | None:
     if isinstance(marker, dict) and marker.get("fresh") is True and marker.get("session") == session:
         return marker
     return None
+
+
+# jobsparts' ids are j<number>. A job or note read from restart.json reaches a jobs.py command line, an environment value
+# and a terminal: a NUL byte is a ValueError the launcher does not catch, and a C0, C1 or DEL byte is a control sequence.
+_JOB_ID = re.compile(r"(j[0-9]{1,9})?")
+
+
+def fresh_text_ok(job: str, note: str) -> bool:
+    return _JOB_ID.fullmatch(job) is not None and not any(unicodedata.category(c) == "Cc" for c in note)

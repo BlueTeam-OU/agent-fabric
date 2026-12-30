@@ -257,6 +257,13 @@ def main() -> int:
             r = run("--print")
             check(f"positive control: {label} marker is today's behaviour, the session resumed",
                   r.returncode == 0 and f"--resume {SID}" in r.stdout and "finished its job" not in r.stdout, r.stdout + r.stderr)
+        for label, doc in (("a job that is not a job id", {**kept, "job": "--help"}), ("an escape byte in the job", {**kept, "job": "j1\x1b[2J"}),
+                           ("a C1 byte in the note", {**kept, "note": "x\u009b"})):
+            keep(doc)
+            r = run("--print")
+            check(f"{label}: started fresh, not resumed, the marker's text never printed",
+                  r.returncode == 0 and "--resume" not in r.stdout and "starting a fresh session fresh" in r.stdout
+                  and "--help" not in r.stdout and "\x1b" not in r.stdout, r.stdout + r.stderr)
         keep(None)
         r = run("--print")
         check("…and with no marker, today's behaviour", r.returncode == 0 and f"--resume {SID}" in r.stdout, r.stdout + r.stderr)

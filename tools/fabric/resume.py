@@ -407,7 +407,11 @@ def plan() -> tuple[list[str], str, str]:
         # The launcher kept the fresh start a refused relaunch of a finished job lost (2026-12-09: j395 reopened where j397 was
         # wanted). The launcher reads the marker and starts the job in its own copy; this only must not say --resume. An
         # explicit `--resume <id>` after `--` still reaches the launcher, which then leaves the marker where it is.
+        # The launcher passes on only a job id of the shape and a note without control characters, and otherwise
+        # starts an ordinary launch: this line says no more than that, and never prints the marker's own text raw.
         job = str(kept.get("job") or "")
+        if not last_session.fresh_text_ok(job, str(kept.get("note") or "")):
+            job = ""
         starts = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), os.path.expanduser("~")) if d]
         start = next((d for d in starts if own_dir(d)), None)
         if start is None:

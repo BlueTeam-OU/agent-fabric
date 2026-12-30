@@ -118,6 +118,9 @@ def main() -> int:
         for bound in (None, "", "../../etc/passwd", SID + "\n", 5):
             check(f"a binding of {bound!r} has no kept start", ls.kept_fresh(bound, state) is None)
         drop("restart.json")
+        for job, note, want in (("j1", "ok", True), ("", "", True), ("--help", "", False), ("j1\x00", "", False), ("j1", "a\x00b", False),
+                                ("j1", "a\u009bb", False), ("j1", "a\x7fb", False), ("j", "", False), ("j1\u00b2", "", False)):
+            check(f"fresh_text_ok({job!r}, {note!r}) is {want}", ls.fresh_text_ok(job, note) is want)
 
         for label, bound in (("no session", None), ("an empty session", ""), ("a session that is a path", "../../etc/passwd"),
                              ("a session with a trailing newline", SID + "\n"), ("a number", 5), ("a too short id", "abc")):

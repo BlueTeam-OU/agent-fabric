@@ -1481,6 +1481,7 @@ print("a" * 40, "b" * 40)
             for label, args_, doc in (
                     ("--print", ("--print",), kept),
                     ("--help", ("--help",), kept),
+                    ("--version", ("--provider", "openrouter", "--version"), kept),
                     ("a launch with its own prompt", ("--provider", "openrouter", "-p", "say hi"), kept),
                     ("fresh as a string", ("--provider", "openrouter"), {**kept, "fresh": "true"}),
                     ("a marker naming no session", ("--provider", "openrouter"), {k: v for k, v in kept.items() if k != "session"}),
@@ -1491,8 +1492,15 @@ print("a" * 40, "b" * 40)
                 check(f"{label}: the kept fresh start is not taken",
                       "fresh, not resuming" not in out and "started this one fresh" not in out and "Traceback" not in out,
                       f"rc={rc}\n{out}")
-                if args_ == ("--print",):
-                    check("…--print leaves the marker on disk", os.path.exists(f"{agent_dir}/restart.json"))
+                if "session" in doc:
+                    # A launch that runs a session ends in restart(), which removed any marker it did not obey (round 1 of
+                    # #967: fabric-resume then reopened the finished job).
+                    check(f"…and the marker is still on disk after it ({label})", os.path.exists(f"{agent_dir}/restart.json"),
+                          f"rc={rc}\n{out}")
+            for label, doc in (("a C1 control character in the note", {**kept, "note": "a\u009b31mb"}),):
+                write_kept(doc)
+                rc, out = runa("--provider", "openrouter")
+                check(f"{label}: not taken", "fresh, not resuming" not in out and "started this one fresh" not in out, f"rc={rc}\n{out}")
             rm(f"{agent_dir}/restart.json")
             binding(project="gzapp")
             put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"

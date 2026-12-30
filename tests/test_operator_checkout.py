@@ -744,6 +744,7 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
                 said, raised = self.run_it(f, AGENT_FABRIC_PULLED=bad)
                 self.assertIsInstance(raised, launch.Refused)
                 self.assertEqual(f.head(), before)
+                self.assertIn("cannot be read", str(raised))
 
     def test_a_pull_that_leaves_head_unmoved_is_refused_not_relaunched(self):
         f = Fx(self)
