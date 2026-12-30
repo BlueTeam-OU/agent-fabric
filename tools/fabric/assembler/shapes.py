@@ -418,13 +418,15 @@ MIN_UNIT = 24
 _FOOTER = re.compile(r"^\*(?:References|Anchors|Observed)\b")
 _LABEL = re.compile(r"^\*\*[^*]+\*\*:?$")
 _LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
-_BULLET = re.compile(r"^[-*+]\s+")
 
 
 def _opens_list(line: str) -> bool:
-    """A lead-in line ("Steps:", "**Why:**") that a list follows with no blank line between. A re-wrap puts a number and a
-    stop ("34. Then") at the head of a line of a running paragraph, never after a colon; a bullet is no re-wrap's product."""
-    return line.endswith(":") or bool(_LABEL.match(line))
+    """Whether a list item may follow `line` with no blank line between: it is a lead-in ("Steps:", "**Why:**") or a finished
+    sentence. A re-wrap breaks a sentence anywhere inside it, so a line that does not end one never has an item after it ("the
+    slice\n- it never writes", "to\n34. Then" are one sentence)."""
+    return line.endswith((":", ".", "!", "?")) or bool(_LABEL.match(line))
+
+
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])")
 
@@ -451,13 +453,14 @@ def section_units(text: str) -> list[str]:
             found.append(line)
         elif not line:
             flush()
-        # A marker opens a unit only at the start of a block or inside a list, a table row only at the start of one or
-        # inside a table: a re-wrap may put "34. Then" or "| x" at the head of a line of a running paragraph.
+        # A list marker opens a unit at the start of a block, inside a list, or after a lead-in or a finished sentence
+        # (_opens_list); a table row at the start of a block or inside a table. Elsewhere it is a re-wrap's line break inside
+        # a sentence ("to\n34. Then", "slice\n- it never", "found\n| x"), and the paragraph runs on.
         elif line.startswith("|") and (not paragraph or in_table):
             flush()
             found.append(line)
             in_table = True
-        elif _LIST_MARK.match(line) and (not paragraph or in_list or _BULLET.match(line) or _opens_list(paragraph[-1])):
+        elif _LIST_MARK.match(line) and (not paragraph or in_list or _opens_list(paragraph[-1])):
             flush()
             paragraph.append(_LIST_MARK.sub("", line))
             in_list = True

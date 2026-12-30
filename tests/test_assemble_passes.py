@@ -1020,6 +1020,8 @@ def test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit(_tmp: 
     one = "The count went from twelve to 34. Then the review ran again and found | nothing more to say here."
     assert shapes.section_units(one.replace("to 34.", "to\n34.")) == shapes.section_units(one)
     assert shapes.section_units(one.replace("found |", "found\n|")) == shapes.section_units(one)
+    dash = "The guard reads the history of the slice - it never writes a commit of its own, and says so."
+    assert shapes.section_units(dash.replace("slice -", "slice\n-")) == shapes.section_units(dash) != []
 
 
 def test_a_list_straight_under_a_lead_in_line_is_a_unit_per_item(_tmp: str) -> None:
