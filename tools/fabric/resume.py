@@ -19,6 +19,10 @@ cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
 path's relaunch made first-class).
 
+A fresh start the launcher kept (restart.json, fresh true and naming the binding's session: a relaunch of a finished job was
+refused) is started fresh for its job, never resumed, and said; the launcher takes the marker. fabric-fresh's own marker names
+no session and is not this.
+
 NEVER A SECOND SESSION (docs/fleet-deck/tab-states.md, "What must hold
 whatever the deck does"). It refuses to start any session, resumed or
 fresh, while another one could be running on the account:
@@ -398,6 +402,23 @@ def plan() -> tuple[list[str], str, str]:
     # The session is the one last_session reads, the launcher's too: the two must not name different sessions. Whether it was
     # interrupted does not matter here: an explicit resume resumes it either way.
     session = last_session.read(binding.session, identity.agent_state_dir()).session
+    kept = last_session.kept_fresh(session, identity.agent_state_dir())
+    if kept is not None:
+        # The launcher kept the fresh start a refused relaunch of a finished job lost (2026-12-09: j395 reopened where j397 was
+        # wanted). The launcher reads the marker and starts the job in its own copy; this only must not say --resume. An
+        # explicit `--resume <id>` after `--` still reaches the launcher, which then leaves the marker where it is.
+        # The launcher passes on only a job id of the shape and a note without control characters, and otherwise
+        # starts an ordinary launch: this line says no more than that, and never prints the marker's own text raw.
+        job, note = last_session.fresh_fields(kept)
+        if not last_session.fresh_text_ok(job, note):
+            job = ""
+        starts = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), os.path.expanduser("~")) if d]
+        start = next((d for d in starts if own_dir(d)), None)
+        if start is None:
+            raise Refused(f"session {session} finished its job and a fresh start is kept, but none of {', '.join(starts)} is a "
+                          "directory this account owns, so there is nowhere to start")
+        return [], start, (f"session {session} finished its job and its fresh relaunch was refused (restart.json); starting "
+                           + (f"job {job}" if job else "a fresh session") + f" fresh in {start}, not resuming it")
     transcript = transcript_of(session)
     home = os.path.expanduser("~")
     names = cwds_of(transcript) if transcript else []
