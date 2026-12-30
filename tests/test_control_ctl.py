@@ -335,6 +335,43 @@ class Tables(unittest.TestCase):
             ctl.parse_args(["all", "status", "--by", "day"])
         self.assertEqual(ctl.parse_args(["a", "tokens", "--by=day"])["by"], "day")
 
+    def test_tokens_by_cache_sums_the_split_per_login_and_per_account_and_a_missing_count_is_a_dash(self):
+        expected = placed("a", "b", "c")
+
+        def claude(n, rd, wr, w5, w1, un, cold, ceq, inp=0):
+            return {"requests": n, "input": inp, "cache_write": wr, "cache_read": rd, "output": 1, "equiv": 1, "cache_hit": None,
+                    "cache_write_5m": w5, "cache_write_1h": w1, "cache_write_unsplit": un, "cold_requests": cold, "cold_equiv": ceq}
+
+        def tok(series):
+            return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": claude(1, 0, 0, 0, 0, 0, 0, 0),
+                    "broker": claude(0, 0, 0, 0, 0, 0, 0, 0), "days_series": series, "concurrency": {"hours": [], "peak_per_minute": 0}}
+
+        def day(d, acct, c):
+            return {"day": d, "account": acct, "claude": c, "broker": claude(0, 0, 0, 0, 0, 0, 0, 0)}
+
+        def treply(login, t):
+            return reply(login, "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})
+        split = day("2026-09-17", "sign-in:aaa", claude(4, 900, 100, 60, 30, 10, 1, 125))
+        later = day("2026-09-18", "sign-in:aaa", claude(2, 300, 100, 40, 40, 20, 1, 125, inp=100))
+        no_split = claude(1, 0, 7, 0, 0, 0, 0, 0)
+        for k in ("cache_write_5m", "cache_write_1h", "cache_write_unsplit", "cold_requests", "cold_equiv"):
+            del no_split[k]
+        rs = ctl.rows(expected, [treply("a", tok([split, later])), treply("b", tok([day("2026-09-18", "sign-in:aaa", claude(3, 1, 1, 0, 0, 1, 3, 10))])),
+                                 treply("c", tok([day("2026-09-18", "unknown", no_split), day("2026-09-19", "unknown", claude(1, 0, 7, 7, 0, 0, 1, 9))]))])
+        out = ctl.table("tokens", rs, "cache")
+        # a: 1200 read of 1400 (1200 + 200 written + 100 input = 1500) = 80%; the split adds to the write: 100 + 70 + 30 = 200
+        self.assertRegex(out, re.compile(r"^a\s+6\s+80%\s+200\s+100\s+70\s+30\s+2\s+250$", re.M), out)
+        self.assertRegex(out, re.compile(r"^b\s+3\s+50%\s+1\s+0\s+0\s+1\s+3\s+10$", re.M), "an unsplit record counts to unsplit, and a request with no read is cold")
+        self.assertRegex(out, re.compile(r"^c\s+2\s+0%\s+14\s+-\s+-\s+-\s+-\s+-$", re.M), "a count one day did not carry is a dash for the sum, never a zero")
+        self.assertRegex(out, re.compile(r"^sign-in:aaa\s+9\s+.*\s+a,b$", re.M), "the account sums its logins")
+        self.assertRegex(out, re.compile(r"^unknown\s+2\s+0%\s+14\s+-", re.M))
+        self.assertIn("logins: 3 of 3 answered", out)
+        old = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": claude(1, 0, 0, 0, 0, 0, 0, 0), "broker": claude(0, 0, 0, 0, 0, 0, 0, 0)}
+        rs = ctl.rows(placed("a", "c"), [treply("a", tok([split])), treply("c", old)])
+        ctl.mark_unknown_tokens(rs)
+        self.assertRegex(ctl.table("tokens", rs, "cache"), re.compile(r"^c\s+unknown \(its control agent predates", re.M))
+        self.assertEqual(ctl.parse_args(["a", "tokens", "--by=cache"])["by"], "cache")
+
     def test_tokens_by_tables_survive_huge_numbers_and_never_send_reply_text_to_the_terminal(self):
         expected = placed("a")
 

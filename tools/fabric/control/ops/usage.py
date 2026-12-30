@@ -3,10 +3,12 @@ A part of the ops package, whose __init__.py is the contract every
 extractor here keeps."""
 from __future__ import annotations
 
+import bisect
 import errno
 import fcntl
 import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -480,6 +482,26 @@ def cache_hit(u: Mapping[str, float]) -> float | None:
 AccountAt = Callable[[float], str]
 UNKNOWN_ACCOUNT = "unknown"
 _CACHE_COUNTS = ("cache_write_5m", "cache_write_1h", "cache_write_unsplit", "cold_requests")
+TIER_COUNTS = ("requests", "input", "output", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit")
+MAX_TIER_MODELS = 64
+MAX_TIER_EDGES = 8
+
+
+def clean_tiers(asked: Any) -> dict[str, list[float]]:
+    """The price-tier thresholds a caller asked the counts to be split at, {model: [prompt tokens, ascending]}. The prices are
+    the caller's (a price change must not need an upgrade of every account): this only splits. What is not a model name with
+    one to MAX_TIER_EDGES strictly ascending positive finite numbers is left out, so that model is answered unsplit and the
+    caller, finding no split, says unpriced; never a guess at what was meant."""
+    if not isinstance(asked, dict):
+        return {}
+    out: dict[str, list[float]] = {}
+    for model, edges in asked.items():
+        ok = (isinstance(model, str) and model and len(out) < MAX_TIER_MODELS and isinstance(edges, list) and 1 <= len(edges) <= MAX_TIER_EDGES
+              and all(isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e) and e > 0 for e in edges)
+              and all(a < b for a, b in zip(edges, edges[1:])))
+        if ok:
+            out[model] = list(edges)
+    return out
 
 
 def cache_write_split(cc: Any, total: float | int) -> tuple[float | int, float | int, float | int]:
@@ -499,8 +521,9 @@ class Series:
     the counts; and, apart from the account, when the login worked (the hours it made a request in, its peak in
     one minute). Counts only."""
 
-    def __init__(self, account_at: AccountAt | None) -> None:
+    def __init__(self, account_at: AccountAt | None, tiers: Mapping[str, list[float]] | None = None) -> None:
         self.account_at = account_at or (lambda ts: UNKNOWN_ACCOUNT)
+        self.tiers = tiers or {}
         self.cells: dict[tuple[str, str, str], dict[str, Any]] = {}
         self.hours: set[str] = set()
         self.minutes: dict[str, int] = {}
@@ -513,6 +536,8 @@ class Series:
         c["requests"] += 1
         for k, v in req.items():
             c[k] += v
+        if model in self.tiers:
+            self._tier_add(c, model, req, split)
         c["cache_write_5m"], c["cache_write_1h"], c["cache_write_unsplit"] = (
             c["cache_write_5m"] + split[0], c["cache_write_1h"] + split[1], c["cache_write_unsplit"] + split[2])
         if not req["cache_read"]:
@@ -522,9 +547,23 @@ class Series:
         self.hours.add(stamp[:13])
         self.minutes[stamp[:16]] = self.minutes.get(stamp[:16], 0) + 1
 
+    def _tier_add(self, c: dict[str, Any], model: str, req: Mapping[str, float], split: tuple[float, float, float]) -> None:
+        # The price tier is decided per request, from its whole prompt (what the model read: fresh input, cache write and cache
+        # read), so a day's sums cannot say which tier a request fell in: the counts are kept apart per tier, the one the
+        # caller's thresholds name. A prompt equal to a threshold is in that threshold's tier ("up to 100K").
+        edges = self.tiers[model]
+        buckets = c.setdefault("_tiers", [{k: 0 for k in TIER_COUNTS} for _ in range(len(edges) + 1)])
+        b = buckets[bisect.bisect_left(edges, req["input"] + req["cache_write"] + req["cache_read"])]
+        b["requests"] += 1
+        for k, v in (("input", req["input"]), ("output", req["output"]), ("cache_read", req["cache_read"]),
+                     ("cache_write_5m", split[0]), ("cache_write_1h", split[1]), ("cache_write_unsplit", split[2])):
+            b[k] += v
+
     @staticmethod
     def _finish(c: Mapping[str, Any]) -> dict[str, Any]:
-        out = {k: v for k, v in c.items() if k != "_cold"}
+        out = {k: v for k, v in c.items() if k not in ("_cold", "_tiers")}
+        if "_tiers" in c:
+            out["tiers"] = c["_tiers"]
         out["equiv"] = equivalent(out)
         out["cache_hit"] = cache_hit(out)
         out["cold_equiv"] = equivalent(c["_cold"])
@@ -692,7 +731,7 @@ TOO_LARGE = "too-large"
 
 
 def fit(result: dict[str, Any]) -> None:
-    """Keep the reply inside REPLY_BUDGET: first the per-model detail of each day (the `--by` tables read none of it), then, if that
+    """Keep the reply inside REPLY_BUDGET: first the per-model detail of each day (only `--usd` reads it, and then says unknown), then, if that
     is not enough, the day series and the hours, which then read `too-large`: said, never absent, so a caller does not take a
     login that worked for one that did nothing. What the op answered before the series is never what is dropped."""
     def size() -> int:
@@ -709,14 +748,15 @@ def fit(result: dict[str, Any]) -> None:
         result["concurrency"] = TOO_LARGE
 
 
-def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None = None, state: str | None = None) -> dict:
+def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None = None, state: str | None = None,
+           tiers: Mapping[str, list[float]] | None = None) -> dict:
     """The models' tokens from the session transcripts and, with `state` (the login's state directory), the
     dispatch ledger's beside them (ledger_tokens). Without `state` the ledger is not read: a caller that names
     no state directory is not handed whatever the account running it has. `codex` is the Codex provider's own
     path (codex_stats.py): the ledger's Codex rows (with `state`) and the login's Codex session logs, per ChatGPT
     account, UTC day and model; always present, `no-records` when there is nothing."""
     entries = account_log.read(state) if state is not None else None
-    result = _transcript_tokens(home, days, now, account_log.account_at(entries))
+    result = _transcript_tokens(home, days, now, account_log.account_at(entries), tiers)
     if result.get("status") == "ok":
         # What the per-day split rests on; `entries` None is a log that could not be read (every day `unknown`), [] none yet.
         result["account_log"] = {"status": "unreadable" if state is not None and entries is None else "ok" if state is not None else "not-read",
@@ -743,7 +783,8 @@ def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None
     return result
 
 
-def _transcript_tokens(home: str | None, days: float, now: float | None, account_at: AccountAt | None = None) -> dict:
+def _transcript_tokens(home: str | None, days: float, now: float | None, account_at: AccountAt | None = None,
+                       tiers: Mapping[str, list[float]] | None = None) -> dict:
     home = os.path.expanduser("~") if home is None else home
     now = time.time() * 1000 if now is None else now
     since = now - days * 86400000
@@ -751,7 +792,7 @@ def _transcript_tokens(home: str | None, days: float, now: float | None, account
     if files is None:
         return {"status": "no-records", "days": days}
     models: dict[str, dict[str, Any]] = {}
-    series = Series(account_at)
+    series = Series(account_at, tiers)
     kinds = {"session": 0, "subagent": 0}
     seen: set[str] = set()
     read = 0

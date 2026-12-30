@@ -998,3 +998,26 @@ and j1621.
 What changed: the `clone` action, built in #420, gains its §2 row, which says what `control/clone.py` does and what bootstrap relies on of it (review F4 of #420; bootstrap.py's "relied on" list names `control/clone.py` since 2f01bbfcb). The row lists the four statuses `clone.py` returns: `cloned`, `present`, `failed`, and `refused` for a bad argument or an id the registry holds no remote for. An id a project was renamed from (`renamed_from`) is read as the project it became, through `workingcopy.canonical_project`, and cloned under the current id, the only one anything emits. Rules 3 and 12 still name neither its one argument nor its budget; that stays open. `job-state` now answers `closed` for a job that is done or dropped, and `absent` to an asker that is not its request's sender, whether the job exists or not (review F8 and F9 of #527, F3 of #957; the owner chose to narrow the answer, 2026-12-28; code by python-dev-03, e56e98ed3).
 
 Why: rule 4 admits a public op only when its answer is nothing a relay-token holder could not already obtain. The 2026-11-09 reasons did not hold. The done-from-dropped reason said the REPLY that closes a request's job is on the channel, but a drop needs only an earlier answer to the request (`needs.py`, `settle.py`) and `done` needs none. The existence reason said `jobs` shows every id below its highest as used, but `jobs` lists open ids only (j10 done, j9 open: `job-state j10` was refused, `j11` `absent`). So the answer was narrowed instead of the test: `closed` tells a blocker what it needs (done and dropped both clear a `job:` blocker, `jobsparts/blockers.py`), and `absent` for every job that is not the asker's tells nothing. `blockers.py` still reads `done` and `dropped` from a peer whose control agent is not upgraded.
+
+### Amendment 2026-12-29 — The tokens read splits its counts at the caller's price tiers
+
+`fabric-ctl tokens --usd` (#935) prices each model's counts at API list
+prices from `routing/model-prices.json`, in ctl, so a price change needs
+no upgrade of every account. A model priced by prompt size needs its
+counts split at the price table's thresholds, which only the op can do
+from the transcripts. The op therefore takes a second argument,
+`args.tiers`, `{model: [prompt-size thresholds]}`, which ctl sends only
+on a `--usd` run; the op only splits and never prices. Rule 3's closed
+argument list names it with the bounds `ops/usage.py` `clean_tiers`
+holds: at most 64 models, 1 to 8 thresholds each, strictly ascending,
+positive and finite. Anything else is dropped, never guessed at, and the
+model is answered unsplit, which ctl then reports unpriced. The §2
+`tokens` row names what comes back: each day's counts for a model that
+was sent thresholds carry `tiers`, one bucket per price tier, ascending,
+one more than the thresholds, each request in the tier its whole prompt
+(input, cache write and cache read) falls in, a prompt equal to a
+threshold in that threshold's tier, with the bucket's requests, input,
+output, cache read and the three cache-write counts (`ops/usage.py`
+`Series._finish`). Asked by the
+review of #935 (findings F3 and F9); built by python-dev in #935 (j226);
+recorded by fabric-coordinator, job j1635.
