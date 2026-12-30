@@ -482,6 +482,13 @@ stays outside `ci-ok`), and is filed at the next 17:00 UTC read whatever
 else is open for the stripped run. j80 (from develop-qzapp/user j1037,
 REQUEST 01a24d81).
 
+### Amendment 2026-12-25 — ci-ok needs the authority job, and the repository has one secret
+
+agent-fabric ADR-045 rule 7 (A 2026-12-25) moved CI's read of the operator repository out of `guards-and-suites` into
+a job of its own, `authority`, which runs none of the branch's code. `ci-ok` needs that job, or the authority and
+signing gate would stop being required. The settings row also said the repository has no secrets. It has had one since
+step D, `OPERATOR_DEPLOY_KEY`, an Actions and a Dependabot secret, and it is now referenced by `authority` alone (j452).
+
 ### Amendment 2026-12-28 — A scheduled-red job is closed by done or dropped, and §6 says so
 
 What changed: the 2026-11-21 and 2026-12-12 notes said scheduled-red files nothing while a job for the red is "open", the first adding "in any state". `tools/fabric/github/scheduled_red.py` counts a job as open in any state but `done` or `dropped`: `done` or `dropped` closes it. A red that comes after a job was dropped, whatever the reason for the drop, files a new job, and so does one after a job is done. Every other state keeps the red covered.
