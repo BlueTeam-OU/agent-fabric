@@ -720,8 +720,8 @@ def report(run: Run) -> int:
             print(f"  {row['slice']}: memory {row['memory']!r} (agent {row['agent']}): {row['breaks']} break(s) in {row['title']!r}"
                   + (" [re-homed: not holdable]" if row["slice"] in rehomed else ""), file=sys.stderr)
     if run.superseded_harvests:
-        print("\nSUPERSEDED HARVESTS (a memory whose text is a section a correction replaced, in this run or an earlier "
-              "one; not written — update or delete the memory):", file=sys.stderr)
+        print("\nSUPERSEDED HARVESTS (a memory whose text is, or carries a sentence of, an earlier text of a section: a "
+              "correction replaced it, or a later commit edited or removed it; not written — update or delete the memory):", file=sys.stderr)
         for note in run.superseded_harvests:
             print(f"  {note}", file=sys.stderr)
     if run.reharvested_replaced:
