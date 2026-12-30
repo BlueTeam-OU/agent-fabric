@@ -78,7 +78,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             launch-provider.json), on a relaunch routing/profiles.json's
             agent layer (resume.py, or AGENT_FABRIC_RESUME_PROFILES); writes
             $STATE_DIR/launch-prompt.md (launch_prompt.py),
-            $STATE_DIR/launch-locale.json (launch_locale.py; for --print and
+            $STATE_DIR/restart.json (back, for a fresh relaunch a refusal stopped: fresh, job, note, session; consumed by the next plain
+            start, here or in fabric-resume), $STATE_DIR/launch-locale.json (launch_locale.py; for --print and
             --help too),
             ${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json (onboarding, plain
             claude and the gateway path, which also approves the local key
@@ -293,6 +294,7 @@ import importlib.util
 import json
 import os
 import pwd
+import re
 import shutil
 import signal
 import sys
@@ -383,8 +385,10 @@ def pulled_passes() -> tuple[int, str]:
     raw = os.environ.get("AGENT_FABRIC_PULLED", "")
     if not raw:
         return 0, ""
-    n, _, sha = raw.partition(":")
-    return (int(n), sha) if n.isdigit() and int(n) > 0 else (MAX_PULL_PASSES, "")
+    # fullmatch on ASCII classes, not str.isdigit(): "²" is a digit to isdigit() and a ValueError to int(), and an
+    # environment variable is read here before anything can refuse it in words.
+    m = re.fullmatch(r"([1-9][0-9]{0,2})(?::([0-9a-f]{40}))?", raw)
+    return (int(m.group(1)), m.group(2) or "") if m else (MAX_PULL_PASSES, "")
 
 
 def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
@@ -625,10 +629,21 @@ def relaunch_fresh(resume: str, nxt: list[str], base: dict, fabric_root: str, cw
 FRESH_NOTE_AT_START = ""
 
 
+# jobsparts' ids are j<number>. A job or note read from restart.json reaches a jobs.py command line and an environment
+# value, where a NUL byte is a ValueError the launcher does not catch: refused in words, with the marker left.
+JOB_ID = re.compile(r"(j[0-9]{1,9})?")
+
+
+def marker_text_ok(job: str, note: str) -> bool:
+    return JOB_ID.fullmatch(job) is not None and not any(ord(c) < 32 or ord(c) == 127 for c in note)
+
+
 def keep_fresh_intent(stopped: str) -> str:
     """Write the fresh marker back for a refused "fresh[:<job>]" relaunch. Returns the line to say, "" when it is
     not kept; a marker that cannot be written leaves what the refusal already says."""
     job = stopped.partition(":")[2]
+    if not marker_text_ok(job, " ".join(FRESH_NOTE_AT_START.split())):
+        return ""
     try:
         session = identity_module.binding_record(identity_module.current_agent()).session
         state = identity_module.agent_state_dir()
@@ -670,13 +685,17 @@ def fresh_written_back(state_dir: str, session: object, args: list[str], orig_ar
     if not wants_opening(args):
         say("launch: a fresh start is kept for this session, but this launch carries its own prompt; leaving it.")
         return
+    job = str(m.get("job") or "").replace(":", "")
+    note = " ".join(str(m.get("note") or "").split())[:300]
+    if not marker_text_ok(job, note):
+        say("launch: the kept fresh start in restart.json names a job or note this launcher will not pass on; leaving it, "
+            "and starting as an ordinary launch.")
+        return
     try:
         os.remove(marker)
     except OSError as exc:
         say(f"launch: could not take the kept fresh start ({exc.strerror}); not starting it.")
         return
-    job = str(m.get("job") or "").replace(":", "")
-    note = " ".join(str(m.get("note") or "").split())[:300]
     say(f"launch: session {session} finished its job and its fresh relaunch was refused; starting "
         + (f"job {job}" if job else "a fresh session") + " fresh, not resuming it.")
     base = {k: v for k, v in os.environ.items() if k != "AGENT_FABRIC_PULLED"}
@@ -1122,7 +1141,7 @@ def launch(argv: list[str]) -> int:
     # Every refusal is behind us: the session starts, and it, and a restart of
     # it, are no longer the relaunch that restart() asked for.
     env.pop(RESTARTING, None)
-    # AGENT_FABRIC_PULLED guards the one relaunch after a pull (keep_fabric_current). Past that check it has
+    # AGENT_FABRIC_PULLED guards the relaunches after a pull (at most MAX_PULL_PASSES) (keep_fabric_current). Past that check it has
     # done its work; left in the session's environment it makes every later launch from the session, and every
     # test run in it, refuse a checkout that is behind instead of pulling.
     env.pop("AGENT_FABRIC_PULLED", None)

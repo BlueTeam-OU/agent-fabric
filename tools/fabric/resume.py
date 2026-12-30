@@ -19,6 +19,10 @@ cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
 path's relaunch made first-class).
 
+A fresh start the launcher kept (restart.json, fresh true and naming the binding's session: a relaunch of a finished job was
+refused) is started fresh for its job, never resumed, and said; the launcher takes the marker. fabric-fresh's own marker names
+no session and is not this.
+
 NEVER A SECOND SESSION (docs/fleet-deck/tab-states.md, "What must hold
 whatever the deck does"). It refuses to start any session, resumed or
 fresh, while another one could be running on the account:

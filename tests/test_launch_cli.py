@@ -659,8 +659,8 @@ def main() -> int:
             out = out_of("--provider", "anthropic", "--channels", "server:x", "--version")
             check("a caller's own --channels is stamped as the channel and its source, never as the plugin's",
                   "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL=caller" in out and "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE=caller" in out, out)
-            # The marker is the loop guard of the one relaunch after a pull; a session that carries it refuses
-            # every later launch that finds the checkout behind, instead of pulling.
+            # The marker is the loop guard of the relaunches after a pull; a session that carries it would pull again
+            # (up to the bound) on a later launch that finds the checkout behind, so the child must not carry it.
             out = out_of("--provider", "anthropic", "--version", AGENT_FABRIC_PULLED="1")
             check("the pulled marker ends at the launch that read it: the child does not carry it",
                   has(r"^CLAUDE-ENV:AGENT_FABRIC_PULLED=$", out) and "CLAUDE-EXECCED" in out, grep("PULLED", out))
@@ -1477,6 +1477,22 @@ print("a" * 40, "b" * 40)
             check("an explicit --resume overrides the kept marker: resumed as asked, no fresh start",
                   rc == 0 and "--resume someid-1234" in out and "fresh, not resuming" not in out
                   and "started this one fresh" not in out, f"rc={rc}\n{out}")
+            # What leaves the kept marker alone (a launch that asks for something else, or a marker that is not the launcher's).
+            for label, args_, doc in (
+                    ("--print", ("--print",), kept),
+                    ("--help", ("--help",), kept),
+                    ("a launch with its own prompt", ("--provider", "openrouter", "-p", "say hi"), kept),
+                    ("fresh as a string", ("--provider", "openrouter"), {**kept, "fresh": "true"}),
+                    ("a marker naming no session", ("--provider", "openrouter"), {k: v for k, v in kept.items() if k != "session"}),
+                    ("a job id that is not one", ("--provider", "openrouter"), {**kept, "job": "--help"}),
+                    ("a NUL byte in the note", ("--provider", "openrouter"), {**kept, "note": "a\u0000b"})):
+                write_kept(doc)
+                rc, out = runa(*args_)
+                check(f"{label}: the kept fresh start is not taken",
+                      "fresh, not resuming" not in out and "started this one fresh" not in out and "Traceback" not in out,
+                      f"rc={rc}\n{out}")
+                if args_ == ("--print",):
+                    check("…--print leaves the marker on disk", os.path.exists(f"{agent_dir}/restart.json"))
             rm(f"{agent_dir}/restart.json")
             binding(project="gzapp")
             put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"

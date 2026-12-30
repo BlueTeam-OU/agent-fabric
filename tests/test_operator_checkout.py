@@ -622,7 +622,7 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
 
     def run_it(self, f: Fx, **extra: str) -> tuple[str, BaseException | None]:
         err, raised = io.StringIO(), None
-        # A session launched after a pull carries AGENT_FABRIC_PULLED=1 (launch.py re-execs with it) and
+        # A session launched after a pull carries AGENT_FABRIC_PULLED=<pulls>:<commit> (launch.py re-execs with it) and
         # AGENT_FABRIC_ALLOW_STALE is the owner's; both change the verdict's action, so the case owns them.
         # patch.dict restores whatever the runner had.
         with env(), mock.patch.dict(os.environ, extra), redirect_stderr(err), redirect_stdout(err), mock.patch.object(launch, "reexec", side_effect=self.Reexec):
@@ -724,7 +724,7 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertIsInstance(raised, launch.Refused)
 
     def test_a_mangled_marker_counts_as_the_bound_spent(self):
-        for bad in ("x", "0:abc", "-1:abc", ":abc"):
+        for bad in ("x", "0:abc", "-1:abc", ":abc", "\u00b2", "9" * 5000, "1:" + "z" * 40, "2:abc", "1000"):
             with self.subTest(bad=bad):
                 f = Fx(self)
                 before = f.head()
