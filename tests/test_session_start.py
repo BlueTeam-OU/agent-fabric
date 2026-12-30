@@ -1327,6 +1327,9 @@ def says_the_job_list(tmp: str, relays: list) -> None:
                                     {"id": "j3", "state": "queued"}]}, None)
     assert line and "1 queued, 1 paused, 1 blocked" in line[0], line
     assert hook.jobs_line({"jobs": [{"id": "j1", "state": "paused"}]}, None), "a paused job alone is still said"
+    # A job handed over stays the giver's until the taker answers, so alone it still makes a line, and is counted.
+    line = hook.jobs_line({"jobs": [{"id": "j1", "state": "handing-over"}]}, None)
+    assert line and "1 handing-over" in line[0], line
     assert hook.cleared_jobs({"jobs": [{"id": "j1", "state": "blocked", "blockers": ["pr:o/r#1"]}]}) == [] and len(ran) == 1 \
         and ran[0][-3:] == ["list", "--json", "--stored"], ran   # the control: a blocker makes the one stored read
     # The cleared part is bounded: three jobs are named, the rest counted.
