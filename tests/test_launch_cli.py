@@ -1437,6 +1437,7 @@ print("a" * 40, "b" * 40)
                 f'm=\'{fresh_marker}\'; printf \'%s\\n\' "${{m/@NOW@/$(date -u +%Y-%m-%dT%H:%M:%SZ)}}" > "{agent_dir}/restart.json"\n'
                 'echo "RUN1:$*"; exit 143\n', 0o755)
             rm(runs, alog)
+            binding(project="gzapp")   # no session recorded: the fresh start cannot be kept, the older route is said
             rc, out = runa("--provider", "openrouter")
             check("a fresh relaunch refused is said as not completed, naming the job and the fresh start, the route through fabric-resume",
                   rc == 1 and "no long-lived Claude sign-in" in out and "CLAUDE-EXECCED" not in out
@@ -1444,6 +1445,43 @@ print("a" * 40, "b" * 40)
                   and "run fabric-resume, and inside the session it opens run fabric-fresh --job j417, which brings job j417 fresh" in out
                   and "start a new session here" not in out and "fabric-resume alone reopens the finished job's conversation" in out,
                   f"rc={rc}\n{out}")
+            # The same refusal on a session the binding names keeps the fresh intent in restart.json (2026-12-09: the
+            # refusal lost it, and fabric-resume reopened the finished job's conversation).
+            finished = "0f0e0d0c-aaaa-4bbb-8ccc-ddddeeeeffff"
+            binding(project="gzapp", session=finished)
+            rm(runs, alog, f"{agent_dir}/restart.json")
+            rc, out = runa("--provider", "openrouter")
+            kept = json.loads(read(f"{agent_dir}/restart.json") or "{}")
+            check("a fresh relaunch refused keeps the fresh start: restart.json holds fresh, the job, the note and the session",
+                  rc == 1 and kept.get("fresh") is True and kept.get("job") == "j417" and kept.get("note") == "PR merged"
+                  and kept.get("session") == finished and "fabric-resume alone reopens" not in out
+                  and "the fresh start is kept in restart.json" in out.replace("The fresh", "the fresh"), f"rc={rc} {kept}\n{out}")
+            # The plain start that follows once the refusal is mended: not --resume, the job's fresh start, the marker consumed.
+            put(sec, "export CLAUDE_CODE_OAUTH_TOKEN='sk-ant-oat01-SUITE-FIXTURE'\n")
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                'echo "RUN2:$*"; exit 0\n', 0o755)
+            rm(runs, alog)
+            rc, out = runa("--provider", "openrouter")
+            check("the plain start after it starts the job fresh, not --resume, and takes the marker",
+                  rc == 0 and "CLAUDE-EXECCED:" in out and "--resume" not in out.split("CLAUDE-EXECCED:", 1)[1].split("\n")[0]
+                  and "starting job j417 fresh, not resuming it" in out and "finished its job and started this one fresh: PR merged" in out
+                  and not os.path.exists(f"{agent_dir}/restart.json"),
+                  f"rc={rc}\n{out}")
+            write_kept = lambda doc: put(f"{agent_dir}/restart.json", json.dumps(doc) + "\n")
+            write_kept({**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"})
+            rc, out = runa("--provider", "openrouter")
+            check("a kept marker for another session is stale: today's behaviour (the session's end removes a marker it did not obey)",
+                  rc == 0 and "RUN2:" in out and "fresh, not resuming" not in out and "started this one fresh" not in out, f"rc={rc}\n{out}")
+            write_kept(kept)
+            rc, out = runa("--provider", "openrouter", "--resume", "someid-1234")
+            check("an explicit --resume overrides the kept marker: resumed as asked, no fresh start",
+                  rc == 0 and "--resume someid-1234" in out and "fresh, not resuming" not in out
+                  and "started this one fresh" not in out, f"rc={rc}\n{out}")
+            rm(f"{agent_dir}/restart.json")
+            binding(project="gzapp")
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                f'n="$(cat "{runs}" 2>/dev/null || echo 0)"; echo $((n+1)) > "{runs}"\n'
+                'echo "RUN1:$*"; exit 143\n', 0o755)
             put(sec, "export CLAUDE_CODE_OAUTH_TOKEN='sk-ant-oat01-SUITE-FIXTURE'\n")
             prof = json.loads(read(f"{fabric}/routing/profiles.json"))
             prof["agents"].pop(LOGIN, None)
@@ -1876,10 +1914,11 @@ print("a" * 40, "b" * 40)
             check("AGENT_FABRIC_ALLOW_STALE=1: launches without pulling, loudly",
                   rc == 0 and "WARNING — agent-fabric is 1 commit(s) behind" in out
                   and git("rev-parse", "HEAD", cwd=fabric) != git("rev-parse", "HEAD", cwd=other), out)
-            # A relaunch that is still behind does not loop.
-            rc, out = run("--print", AGENT_FABRIC_PULLED="1")
-            check("a second relaunch is refused: no loop",
-                  rc == 1 and "still 1 commit(s) behind origin/main after a pull; not relaunching again" in out, out)
+            # A relaunch that is still behind after the bound of pulls does not loop; one pull made (the bare "1" an older launcher
+            # sets) is not the bound, since the target may have moved past it (2026-12-09).
+            rc, out = run("--print", AGENT_FABRIC_PULLED="3:" + git("rev-parse", "HEAD", cwd=fabric))
+            check("a relaunch past the bound of pulls is refused: no loop",
+                  rc == 1 and "still 1 commit(s) behind origin/main after 3 pull(s)" in out and "not relaunching again" in out, out)
             git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
             git("remote", "set-url", "origin", "/nonexistent/origin.git", cwd=fabric)
             rc, out = run("--print")

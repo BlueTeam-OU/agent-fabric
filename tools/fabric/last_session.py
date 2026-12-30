@@ -116,3 +116,15 @@ def read(session: object, state_dir: str, proc: str = "/proc") -> Last:
     ended = entry.get("ended")
     how = f"its SessionEnd said {ended!r}" if isinstance(ended, str) and ended else "it sent no SessionEnd"
     return Last(session, True, f"session {session} ended without a clean exit (process {as_int(entry['pid'])} is gone; {how})")
+
+
+def kept_fresh(session: object, state_dir: str) -> dict | None:
+    """The fresh start the launcher kept for this session (launch.py keep_fresh_intent), or None. The marker names the session
+    it ended: fabric-fresh's own marker names none and is read by the launcher that is alive for it, and a marker for another
+    session is stale. `read` above answers "interrupted" for the same file; this answers what to start instead."""
+    if not isinstance(session, str) or not SESSION_RE.fullmatch(session):
+        return None
+    marker, _ = _json(os.path.join(state_dir, RESTART_FILE))
+    if isinstance(marker, dict) and marker.get("fresh") is True and marker.get("session") == session:
+        return marker
+    return None

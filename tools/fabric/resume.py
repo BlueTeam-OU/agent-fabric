@@ -398,6 +398,19 @@ def plan() -> tuple[list[str], str, str]:
     # The session is the one last_session reads, the launcher's too: the two must not name different sessions. Whether it was
     # interrupted does not matter here: an explicit resume resumes it either way.
     session = last_session.read(binding.session, identity.agent_state_dir()).session
+    kept = last_session.kept_fresh(session, identity.agent_state_dir())
+    if kept is not None:
+        # The launcher kept the fresh start a refused relaunch of a finished job lost (2026-12-09: j395 reopened where j397 was
+        # wanted). The launcher reads the marker and starts the job in its own copy; this only must not say --resume. An
+        # explicit `--resume <id>` after `--` still reaches the launcher, which then leaves the marker where it is.
+        job = str(kept.get("job") or "")
+        starts = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), os.path.expanduser("~")) if d]
+        start = next((d for d in starts if own_dir(d)), None)
+        if start is None:
+            raise Refused(f"session {session} finished its job and a fresh start is kept, but none of {', '.join(starts)} is a "
+                          "directory this account owns, so there is nowhere to start")
+        return [], start, (f"session {session} finished its job and its fresh relaunch was refused (restart.json); starting "
+                           + (f"job {job}" if job else "a fresh session") + f" fresh in {start}, not resuming it")
     transcript = transcript_of(session)
     home = os.path.expanduser("~")
     names = cwds_of(transcript) if transcript else []

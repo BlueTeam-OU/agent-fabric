@@ -228,6 +228,38 @@ def main() -> int:
         r = run("--print")
         check("a session with its transcript: resumed where it ran", r.returncode == 0
               and r.stdout.strip() == f"resuming session {SID} in {session_dir}: --resume {SID}", r.stdout + r.stderr)
+        marker = os.path.join(bdir, "restart.json")
+
+        def keep(doc: dict | None) -> None:
+            if doc is None:
+                if os.path.exists(marker):
+                    os.remove(marker)
+                return
+            with open(marker, "w") as f:
+                json.dump(doc, f)
+        kept = {"requested_at": "2026-12-09T20:15:00Z", "piece": "a fresh session", "status": "done", "fresh": True,
+                "job": "j397", "note": "PR merged", "session": SID}
+        keep(kept)
+        r = run("--print")
+        check("a fresh start kept for the bound session: started fresh for the job, never --resume, and said",
+              r.returncode == 0 and "--resume" not in r.stdout and f"starting job j397 fresh in {wc}, not resuming it" in r.stdout
+              and r.stdout.startswith(f"session {SID} finished its job"), r.stdout + r.stderr)
+        r = run()
+        launched = open(ran).read()
+        check("…the launcher it execs, in that directory, gets neither --resume nor --fresh (it reads the marker)",
+              r.returncode == 0 and launched.startswith(f"{wc}|") and "--resume" not in launched and "--fresh" not in launched,
+              launched + r.stderr)
+        for label, doc in (("another session's", {**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"}),
+                           ("fabric-fresh's own, naming no session", {k: v for k, v in kept.items() if k != "session"}),
+                           ("one that is not fresh", {**kept, "fresh": False}),
+                           ("one that says fresh as a string", {**kept, "fresh": "true"})):
+            keep(doc)
+            r = run("--print")
+            check(f"positive control: {label} marker is today's behaviour, the session resumed",
+                  r.returncode == 0 and f"--resume {SID}" in r.stdout and "finished its job" not in r.stdout, r.stdout + r.stderr)
+        keep(None)
+        r = run("--print")
+        check("…and with no marker, today's behaviour", r.returncode == 0 and f"--resume {SID}" in r.stdout, r.stdout + r.stderr)
         withprof = os.path.join(tmp, "profiles-role.json")
         with open(withprof, "w") as f:
             json.dump({"version": 1, "defaults": {}, "roles": {"python-dev": {"launch_provider": "openrouter"}}}, f)

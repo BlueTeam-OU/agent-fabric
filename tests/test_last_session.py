@@ -102,6 +102,23 @@ def main() -> int:
         check("…an unreadable marker is no marker: interrupted", ls.read(SID, state).interrupted)
         drop("restart.json")
 
+        kept = {"requested_at": "2026-12-09T20:15:00Z", "fresh": True, "job": "j397", "session": SID}
+        check("no marker: no kept fresh start", ls.kept_fresh(SID, state) is None)
+        put("restart.json", kept)
+        check("a fresh marker naming the session is a kept fresh start", ls.kept_fresh(SID, state) == kept)
+        r = ls.read(SID, state)
+        check("…and read() agrees: that session is not interrupted", not r.interrupted)
+        for label, doc in (("another session's", {**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"}),
+                           ("one naming no session (fabric-fresh's own)", {k: v for k, v in kept.items() if k != "session"}),
+                           ("one that is not fresh", {**kept, "fresh": False}), ("fresh as a string", {**kept, "fresh": "true"}),
+                           ("an array", [kept]), ("unreadable", "{nope")):
+            put("restart.json", doc)
+            check(f"positive control: {label} marker is no kept fresh start", ls.kept_fresh(SID, state) is None)
+        put("restart.json", kept)
+        for bound in (None, "", "../../etc/passwd", SID + "\n", 5):
+            check(f"a binding of {bound!r} has no kept start", ls.kept_fresh(bound, state) is None)
+        drop("restart.json")
+
         for label, bound in (("no session", None), ("an empty session", ""), ("a session that is a path", "../../etc/passwd"),
                              ("a session with a trailing newline", SID + "\n"), ("a number", 5), ("a too short id", "abc")):
             sessions(dead)
