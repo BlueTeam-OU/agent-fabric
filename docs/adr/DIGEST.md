@@ -359,6 +359,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-22 — the role is `host-operator`, held by every host's
   operator; the coordinator keeps its sudo on its own host and sends
   host work by REQUEST (§5 rule 14).
+- A 2026-12-30 — with the cpu shim's payload missing, the forwarder's fallback runs `AGENT_FABRIC_CPU_TOOLS`'s
+  cargo when set, not `/usr/bin/cargo`: A 2026-12-09's last accepted bypass is struck (§5 rule 9).
 - Keywords: operator role, host-operator, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
