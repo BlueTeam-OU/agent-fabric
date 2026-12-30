@@ -73,9 +73,9 @@ and the indexes that match it.
    drain branch, `fabric-ref` is written with the engine's `origin/main`
    (`git -C agent-fabric rev-parse origin/main >
    <wc>/.agent-fabric/fabric-ref`), on a private project's also
-   `operator-ref` with the operator's (rules 6, 8; a public project has
-   none, rule 9), and the project pull requests are opened and armed at
-   once.
+   `operator-ref` with the operator's (rules 6, 8), and on a public one
+   only when rule 9 gives it one, and the project pull requests are
+   opened and armed at once.
 4. The ref moves only in a project pull request that carries the indexes
    matching it.
 5. While a project's CI has not pinned the ref, a fabric push that changes
@@ -193,6 +193,6 @@ The body above reads current; each change's full note is in [history/ADR-011-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-16 | A project's CI reads the operator at a pinned operator-ref | Scope, §2, §5 rule 3, rules 6–9 (new), §6: past step D, a project's CI checks out the operator at `.agent-fabric/operator-ref` with a read-only token the owner holds as an organisation secret |
-| 2026-12-21 | A public project's own tool rules come from the operator through a deploy key | Scope, §5 rules 7–9: a public project whose guards read their configuration from `projects/<id>/integration/gh/` holds `operator-ref`; its CI reads those files alone through a per-project read-only deploy key, copied out and the checkout removed before branch code; a run without the key fails those guards |
+| 2026-12-21 | A public project's own tool rules come from the operator through a deploy key | Scope, §5 rules 3, 7–9: a public project whose guards read their configuration from `projects/<id>/integration/gh/` holds `operator-ref`; its CI reads those files alone through a per-project read-only deploy key, copied out and the checkout removed before branch code; a run without the key fails those guards |
 | 2026-12-23 | A public project's tool rules never reach a job that runs branch code | §5 rule 9, §6: the deploy key is referenced by one job that runs no branch code; it hands the rule files to the guard jobs as job outputs, encrypted under a second secret those jobs hold; a run without either key fails those guards |
 | 2026-12-25 | The key the rules travel under is rotated with the deploy key | §5 rule 9, §6: the guard jobs run branch code, so the rules key hides the rules from the public log only; the owner rotates it with the deploy key, and at once on a suspected copy or a withdrawn login |
