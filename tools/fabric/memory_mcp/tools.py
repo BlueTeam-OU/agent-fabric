@@ -194,11 +194,14 @@ def _bool(value: object, name: str) -> bool:
     return value
 
 
-def hygiene_refuses(project: str) -> Callable[[str], bool]:
+def hygiene_refuses(project: str, working_copy: str | None = None) -> Callable[[str], bool]:
     """The test lint judges a slice of `project` by ("" for the fabric's own: every project's list, the strictest), built once for a
     call: a version committed under older lists is not served past today's (ADR-049 rule 6). The lists, the project's own scope and
     the hashed names are what lint.py loads; where one cannot be read nothing is judged clean against it, so history is not served."""
-    projects = sorted(set(layout.list_projects()) | set(layout.explicit_working_copies()))
+    # The server never told the layout where the session's checkout is, so the project's own .agent-fabric/hygiene.json would not be read.
+    if project and working_copy and project not in layout.explicit_working_copies():
+        layout.set_working_copy(project, working_copy)
+    projects = sorted(set(layout.list_projects()) | set(layout.explicit_working_copies()) | ({project} if project else set()))
     try:
         patterns = layout.load_hygiene_patterns(projects, for_project=project or None)
     except layout.HygieneError as e:
@@ -224,7 +227,7 @@ def history_text(index: Index, s: mi.Section, judge: Callable[[], Callable[[str]
     if root is None:
         return f"history of {section_id(s)}: not available (the root it was read from is not known)"
     try:
-        found = memory_history.history(root.directory, s.slice_id[len(mi.root_prefix(s.slice_id)) + 1:], s.heading, judge(), root.sha)
+        found = memory_history.history(root.directory, s.slice_id[len(mi.root_prefix(s.slice_id)) + 1:], s.heading, judge, root.sha)
     except (CommittedTreeError, ToolError) as e:
         return f"history of {section_id(s)}: not available ({e})"
     current, past = found.versions[:1], found.versions[1:]
@@ -252,10 +255,10 @@ def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
     judges: dict[str, Callable[[str], bool]] = {}
 
     def judge_for(project: str) -> Callable[[], Callable[[str], bool]]:
-        # Loaded at most once per call and root project, and only when a history is asked for and a past version exists.
+        # Loaded at most once per call and root project, and only when history() finds a past version to judge.
         def judge() -> Callable[[str], bool]:
             if project not in judges:
-                judges[project] = hygiene_refuses(project)
+                judges[project] = hygiene_refuses(project, session.working_copy)
             return judges[project]
         return judge
 

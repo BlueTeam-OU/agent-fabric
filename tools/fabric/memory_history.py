@@ -1,17 +1,21 @@
 """tools/fabric/memory_history.py — a section's earlier versions, read from the corpus's own git history (agent-fabric ADR-049).
 
 CONTRACT
-  history(directory, rel, heading, withheld) -> History
+  history(directory, rel, heading, judge, rev) -> History
       directory  a corpus root the index served (memory_index.Index.roots); rel the slice's path under it; heading the
-                 section as the committed tree holds it now.
-      The versions come from `git log` of the slice file on HEAD's own history and nowhere else: a working-tree edit, a
-      branch HEAD does not contain and a file outside the root are never read (ADR-049 rule 6). Each version carries the
+                 section as the commit `rev` holds it; rev the commit the index was read at, never "whatever HEAD is now".
+      judge      a factory for the hygiene test, called only when a version older than the current one exists: the test
+                 refuses text today's lint lists refuse, and a refused past version is returned without its text.
+      The versions come from `git log --first-parent` of the slice file from `rev` and nowhere else: a working-tree edit, a
+      branch `rev` does not contain, the commits a merge brought in (they are not versions the corpus held, and their dates
+      interleave with the line's own) and a file outside the root are never read (ADR-049 rule 6). Each version carries the
       date it held from, the date it was replaced and the short sha of the commit that replaced it.
-      A section retitled by a drain (ADR-014) is followed to its old heading through the retitle record the drain wrote
-      into the root's last-drain-report.json at the commit that retitled it, and only when that record names one old
-      heading present in the file just before; otherwise the walk stops there and says why.
-      `withheld(text)` is the caller's hygiene test: a past version it refuses is returned without its text, because the
-      lists that lint applies today may be stricter than the ones the version was committed under.
+      Where a heading is absent in an older commit, the commit that introduced it decides, by the root's
+      last-drain-report.json AS THAT COMMIT WROTE IT (a report the commit left as it was belongs to an earlier drain and says
+      nothing about this commit): a report it changed that names no retitle of the heading means the commit created the
+      section ("first written"); one that names exactly one older heading present in the file just before is followed to
+      it (ADR-014); one that names several, or none usable, stops the walk, said; a commit that wrote no readable report
+      stops it too, because a creation cannot then be told from a retitle by hand.
   Raises committed_tree.CommittedTreeError (one line) when git cannot answer: unknown stays unknown.
   Nothing is written, no network, no model."""
 from __future__ import annotations
@@ -62,6 +66,14 @@ def _blob(top: str, sha: str, path: str) -> bytes | None:
     return committed_tree.git(top, ["show", f"{sha}:{path}"], SHOW_TIMEOUT_S)
 
 
+def _parent_blob(top: str, sha: str, path: str) -> bytes | None:
+    """The file at the first parent of `sha`; None when `sha` has no parent or the parent has no such file."""
+    try:
+        return _blob(top, f"{sha}^1", path)
+    except committed_tree.CommittedTreeError:
+        return None
+
+
 def _sections(blob: bytes | None) -> dict[str, str] | None:
     if blob is None:
         return None
@@ -80,7 +92,8 @@ def _old_heading(top: str, sha: str, report_path: str, heading: str, before: dic
     the commit added it; (AMBIGUOUS, None) when a record names it and no single older heading can be told; (UNKNOWN, None) when there
     is no readable report: a missing report cannot tell a creation from a retitle."""
     blob = _blob(top, sha, report_path)
-    if blob is None:
+    if blob is None or blob == _parent_blob(top, sha, report_path):
+        # Unchanged by this commit: it is the report of an earlier drain, which cannot say what this commit did.
         return UNKNOWN, None
     try:
         records = json.loads(blob.decode("utf-8")).get("retitles")
@@ -96,7 +109,7 @@ def _old_heading(top: str, sha: str, report_path: str, heading: str, before: dic
     return (FOLLOWED, next(iter(olds))) if len(olds) == 1 else (AMBIGUOUS, None)
 
 
-def history(directory: str, rel: str, heading: str, withheld: Callable[[str], bool], rev: str) -> History:
+def history(directory: str, rel: str, heading: str, judge: Callable[[], Callable[[str], bool]], rev: str) -> History:
     top, prefix = _top(directory)
     path = os.path.normpath(os.path.join(prefix, rel)) if prefix != "." else rel
     report_path = os.path.normpath(os.path.join(prefix, REPORT)) if prefix != "." else REPORT
@@ -123,7 +136,7 @@ def history(directory: str, rel: str, heading: str, withheld: Callable[[str], bo
             else:
                 out.note = (f"not followed further back: before {commits[i - 1][0][:7]} the file holds no section under this heading, and "
                             + ("the retitle record of that commit names no single older heading" if verdict == AMBIGUOUS
-                               else "that commit has no readable drain report to say whether it was a retitle"))
+                               else "that commit wrote no readable drain report to say whether it was a retitle"))
                 break
         if text is None:
             out.note = "the section is not in the committed file at the commit the index was read at"
@@ -139,7 +152,9 @@ def history(directory: str, rel: str, heading: str, withheld: Callable[[str], bo
     # Each version that is not the newest was replaced by its newer neighbour's first commit.
     for newer_v, older_v in zip(out.versions, out.versions[1:]):
         older_v.until, older_v.replaced_by = newer_v.held_from, newer_v.first_sha[:7]
-    for v in out.versions[1:]:
-        if v.text is not None and withheld(v.text):
-            v.text, v.withheld = None, True
+    if out.versions[1:]:
+        withheld = judge()
+        for v in out.versions[1:]:
+            if v.text is not None and withheld(v.text):
+                v.text, v.withheld = None, True
     return out

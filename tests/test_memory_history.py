@@ -127,12 +127,19 @@ def main() -> int:
         check("…and the old text is dated by the commit that retitled it", "held 2026-10-15 until 2026-12-20" in d, d)
         check("…and where the walk meets a commit with no drain report it says that, not that the section was created there",
               "no readable drain report" in d and "never replaced" not in d, d)
-        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule E": "C new, appended"}))
-        commit(wc, "2026-12-21T10:00:00")          # a section the drain added: its report holds no record naming it
+        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule E": "C new, by hand"}))
+        commit(wc, "2026-12-21T10:00:00")          # a hand retitle: the report in the tree is the 2026-12-20 drain's, untouched
         corpus, sess = load()
         e = read(corpus, sess, ident(corpus, "rule E"), history=True)
-        check("a section appended to an existing file, whose drain report names no retitle of it, is never replaced: first written there",
-              "never replaced: first written 2026-12-21" in e, e)
+        check("a heading changed by a commit that left the drain report as it was is not called created: the walk says it cannot tell",
+              "not followed further back" in e and "never replaced" not in e and "wrote no readable drain report" in e, e)
+        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule E": "C new, by hand", "rule H": "added by a drain"}))
+        write(wc, f"{CORPUS}/last-drain-report.json", json.dumps({"retitles": []}))
+        commit(wc, "2026-12-21T12:00:00")
+        corpus, sess = load()
+        hh = read(corpus, sess, ident(corpus, "rule H"), history=True)
+        check("a section a drain added, in a commit whose own report names no retitle of it, is never replaced: first written there",
+              "never replaced: first written 2026-12-21" in hh, hh)
         write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule F": "C new, third"}))
         write(wc, f"{CORPUS}/last-drain-report.json", json.dumps({"retitles": [
             {"old_heading": "rule E", "new_heading": "rule F"}, {"old_heading": "rule B", "new_heading": "rule F"}]}))
@@ -193,7 +200,7 @@ def main() -> int:
         z = ident(hcorpus, "rule Z")
         before = read(hcorpus, hsess, z, history=True)
         write(hw, ".agent-fabric/hygiene.json", json.dumps({"patterns": [{"pattern": "\\bzebra\\b", "flags": "i", "label": "animal"}]}))
-        layout.set_working_copy("hist-proj", hw)
+        hsess = tools.Session(role="python-dev", project="hist-proj", working_copy=hw)      # as the server's own session, no set_working_copy by hand
         try:
             after = read(hcorpus, hsess, z, history=True)
         finally:
@@ -203,7 +210,7 @@ def main() -> int:
               "ZEBRA" not in after and "[withheld: this text no longer passes the hygiene lists]" in after
               and "held 2026-11-01 until 2026-11-02" in after, after)
         original = tools.hygiene_refuses
-        tools.hygiene_refuses = lambda project: (lambda text: "A two" in text)
+        tools.hygiene_refuses = lambda project, working_copy=None: (lambda text: "A two" in text)
         try:
             corpus, sess = load()
             h = read(corpus, sess, a, history=True)
@@ -213,6 +220,19 @@ def main() -> int:
               "[withheld: this text no longer passes the hygiene lists]" in h and "A two" not in h.split("history of", 1)[1]
               and "A one" in h and "A three" in h, h)
         check("positive control: the same version is shown when hygiene admits it", "A two" in got)
+        def unreadable(project, working_copy=None):
+            raise tools.ToolError("history not served: the hygiene lists cannot be read (test)")
+        tools.hygiene_refuses = unreadable
+        try:
+            corpus, sess = load()
+            lone = read(corpus, sess, ident(corpus, "rule B"), history=True)
+            withpast = read(corpus, sess, a, history=True)
+        finally:
+            tools.hygiene_refuses = original
+        check("the hygiene lists are read only when a section has a past version: one without any is still never replaced when they are unreadable",
+              "never replaced" in lone and "not available" not in lone, lone)
+        check("…and one with a past version says history is not available, naming why, and still serves the section",
+              "not available (history not served" in withpast and "A FOUR" in withpast, withpast)
         try:
             tools.read(corpus, sess, {"ids": [a], "history": "yes"})
             check("a history that is not true or false is refused", False)
