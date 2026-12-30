@@ -2767,6 +2767,24 @@ def test_an_oversized_claim_is_reported_under_its_origin_login(tmp: str) -> None
     assert "split request for python-dev-02" in proc.stderr and "split request for unknown" in proc.stderr, proc.stderr
 
 
+def test_an_oversized_claim_reports_the_source_file_it_names(tmp: str) -> None:
+    """A claim whose memory file is not named after its topic (frontmatter name differs from the stem) reports the file
+    it carries in source_file; one with a blank or non-string value, or none, falls back to the topic's name."""
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
+        {"class": "threads", "topic": "renamed", "title": "A", "body": "x" * 9000, "evidence": ["ha"],
+         "source_file": "the-real-stem.md"},
+        {"class": "workflow", "topic": "blank", "title": "B", "body": "y" * 9000, "evidence": ["ha"], "source_file": " "},
+        {"class": "domain", "topic": "wrong-type", "title": "C", "body": "w" * 9000, "evidence": ["ha"], "source_file": 7},
+        {"class": "solution", "topic": "plain", "title": "D", "body": "v" * 9000, "evidence": ["ha"]},
+    ])})
+    proc = run_assemble(drain, claims_dir, out, "--budget", "1000")
+    assert proc.returncode == 0, proc.stderr
+    with open(report_path(out), encoding="utf-8") as fh:
+        by_origin = json.load(fh)["oversized_by_origin"]
+    got = sorted(c["source_file"] for o in by_origin.values() for c in o["claims"])
+    assert got == ["blank.md", "plain.md", "the-real-stem.md", "wrong-type.md"], got
+
+
 def test_a_held_slice_s_oversized_claim_leaves_the_origin_report(tmp: str) -> None:
     """--hold drops what an earlier run of the stamp said of the held slice, the per-login report included."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
@@ -5154,6 +5172,7 @@ def main() -> int:
         test_a_name_pattern_that_spares_the_terminal_phrases_still_withholds_the_name,
         test_an_oversized_single_claim_is_written_whole_and_reported,
         test_an_oversized_claim_is_reported_under_its_origin_login,
+        test_an_oversized_claim_reports_the_source_file_it_names,
         test_a_held_slice_s_oversized_claim_leaves_the_origin_report,
         test_drain_report_carries_the_watermark_forward,
         test_the_drain_report_lists_the_memory_marks_and_call_counts,
