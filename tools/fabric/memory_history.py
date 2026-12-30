@@ -67,8 +67,9 @@ def _blob(top: str, sha: str, path: str) -> bytes | None:
 
 
 def _parent_blob(top: str, sha: str, path: str) -> bytes | None:
-    """The file at the first parent of `sha`; None only when the parent has no such file. A git failure raises (unknown stays unknown): a
-    commit reached through the first-parent log of a slice always has a parent, so no failure here means "no parent"."""
+    """The file at the first parent of `sha`; None only when the parent has no such file. A git failure raises (unknown stays unknown).
+    Called only for a commit that has an older entry in the slice's first-parent log (history's `i > 0`), so its first parent exists:
+    for the oldest entry, which may be a root commit, the lookup would fail and raise."""
     return _blob(top, f"{sha}^1", path)
 
 
