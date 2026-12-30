@@ -6,7 +6,7 @@ may stand. Git objects have no filesystem path to follow, so there is no link to
 entry is skipped by its mode.
 
 CONTRACT
-  read(directory)  -> {path relative to directory: bytes} of every regular blob (mode 100644 or 100755) of HEAD under
+  read(directory, rev) -> {path relative to directory: bytes} of every regular blob (mode 100644 or 100755) of `rev` (HEAD) under
                       `directory`, which must lie in a git working tree. Raises CommittedTreeError, one line, when it
                       does not (no repository, no commit yet, git missing, a timeout): unknown stays unknown, never an
                       empty tree that looks like a corpus with nothing in it.
@@ -46,14 +46,20 @@ def _git(directory: str, args: list[str], timeout: int, stdin: bytes | None = No
 git = _git      # the one git runner of the committed corpus (memory_history.py reuses its environment and its error)
 
 
-def read(directory: str) -> dict[str, bytes]:
+def head_sha(directory: str) -> str:
+    """The commit HEAD names now, in full. A caller that serves a corpus and later asks for its history pins this, because HEAD moves
+    under a long-lived server (a commit, a pull, a checkout) and the history of a different commit is not the history of what was served."""
+    return git(directory, ["rev-parse", "--verify", "HEAD^{commit}"], LS_TIMEOUT_S).decode("ascii", "replace").strip()
+
+
+def read(directory: str, rev: str = "HEAD") -> dict[str, bytes]:
     if not os.path.isdir(directory):
         raise CommittedTreeError(f"{directory}: not a directory")
     if os.path.islink(directory):
         raise CommittedTreeError(f"{directory}: is a link, and a corpus root is never one (git would answer for the repository it points into)")
     top = _git(directory, ["rev-parse", "--show-toplevel"], LS_TIMEOUT_S).decode("utf-8", "surrogateescape").strip()
     prefix = os.path.relpath(os.path.realpath(directory), os.path.realpath(top))
-    listing = _git(top, ["ls-tree", "-r", "-z", "--full-tree", "HEAD", "--", prefix if prefix != "." else "."], LS_TIMEOUT_S)
+    listing = _git(top, ["ls-tree", "-r", "-z", "--full-tree", rev, "--", prefix if prefix != "." else "."], LS_TIMEOUT_S)
     entries: list[tuple[str, str]] = []
     for record in listing.split(b"\0"):
         if not record:

@@ -50,16 +50,16 @@ class History:
 
 
 def _top(directory: str) -> tuple[str, str]:
-    top = committed_tree._git(directory, ["rev-parse", "--show-toplevel"], LOG_TIMEOUT_S).decode("utf-8", "surrogateescape").strip()
+    top = committed_tree.git(directory, ["rev-parse", "--show-toplevel"], LOG_TIMEOUT_S).decode("utf-8", "surrogateescape").strip()
     return top, os.path.relpath(os.path.realpath(directory), os.path.realpath(top))
 
 
 def _blob(top: str, sha: str, path: str) -> bytes | None:
     """The file at a commit, or None when the commit has none. Only a missing path is None; any other git failure raises."""
-    exists = committed_tree._git(top, ["ls-tree", "-z", sha, "--", path], SHOW_TIMEOUT_S)
+    exists = committed_tree.git(top, ["ls-tree", "-z", sha, "--", path], SHOW_TIMEOUT_S)
     if not exists:
         return None
-    return committed_tree._git(top, ["show", f"{sha}:{path}"], SHOW_TIMEOUT_S)
+    return committed_tree.git(top, ["show", f"{sha}:{path}"], SHOW_TIMEOUT_S)
 
 
 def _sections(blob: bytes | None) -> dict[str, str] | None:
@@ -71,28 +71,36 @@ def _sections(blob: bytes | None) -> dict[str, str] | None:
         return None
 
 
-def _old_heading(top: str, sha: str, report_path: str, heading: str, before: dict[str, str] | None) -> str | None:
-    """The one heading `heading` replaced in commit `sha`, by that commit's drain report; None when the report does not say so
-    uniquely or names a heading the file did not hold just before."""
+CREATED, FOLLOWED, AMBIGUOUS, UNKNOWN = "created", "followed", "ambiguous", "unknown"
+
+
+def _old_heading(top: str, sha: str, report_path: str, heading: str, before: dict[str, str] | None) -> tuple[str, str | None]:
+    """What commit `sha`'s drain report says of `heading`, with the older heading when it is one: (FOLLOWED, old) when exactly one old
+    heading it names was in the file just before; (CREATED, None) when the report exists and no retitle record names the heading, so
+    the commit added it; (AMBIGUOUS, None) when a record names it and no single older heading can be told; (UNKNOWN, None) when there
+    is no readable report: a missing report cannot tell a creation from a retitle."""
     blob = _blob(top, sha, report_path)
-    if blob is None or before is None:
-        return None
+    if blob is None:
+        return UNKNOWN, None
     try:
         records = json.loads(blob.decode("utf-8")).get("retitles")
     except (UnicodeDecodeError, ValueError, AttributeError):
-        return None
+        return UNKNOWN, None
     if not isinstance(records, list):
-        return None
-    olds = {r.get("old_heading") for r in records if isinstance(r, dict) and r.get("new_heading") == heading}
-    olds = {o for o in olds if isinstance(o, str) and o in before}
-    return next(iter(olds)) if len(olds) == 1 else None
+        return UNKNOWN, None
+    named = [r for r in records if isinstance(r, dict) and r.get("new_heading") == heading]
+    if not named:
+        return CREATED, None
+    olds = {r.get("old_heading") for r in named}
+    olds = {o for o in olds if isinstance(o, str) and before is not None and o in before}
+    return (FOLLOWED, next(iter(olds))) if len(olds) == 1 else (AMBIGUOUS, None)
 
 
-def history(directory: str, rel: str, heading: str, withheld: Callable[[str], bool] = lambda _t: False) -> History:
+def history(directory: str, rel: str, heading: str, withheld: Callable[[str], bool], rev: str) -> History:
     top, prefix = _top(directory)
     path = os.path.normpath(os.path.join(prefix, rel)) if prefix != "." else rel
     report_path = os.path.normpath(os.path.join(prefix, REPORT)) if prefix != "." else REPORT
-    log = committed_tree._git(top, ["log", f"--max-count={MAX_COMMITS + 1}", "--format=%H %cs", "HEAD", "--", path], LOG_TIMEOUT_S)
+    log = committed_tree.git(top, ["log", "--first-parent", f"--max-count={MAX_COMMITS + 1}", "--format=%H %cs", rev, "--", path], LOG_TIMEOUT_S)
     commits = [tuple(line.split(" ", 1)) for line in log.decode("utf-8", "replace").splitlines() if line.strip()]
     out = History()
     if not commits:
@@ -105,13 +113,20 @@ def history(directory: str, rel: str, heading: str, withheld: Callable[[str], bo
         found = _sections(_blob(top, sha, path))
         text = found.get(current) if found is not None else None
         if text is None and i > 0:
-            old = _old_heading(top, commits[i - 1][0], report_path, current, found)
+            verdict, old = _old_heading(top, commits[i - 1][0], report_path, current, found)
             if old is not None:
                 current, text = old, found[old]
+            elif verdict == CREATED:
+                out.complete = True
+                out.note = f"first written {commits[i - 1][1]} in {commits[i - 1][0][:7]}"
+                break
+            else:
+                out.note = (f"not followed further back: before {commits[i - 1][0][:7]} the file holds no section under this heading, and "
+                            + ("the retitle record of that commit names no single older heading" if verdict == AMBIGUOUS
+                               else "that commit has no readable drain report to say whether it was a retitle"))
+                break
         if text is None:
-            out.note = (f"not followed further back: before {commits[i - 1][0][:7]} the file holds no section under this heading, "
-                        "and the retitle record of that commit does not name one older heading" if i > 0
-                        else "the section is not in the committed file at HEAD")
+            out.note = "the section is not in the committed file at the commit the index was read at"
             break
         if out.versions and out.versions[-1].text == text:
             out.versions[-1].held_from, out.versions[-1].first_sha = date, sha

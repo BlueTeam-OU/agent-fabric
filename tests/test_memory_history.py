@@ -14,6 +14,7 @@ import tempfile
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "runtime"))
+import layout  # noqa: E402
 import memory_index  # noqa: E402
 from memory_mcp import tools  # noqa: E402
 
@@ -124,31 +125,93 @@ def main() -> int:
         check("a retitled section is followed to its old heading through the drain's record",
               "C new\n" in d.split("history of", 1)[1], d)
         check("…and the old text is dated by the commit that retitled it", "held 2026-10-15 until 2026-12-20" in d, d)
-        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule E": "C new, retitled again"}))
-        commit(wc, "2026-12-21T10:00:00")          # a rename with no record at its commit
+        check("…and where the walk meets a commit with no drain report it says that, not that the section was created there",
+              "no readable drain report" in d and "never replaced" not in d, d)
+        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule E": "C new, appended"}))
+        commit(wc, "2026-12-21T10:00:00")          # a section the drain added: its report holds no record naming it
         corpus, sess = load()
         e = read(corpus, sess, ident(corpus, "rule E"), history=True)
-        check("a retitle with no record at its commit is not followed, and the reply says so rather than ending silently",
-              "not followed further back" in e and "never replaced" not in e and "no earlier version found" in e, e)
+        check("a section appended to an existing file, whose drain report names no retitle of it, is never replaced: first written there",
+              "never replaced: first written 2026-12-21" in e, e)
         write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule F": "C new, third"}))
         write(wc, f"{CORPUS}/last-drain-report.json", json.dumps({"retitles": [
             {"old_heading": "rule E", "new_heading": "rule F"}, {"old_heading": "rule B", "new_heading": "rule F"}]}))
         commit(wc, "2026-12-22T10:00:00")
         corpus, sess = load()
         f = read(corpus, sess, ident(corpus, "rule F"), history=True)
-        check("a record that names two old headings is not guessed between", "not followed further back" in f, f)
+        check("a record that names two old headings is not guessed between",
+              "not followed further back" in f and "names no single older heading" in f, f)
+
+        print("the budget, and the commit the index was read at")
+        big = "BIG " * 150
+        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule F": "C new, third", "rule G": big + "one"}))
+        commit(wc, "2026-12-23T10:00:00")
+        write(wc, FILE, slice_file({"rule A": "A three", "rule B": "B only", "rule F": "C new, third", "rule G": big + "two"}))
+        commit(wc, "2026-12-24T10:00:00")
+        corpus, sess = load()
+        g = ident(corpus, "rule G")
+        cut_text, served = tools.read(corpus, sess, {"ids": [g], "history": True, "max_tokens": 250})
+        check("a history the budget cuts leaves the section it follows served and markable",
+              "[cut at max_tokens" in cut_text and served == [g] and g in sess.shown, cut_text[-300:])
+        write(wc, FILE, slice_file({"rule A": "A FOUR", "rule B": "B only", "rule F": "C new, third", "rule G": big + "two"}))
+        commit(wc, "2026-12-25T10:00:00")
+        moved = read(corpus, sess, a, history=True)
+        check("a commit made after the index was read is not in the history of what the index served",
+              "A FOUR" not in moved and "current version held from 2026-12-01" in moved and moved == got, moved)
+
+        print("a merge")
+        mw = f"{t}/merge"
+        os.makedirs(mw)
+        git(mw, "init", "-q", "-b", "main")
+        write(mw, FILE, slice_file({"rule A": "A old", "rule B": "B old"}))
+        commit(mw, "2026-10-01T10:00:00")
+        git(mw, "checkout", "-q", "-b", "side")
+        write(mw, FILE, slice_file({"rule A": "A NEW", "rule B": "B old"}))
+        commit(mw, "2026-10-05T10:00:00")
+        git(mw, "checkout", "-q", "main")
+        write(mw, FILE, slice_file({"rule A": "A old", "rule B": "B changed"}))
+        commit(mw, "2026-10-10T10:00:00")
+        git(mw, "-c", "commit.gpgsign=false", "merge", "-q", "--no-ff", "-m", "merge side", "side", when="2026-10-12T10:00:00")
+        merge = git(mw, "rev-parse", "--short=7", "HEAD")
+        mcorpus, msess = memory_index.build(f"{t}/none", mw), tools.Session(role="python-dev", working_copy=mw)
+        m = read(mcorpus, msess, ident(mcorpus, "rule A"), history=True)
+        check("a merge brings in no version the corpus's line never held: one earlier version, replaced by the merge",
+              m.count("earlier version") == 1 and f"held 2026-10-01 until 2026-10-12, replaced by {merge}" in m
+              and m.split("-- earlier version 1", 1)[1].count("A old") == 1, m)
 
         print("hygiene, and the argument")
-        original = tools._withheld
-        tools._withheld = lambda text: "A two" in text
+        hw = f"{t}/hyg"
+        os.makedirs(hw)
+        git(hw, "init", "-q", "-b", "main")
+        write(hw, FILE, slice_file({"rule Z": "stripes ZEBRA once"}))
+        commit(hw, "2026-11-01T10:00:00")
+        write(hw, FILE, slice_file({"rule Z": "plain text"}))
+        commit(hw, "2026-11-02T10:00:00")
+        hcorpus, hsess = memory_index.build(f"{t}/none", hw), tools.Session(role="python-dev", working_copy=hw)
+        (prefix, root), = hcorpus.roots.items()
+        hcorpus.roots[prefix] = memory_index.Root(root.directory, root.sha, "hist-proj")
+        z = ident(hcorpus, "rule Z")
+        before = read(hcorpus, hsess, z, history=True)
+        write(hw, ".agent-fabric/hygiene.json", json.dumps({"patterns": [{"pattern": "\\bzebra\\b", "flags": "i", "label": "animal"}]}))
+        layout.set_working_copy("hist-proj", hw)
+        try:
+            after = read(hcorpus, hsess, z, history=True)
+        finally:
+            layout.set_working_copy("hist-proj", None)
+        check("positive control: before the project's list bans the word, the past version is shown", "ZEBRA" in before, before)
+        check("a past version a project's own hygiene list now bans is returned without its text, still dated, by the lists lint loads",
+              "ZEBRA" not in after and "[withheld: this text no longer passes the hygiene lists]" in after
+              and "held 2026-11-01 until 2026-11-02" in after, after)
+        original = tools.hygiene_refuses
+        tools.hygiene_refuses = lambda project: (lambda text: "A two" in text)
         try:
             corpus, sess = load()
             h = read(corpus, sess, a, history=True)
         finally:
-            tools._withheld = original
-        check("a past version today's hygiene refuses is returned without its text, still dated",
+            tools.hygiene_refuses = original
+        check("the refusal is applied per version, and only to an earlier one",
               "[withheld: this text no longer passes the hygiene lists]" in h and "A two" not in h.split("history of", 1)[1]
-              and "held 2026-11-01 until 2026-12-01" in h, h)
+              and "A one" in h and "A three" in h, h)
         check("positive control: the same version is shown when hygiene admits it", "A two" in got)
         try:
             tools.read(corpus, sess, {"ids": [a], "history": "yes"})

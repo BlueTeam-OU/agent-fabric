@@ -3,11 +3,16 @@ memory_mark writes, and only to the login's own state."""
 from __future__ import annotations
 
 import difflib
+import os
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import layout
 import memory_history
+import roots
+from assembler.core import hygiene_check
+from lint_rules import hygiene_hashes
 import memory_index as mi
 from committed_tree import CommittedTreeError
 from memory_index import INDEX_LINE, Index, index_slice_id, section_id, slice_ref
@@ -189,25 +194,38 @@ def _bool(value: object, name: str) -> bool:
     return value
 
 
-def _withheld(text: str) -> bool:
-    """True when today's strictest hygiene lists refuse `text`: a version committed under older lists is not served past them (ADR-049 rule 6)."""
-    from assembler.core import hygiene_check
+def hygiene_refuses(project: str) -> Callable[[str], bool]:
+    """The test lint judges a slice of `project` by ("" for the fabric's own: every project's list, the strictest), built once for a
+    call: a version committed under older lists is not served past today's (ADR-049 rule 6). The lists, the project's own scope and
+    the hashed names are what lint.py loads; where one cannot be read nothing is judged clean against it, so history is not served."""
+    projects = sorted(set(layout.list_projects()) | set(layout.explicit_working_copies()))
     try:
-        patterns = layout.load_hygiene_patterns()
+        patterns = layout.load_hygiene_patterns(projects, for_project=project or None)
     except layout.HygieneError as e:
         raise ToolError(f"history not served: the hygiene lists cannot be read ({str(e)[:100]})") from None
-    return bool(hygiene_check(text, "", patterns))
+    names: dict = {}
+    if not os.path.lexists(roots.policy("hygiene.json")):
+        try:
+            names = hygiene_hashes.load(os.path.join(roots.engine_root(), hygiene_hashes.HASHES_FILE))
+        except (hygiene_hashes.HashesError, OSError) as e:
+            raise ToolError(f"history not served: the fleet's hygiene list is not here and its hashes cannot be read ({str(e)[:100]})") from None
+
+    def refuses(text: str) -> bool:
+        if hygiene_check(text, "", patterns):
+            return True
+        return bool(names) and any(hygiene_hashes.line_hits(line, names, ("names",)) for line in text.splitlines())
+    return refuses
 
 
-def history_text(index: Index, s: mi.Section) -> str:
-    """The earlier versions of one section, newest first, each dated and named by the commit that replaced it."""
-    prefix = mi.root_prefix(s.slice_id)
-    directory = index.roots.get(prefix)
-    if directory is None:
+def history_text(index: Index, s: mi.Section, judge: Callable[[], Callable[[str], bool]]) -> str:
+    """The earlier versions of one section, newest first, each dated and named by the commit that replaced it, as the index read the
+    root: the commit it pinned, not the HEAD of now."""
+    root = index.roots.get(mi.root_prefix(s.slice_id))
+    if root is None:
         return f"history of {section_id(s)}: not available (the root it was read from is not known)"
     try:
-        found = memory_history.history(directory, s.slice_id[len(prefix) + 1:], s.heading, _withheld)
-    except CommittedTreeError as e:
+        found = memory_history.history(root.directory, s.slice_id[len(mi.root_prefix(s.slice_id)) + 1:], s.heading, judge(), root.sha)
+    except (CommittedTreeError, ToolError) as e:
         return f"history of {section_id(s)}: not available ({e})"
     current, past = found.versions[:1], found.versions[1:]
     if not current:
@@ -231,6 +249,16 @@ def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
         raise ToolError("ids is required: one or more ids memory_find returned")
     budget = _int(args.get("max_tokens"), "max_tokens", READ_TOKENS, MIN_TOKENS, MAX_TOKENS)
     want_history = _bool(args.get("history"), "history")
+    judges: dict[str, Callable[[str], bool]] = {}
+
+    def judge_for(project: str) -> Callable[[], Callable[[str], bool]]:
+        # Loaded at most once per call and root project, and only when a history is asked for and a past version exists.
+        def judge() -> Callable[[str], bool]:
+            if project not in judges:
+                judges[project] = hygiene_refuses(project)
+            return judges[project]
+        return judge
+
     # (text, the ids the call logs as read, every id the part shows the model): a listing reads the slice, not its sections.
     parts: list[tuple[str, list[str], list[str]]] = []
     for ident in ids:
@@ -250,8 +278,11 @@ def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
             head = f"{section_id(s)} · {s.kind} · {s.scope} · {s.role}" + (f" · observed {s.observed}" if s.observed else "")
             head += f" · {DECAY}" if s.kind == "solution" else ""
             related = "".join(f"\nrelated: {section_id(r)} | {clip(r.heading, HEADING_CLIP)}" for r in index.related(s, RELATED))
-            past = f"\n\n{history_text(index, s)}" if want_history else ""
-            parts.append((f"{head}\n## {s.heading}\n{s.text}{related}{past}", [section_id(s)], [section_id(s)]))
+            parts.append((f"{head}\n## {s.heading}\n{s.text}{related}", [section_id(s)], [section_id(s)]))
+            if want_history:
+                # Its own part, reading no id: the budget may cut the history, and the section it follows was shown whole.
+                root = index.roots.get(mi.root_prefix(s.slice_id))
+                parts.append((history_text(index, s, judge_for(root.project if root else "")), [], []))
     if not any(read_ids for _t, read_ids, _s in parts):
         raise ToolError("; ".join(t for t, _r, _s in parts))
     cut = f"\n[cut at max_tokens {budget}]"
