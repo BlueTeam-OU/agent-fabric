@@ -43,6 +43,9 @@ def _git(directory: str, args: list[str], timeout: int, stdin: bytes | None = No
     return done.stdout
 
 
+git = _git      # the one git runner of the committed corpus (memory_history.py reuses its environment and its error)
+
+
 def read(directory: str) -> dict[str, bytes]:
     if not os.path.isdir(directory):
         raise CommittedTreeError(f"{directory}: not a directory")

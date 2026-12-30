@@ -202,6 +202,11 @@ def section_id(s: Section) -> str:
     return f"{slice_ref(s.slice_id)}#{s.position}"
 
 
+def root_prefix(slice_id: str) -> str:
+    """The root a slice id was loaded from: the key of Index.roots."""
+    return "memory" if slice_id.startswith("memory/") else layout.CORPUS_KEY
+
+
 def slice_id_of(ref: str) -> str | None:
     if ref.startswith("f:"):
         return "memory/" + ref[2:] + ".md"
@@ -215,6 +220,7 @@ class Index:
     sections: list[Section] = field(default_factory=list)
     indexes: dict[str, str] = field(default_factory=dict)       # "<role>" -> INDEX.md text of the working copy
     unread: list[str] = field(default_factory=list)             # roots git could not give: not served, said
+    roots: dict[str, str] = field(default_factory=dict)         # slice-id prefix ("memory", layout.CORPUS_KEY) -> the directory it was read from
     _bm25: Bm25 | None = None
     _graph: dict[int, dict[int, list[tuple[str, str, int]]]] | None = None
 
@@ -429,6 +435,7 @@ def build(memory_dir: str, working_copy: str | None, project: str | None = None)
         files = _committed(corpus, memory_dir, "the fabric's memory/")
         if files is not None:
             _load_root(corpus, files, "memory", layout.FABRIC_PROJECT_ID)
+            corpus.roots["memory"] = memory_dir
     if working_copy:
         project = project or _project_of(working_copy)
         what = "the working copy's .agent-fabric/memory/"
@@ -453,6 +460,7 @@ def build(memory_dir: str, working_copy: str | None, project: str | None = None)
             files = _committed(corpus, wc_memory, what)
             if files is not None:
                 _load_root(corpus, files, layout.CORPUS_KEY, project or "")
+                corpus.roots[layout.CORPUS_KEY] = wc_memory
                 for rel in sorted(files):
                     role, _, name = rel.partition("/")
                     if name == "INDEX.md":

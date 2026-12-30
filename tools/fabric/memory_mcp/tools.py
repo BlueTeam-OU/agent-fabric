@@ -7,7 +7,9 @@ import unicodedata
 from dataclasses import dataclass, field
 
 import layout
+import memory_history
 import memory_index as mi
+from committed_tree import CommittedTreeError
 from memory_index import INDEX_LINE, Index, index_slice_id, section_id, slice_ref
 from memory_mcp import marks
 
@@ -179,6 +181,48 @@ def find(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
     return "\n".join(lines), ids
 
 
+def _bool(value: object, name: str) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ToolError(f"{name} must be true or false")
+    return value
+
+
+def _withheld(text: str) -> bool:
+    """True when today's strictest hygiene lists refuse `text`: a version committed under older lists is not served past them (ADR-049 rule 6)."""
+    from assembler.core import hygiene_check
+    try:
+        patterns = layout.load_hygiene_patterns()
+    except layout.HygieneError as e:
+        raise ToolError(f"history not served: the hygiene lists cannot be read ({str(e)[:100]})") from None
+    return bool(hygiene_check(text, "", patterns))
+
+
+def history_text(index: Index, s: mi.Section) -> str:
+    """The earlier versions of one section, newest first, each dated and named by the commit that replaced it."""
+    prefix = mi.root_prefix(s.slice_id)
+    directory = index.roots.get(prefix)
+    if directory is None:
+        return f"history of {section_id(s)}: not available (the root it was read from is not known)"
+    try:
+        found = memory_history.history(directory, s.slice_id[len(prefix) + 1:], s.heading, _withheld)
+    except CommittedTreeError as e:
+        return f"history of {section_id(s)}: not available ({e})"
+    current, past = found.versions[:1], found.versions[1:]
+    if not current:
+        return f"history of {section_id(s)}: not available ({found.note})"
+    lines = [f"history of {section_id(s)} (newest first; current version held from {current[0].held_from}, {current[0].first_sha[:7]})"]
+    if not past:
+        lines.append(("never replaced: " if found.complete else "no earlier version found: ") + found.note)
+        return "\n".join(lines)
+    for n, v in enumerate(past, 1):
+        lines.append(f"-- earlier version {n}: held {v.held_from} until {v.until}, replaced by {v.replaced_by}")
+        lines.append("[withheld: this text no longer passes the hygiene lists]" if v.withheld else v.text)
+    lines.append(found.note)
+    return "\n".join(lines)
+
+
 def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
     ids = args.get("ids")
     if isinstance(ids, str):
@@ -186,6 +230,7 @@ def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i.strip() for i in ids):
         raise ToolError("ids is required: one or more ids memory_find returned")
     budget = _int(args.get("max_tokens"), "max_tokens", READ_TOKENS, MIN_TOKENS, MAX_TOKENS)
+    want_history = _bool(args.get("history"), "history")
     # (text, the ids the call logs as read, every id the part shows the model): a listing reads the slice, not its sections.
     parts: list[tuple[str, list[str], list[str]]] = []
     for ident in ids:
@@ -205,7 +250,8 @@ def read(index: Index, session: Session, args: dict) -> tuple[str, list[str]]:
             head = f"{section_id(s)} · {s.kind} · {s.scope} · {s.role}" + (f" · observed {s.observed}" if s.observed else "")
             head += f" · {DECAY}" if s.kind == "solution" else ""
             related = "".join(f"\nrelated: {section_id(r)} | {clip(r.heading, HEADING_CLIP)}" for r in index.related(s, RELATED))
-            parts.append((f"{head}\n## {s.heading}\n{s.text}{related}", [section_id(s)], [section_id(s)]))
+            past = f"\n\n{history_text(index, s)}" if want_history else ""
+            parts.append((f"{head}\n## {s.heading}\n{s.text}{related}{past}", [section_id(s)], [section_id(s)]))
     if not any(read_ids for _t, read_ids, _s in parts):
         raise ToolError("; ".join(t for t, _r, _s in parts))
     cut = f"\n[cut at max_tokens {budget}]"
@@ -287,7 +333,10 @@ TOOLS = {
     "memory_read": (read, "Sections by id (from memory_find), each with its provenance and its related slices' cue lines, cut at "
                           "max_tokens; a slice id alone lists its sections.",
                     {"ids": {"type": "array", "items": {"type": "string"}}, "max_tokens": {"type": "integer", "minimum": MIN_TOKENS,
-                                                                                            "maximum": MAX_TOKENS}}, ["ids"]),
+                                                                                            "maximum": MAX_TOKENS},
+                     "history": {"type": "boolean", "description": "true adds, after each section, its earlier versions from the corpus's git "
+                                 "history: newest first, each with the date it held from, the date it was replaced and the replacing commit"}},
+                    ["ids"]),
     "memory_index": (index, "The index cue lines for a role (default: this session's) and project.",
                      {"role": {"type": "string"}, "project": {"type": "string"}}, []),
     "memory_mark": (mark, "Say whether a section helped, is wrong, or is stale (verdict helpful | wrong | stale, an optional note). "
