@@ -418,6 +418,13 @@ MIN_UNIT = 24
 _FOOTER = re.compile(r"^\*(?:References|Anchors|Observed)\b")
 _LABEL = re.compile(r"^\*\*[^*]+\*\*:?$")
 _LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+_BULLET = re.compile(r"^[-*+]\s+")
+
+
+def _opens_list(line: str) -> bool:
+    """A lead-in line ("Steps:", "**Why:**") that a list follows with no blank line between. A re-wrap puts a number and a
+    stop ("34. Then") at the head of a line of a running paragraph, never after a colon; a bullet is no re-wrap's product."""
+    return line.endswith(":") or bool(_LABEL.match(line))
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])")
 
@@ -450,7 +457,7 @@ def section_units(text: str) -> list[str]:
             flush()
             found.append(line)
             in_table = True
-        elif _LIST_MARK.match(line) and (not paragraph or in_list):
+        elif _LIST_MARK.match(line) and (not paragraph or in_list or _BULLET.match(line) or _opens_list(paragraph[-1])):
             flush()
             paragraph.append(_LIST_MARK.sub("", line))
             in_list = True
@@ -470,21 +477,16 @@ def reinstated_units(claim_text: str, current: list[str], earlier: list[str]) ->
     return [u for u in section_units(claim_text) if u not in now and u in then]
 
 
-def replaced_by_retitle(heading: str, present: dict[str, str], brought: int) -> list[str]:
+def replaced_by_retitle(heading: str, present: dict[str, str], brought: int, rewrite: bool) -> list[str]:
     """The sections of the slice a claim under a heading the slice lacks would take the place of, as the collision pass reads
     a retitle (ADR-050 rule 11): those that share a cue with the heading, and where there is none and the slice holds one
     memory's section alone, a drain bringing one claim to it, that section: the same memory rewritten under a new title.
-    The caller has asked, as the pass does, whose they are. Not carried over: the pass's refusal to rewrite a file an earlier
-    correction was applied into, so there a claim may be held that the pass would have written as a new section."""
+    The caller has asked, as the pass does, whose they are; `rewrite` is whether the slice may be read as one memory's claim
+    (no earlier correction was applied into it, which the pass refuses to rewrite)."""
     mates = [k for k in present if shares_cue(heading, k)]
-    if not mates and brought == 1 and len({re.sub(r" \(\d+\)$", "", k) for k in present}) == 1:
+    if not mates and rewrite and brought == 1 and len({re.sub(r" \(\d+\)$", "", k) for k in present}) == 1:
         mates = list(present)
     return mates
-
-
-def claim_agent(run: Run, claim: dict[str, Any]) -> str:
-    """The agent of the claim's first evidence, as the collision pass names it; "unresolved" equals no author."""
-    return (run.origins.get((claim.get("evidence") or [""])[0]) or {}).get("agent", "unresolved")
 
 
 def clip(unit: str, width: int = 90) -> str:
@@ -506,7 +508,7 @@ def drop_undoing_curation(run: Run) -> int | None:
     pass would read.
     1 when git cannot say, with nothing written."""
     versions: dict[str, list[tuple[dict[str, Any], dict[str, str]]]] = {}
-    from assembler.collisions import sole_author   # collisions imports this module
+    from assembler.collisions import sole_author, _agent   # collisions imports this module
     try:
         groups = _groups(run)
         try:
@@ -571,8 +573,8 @@ def drop_undoing_curation(run: Run) -> int | None:
                         "write the older text again")
                     continue
                 replaced = siblings
-                if not replaced and claim_agent(run, claim) == sole_author(run, role, klass, topic, candidates):
-                    replaced = replaced_by_retitle(heading, present, brought)
+                if not replaced and _agent(run, claim) == sole_author(run, role, klass, topic, candidates):
+                    replaced = replaced_by_retitle(heading, present, brought, not corrected_here(run, candidates))
                 back = reinstated_units(claim_block(claim).split("\n", 1)[1],
                                         [present[k] for k in replaced], [text for text, h in earlier_texts if h in {heading, *replaced}])
                 if back:

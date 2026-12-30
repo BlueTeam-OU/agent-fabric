@@ -1022,6 +1022,37 @@ def test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit(_tmp: 
     assert shapes.section_units(one.replace("found |", "found\n|")) == shapes.section_units(one)
 
 
+def test_a_list_straight_under_a_lead_in_line_is_a_unit_per_item(_tmp: str) -> None:
+    sys.path.insert(0, os.path.join(HERE, "..", "tools", "fabric"))
+    from assembler import shapes
+    original = "**Why:**\n- First reason that is long enough here\n- Second reason that a curation took out later"
+    update = original.replace("First reason that is long enough here", "First reason, now reworded, long enough")
+    held = shapes.reinstated_units(update, [original.replace("\n- Second reason that a curation took out later", "")], [original])
+    assert held == ["Second reason that a curation took out later"], held
+    plain = "A plain sentence that ends here, no colon.\n- an item long enough to count as one"
+    assert shapes.section_units(plain) == ["A plain sentence that ends here, no colon.", "an item long enough to count as one"], shapes.section_units(plain)
+    steps = "Steps to follow:\n1. Do the first long thing here now\n2. Do the second long thing here too"
+    assert shapes.section_units(steps) == ["Do the first long thing here now", "Do the second long thing here too"], shapes.section_units(steps)
+
+
+def test_a_file_an_earlier_correction_was_applied_into_is_no_one_memorys_to_rewrite(tmp: str) -> None:
+    """The collision pass writes a no-cue claim there as a new section (ADR-050 rule 11): nothing is replaced, nothing reinstated.
+    The positive control is the same drain without the correction record, held."""
+    drain, claims_dir, out, path = curated_three(tmp)
+    report = ta.report_path(out)
+    saved = json.loads(ta.read(report))
+    update = claim("t", "Entirely different words here", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    held = ta.run_assemble(drain, claims_dir, out)
+    assert held.returncode == 0 and [n for n in listed_rows(out) if "memory 't'" in n], "the control: held without the record"
+    with open(report, "w", encoding="utf-8") as fh:
+        json.dump({**saved, "applied_corrections": [{"slice": e} for e in saved["files"] if e.endswith("/t.md") or e == "t.md"]}, fh)
+    assert json.loads(ta.read(report))["applied_corrections"], "precondition: the slice is named"
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+
+
 def main() -> int:
     cases = [
         test_a_second_pass_over_two_bundles_with_a_chained_correction_and_a_flat_class_file_changes_nothing,
@@ -1075,6 +1106,8 @@ def main() -> int:
         test_a_memory_rewritten_under_a_heading_sharing_no_cue_is_held_for_a_curated_out_line,
         test_another_agents_claim_is_not_held_against_a_section_it_would_not_retire,
         test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit,
+        test_a_list_straight_under_a_lead_in_line_is_a_unit_per_item,
+        test_a_file_an_earlier_correction_was_applied_into_is_no_one_memorys_to_rewrite,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}
