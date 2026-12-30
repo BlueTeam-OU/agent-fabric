@@ -15,6 +15,7 @@ import datetime
 import json
 import math
 import os
+import re
 from decimal import Context, Decimal
 from typing import Any, Mapping
 
@@ -107,6 +108,9 @@ def parse(doc: Any) -> dict[str, Any]:
 def age_days(as_of: str, now: float) -> int | None:
     """Whole days from the table's date to `now` (epoch seconds, UTC), or None when `as_of` is no date: an unreadable date is an
     age not known, never 0 and never fresh. A date after today is a negative age, which no warning treats as old."""
+    # fromisoformat also takes 20261230 and 2026-W52-3 (3.11+), which the table's schema does not: those are no date here.
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):
+        return None
     try:
         then = datetime.date.fromisoformat(as_of)
     except ValueError:
@@ -269,6 +273,9 @@ def annotate(table: Mapping[str, Any], rs: list) -> None:
     each of its models (the number, or "unpriced"), and a row total with the table's date; "unknown" on a row whose answer has no
     per-day series (an older agentd, or one too large), never 0."""
     meta = {"as_of": table["as_of"], "source": table["source"], "basis": BASIS, "currency": "USD"}
+    if "age_days" in table:
+        # ctl's clock, set by main; None is an as_of that is no date. A JSON reader sees the age the table notes print.
+        meta["age_days"] = table["age_days"]
     for r in rs:
         t = r.get("tokens")
         _scrub(t)

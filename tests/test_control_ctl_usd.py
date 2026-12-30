@@ -454,11 +454,26 @@ class TheTable(unittest.TestCase):
             json.dump(DOC, fh)
         self.assertEqual(prices.load(good)["as_of"], "2026-11-03")
 
-    def test_the_committed_table_when_there_is_one_is_one_this_reads(self):
-        path = os.path.join(HERE, prices.FILE)
-        if not os.path.exists(path):
-            self.skipTest("the owner supplies routing/model-prices.json")
-        self.assertTrue(prices.load(path)["models"])
+    def test_the_committed_table_prices_its_four_models_and_splits_haiku_at_100000(self):
+        # No skip: a deleted file, a dropped model or a lost tier must fail here, not read as "the owner has not supplied it".
+        committed = prices.load(os.path.join(HERE, prices.FILE))
+        self.assertEqual(sorted(committed["models"]), ["claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"])
+        self.assertEqual(prices.tier_edges(committed), {"claude-haiku-5-5": [100000]})
+        one = lambda: m(1, 1000000, 1000000, 1000000, 1000000, 1000000, 0)
+        low, high = bucket(1, 1000000, 1000000, 1000000, 1000000, 1000000, 0), bucket(1, 1000000, 1000000, 1000000, 1000000, 1000000, 0)
+        haiku = m(2, 2000000, 2000000, 2000000, 2000000, 2000000, 0, [low, high])
+        models = {"claude-fable-5-2": one(), "claude-opus-5-5": one(), "claude-sonnet-5-5": one(), "claude-haiku-5-5": haiku}
+        day = {"day": "2026-12-30", "account": "sign-in:aaa", "claude": cl(5, 5000000, 5000000, 5000000, 5000000, 5000000, 0, models),
+               "broker": cl(0, 0, 0, 0, 0, 0, 0, {})}
+        rs = build()
+        for r in rs:
+            r["tokens"]["days_series"] = [day]
+        prices.annotate(committed, rs)
+        got = rs[0]["tokens"]["days_series"][0]["claude"]["models"]
+        # input + output + cache_read + 5m write + 1h write, per million tokens, from the owner's list (2026-12-30).
+        for name, want in (("claude-fable-5-2", 74.2), ("claude-opus-5-5", 37.2), ("claude-sonnet-5-5", 18.6), ("claude-haiku-5-5", 0.935 + 4.675)):
+            self.assertAlmostEqual(got[name]["usd"], want, 6, name)
+        self.assertAlmostEqual(rs[0]["tokens"]["days_series"][0]["claude"]["usd"]["usd"], 135.61, 6)
 
 
 class TheTableAge(unittest.TestCase):
@@ -468,8 +483,15 @@ class TheTableAge(unittest.TestCase):
         self.assertEqual(prices.age_days("2026-11-03", at("2027-02-01T23:59:59+00:00")), 90)
         self.assertEqual(prices.age_days("2026-11-03", at("2027-02-02T00:00:01+00:00")), 91)
         self.assertEqual(prices.age_days("2026-11-03", at("2026-11-02T12:00:00+00:00")), -1, "a date after today is not old")
-        for bad in ("", "x", "2026-13-40", "last spring"):
+        for bad in ("", "x", "2026-13-40", "last spring", "20261230", "2026-W52-3", "2026-1-5"):
             self.assertIsNone(prices.age_days(bad, at("2027-02-01T00:00:00+00:00")), bad)
+
+
+    def test_the_json_row_carries_the_age_main_set_and_not_one_it_did_not(self):
+        rs = build()
+        prices.annotate({**table_with(), "age_days": 91}, rs)
+        self.assertEqual(rs[0]["usd"]["age_days"], 91)
+        self.assertNotIn("age_days", annotated()[0]["usd"], "no age was computed, so none is claimed")
 
 
 class TheCommand(unittest.TestCase):
