@@ -1011,6 +1011,13 @@ on a `--usd` run; the op only splits and never prices. Rule 3's closed
 argument list names it with the bounds `ops/usage.py` `clean_tiers`
 holds: at most 64 models, 1 to 8 thresholds each, strictly ascending,
 positive and finite. Anything else is dropped, never guessed at, and the
-model is answered unsplit, which ctl then reports unpriced. Asked by the
-review of #935 (finding F3); built by python-dev in #935 (j226);
+model is answered unsplit, which ctl then reports unpriced. The §2
+`tokens` row names what comes back: each day's counts for a model that
+was sent thresholds carry `tiers`, one bucket per price tier, ascending,
+one more than the thresholds, each request in the tier its whole prompt
+(input, cache write and cache read) falls in, a prompt equal to a
+threshold in that threshold's tier, with the bucket's requests, input,
+output, cache read and the three cache-write counts (`ops/usage.py`
+`Series._finish`). Asked by the
+review of #935 (findings F3 and F9); built by python-dev in #935 (j226);
 recorded by fabric-coordinator, job j1635.
