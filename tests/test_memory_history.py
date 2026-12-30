@@ -205,12 +205,19 @@ def main() -> int:
             after = read(hcorpus, hsess, z, history=True)
         finally:
             layout.set_working_copy("hist-proj", None)
+        fabric_before = memory_index.Root(root.directory, root.sha, "")
+        hcorpus.roots[prefix] = fabric_before
+        fabric_after = read(hcorpus, hsess, z, history=True)
+        layout.set_working_copy("hist-proj", None)
         check("positive control: before the project's list bans the word, the past version is shown", "ZEBRA" in before, before)
+        check("the fabric's own root, held to every project's list, withholds it too on the first read: it does not wait on an earlier project-root read",
+              "ZEBRA" not in fabric_after and "[withheld" in fabric_after, fabric_after)
+        hcorpus.roots[prefix] = memory_index.Root(root.directory, root.sha, "hist-proj")
         check("a past version a project's own hygiene list now bans is returned without its text, still dated, by the lists lint loads",
               "ZEBRA" not in after and "[withheld: this text no longer passes the hygiene lists]" in after
               and "held 2026-11-01 until 2026-11-02" in after, after)
         original = tools.hygiene_refuses
-        tools.hygiene_refuses = lambda project, working_copy=None: (lambda text: "A two" in text)
+        tools.hygiene_refuses = lambda project: (lambda text: "A two" in text)
         try:
             corpus, sess = load()
             h = read(corpus, sess, a, history=True)
@@ -220,7 +227,7 @@ def main() -> int:
               "[withheld: this text no longer passes the hygiene lists]" in h and "A two" not in h.split("history of", 1)[1]
               and "A one" in h and "A three" in h, h)
         check("positive control: the same version is shown when hygiene admits it", "A two" in got)
-        def unreadable(project, working_copy=None):
+        def unreadable(project):
             raise tools.ToolError("history not served: the hygiene lists cannot be read (test)")
         tools.hygiene_refuses = unreadable
         try:

@@ -67,11 +67,9 @@ def _blob(top: str, sha: str, path: str) -> bytes | None:
 
 
 def _parent_blob(top: str, sha: str, path: str) -> bytes | None:
-    """The file at the first parent of `sha`; None when `sha` has no parent or the parent has no such file."""
-    try:
-        return _blob(top, f"{sha}^1", path)
-    except committed_tree.CommittedTreeError:
-        return None
+    """The file at the first parent of `sha`; None only when the parent has no such file. A git failure raises (unknown stays unknown): a
+    commit reached through the first-parent log of a slice always has a parent, so no failure here means "no parent"."""
+    return _blob(top, f"{sha}^1", path)
 
 
 def _sections(blob: bytes | None) -> dict[str, str] | None:
