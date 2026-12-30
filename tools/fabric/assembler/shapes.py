@@ -438,7 +438,8 @@ def _marker_kind(line: str) -> str:
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
 # A list marker after a stop, a colon or a bold lead-in starts a unit too, in the joined paragraph as _opens_list does line by
 # line: the two rules split at the same places, so a re-wrap moves no unit, except that a re-wrap which puts a marker of a kind the
-# open list already uses at a line start is told from the next item by nothing (the list's items carry no closing stop). Every unit loses a leading marker for the same reason.
+# open list already uses at a line start is told from the next item by nothing (the list's items carry no closing stop), and a sublist of
+# another kind under an unpunctuated parent item is read as such a re-wrap and merges into the parent (indentation is not read). Every unit loses a leading marker for the same reason.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])|(?:(?<=[.!?:])|(?<=\*\*))\s+(?=(?:[-*+]|\d+[.)])\s)")
 
 
@@ -448,7 +449,7 @@ def section_units(text: str) -> list[str]:
     paragraph: list[str] = []
     fenced = False
     in_table = False
-    kinds: set[str] = set()      # the marker kinds that opened an item of the open list, nested sublists included
+    kinds: list[str] = []      # the marker kinds of the open list, outermost first: a sublist is a deeper entry
 
     def flush(keep_list: bool = False) -> None:
         nonlocal in_table
@@ -477,7 +478,13 @@ def section_units(text: str) -> list[str]:
         elif _LIST_MARK.match(line) and (not paragraph or _opens_list(paragraph[-1]) or _marker_kind(line) in kinds):
             flush(keep_list=True)
             paragraph.append(_LIST_MARK.sub("", line))
-            kinds.add(_marker_kind(line))
+            kind = _marker_kind(line)
+            # Back at a kind of an outer level closes the sublists below it, so their kind is no longer a list's own ("34." in a
+            # bullet item after a numbered sublist is a re-wrap again).
+            if kind in kinds:
+                del kinds[kinds.index(kind) + 1:]
+            else:
+                kinds.append(kind)
         else:
             paragraph.append(line)
     flush()

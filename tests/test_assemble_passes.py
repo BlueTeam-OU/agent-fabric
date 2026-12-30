@@ -1089,6 +1089,8 @@ def test_a_nested_list_and_a_renumbered_list_stay_a_unit_per_item(_tmp: str) -> 
               "- Announce the release in the channel")
     assert shapes.section_units(nested) == ["Steps for the release of the tool:", "tag the release in the repository",
                                             "push the tag to the remote", "Announce the release in the channel"], shapes.section_units(nested)
+    later = nested.replace("- Announce the release in the channel", "- Run the migrations on the staging host up to 34. Then check the logs once more.")
+    assert shapes.section_units(later.replace("up to 34.", "up to\n34.")) == shapes.section_units(later), "a closed sublist's kind still opened an item"
     skipped = "1. First thing without a stop here\n3. Third thing without a stop here"
     assert shapes.section_units(skipped) == ["First thing without a stop here", "Third thing without a stop here"], shapes.section_units(skipped)
 
