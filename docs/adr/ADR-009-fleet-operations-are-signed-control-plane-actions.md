@@ -7,7 +7,7 @@
 **Scope:** bin/fabric-ctl and its `upgrade` pieces (tools/fabric/control/agentd.py, tools/fabric/control/upgrade.py), bin/fabric-accounts, runtime/claude-code/harness.json, the operator's signing key, distribution after a merge, runtime/claude-code/commands.json and the fabric commands' links and allow rules
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md
+**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md, docs/live-checks/2026-12-27-session-end-reason-by-exit-kind.md
 
 ## 1. Context and Problem
 
