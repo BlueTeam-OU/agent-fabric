@@ -657,12 +657,30 @@ def write_index(root: str | None = None) -> None:
         fh.write(new)
 
 
+def counterpart(root: str | None) -> str | None:
+    """The other half's root for a number a new record takes. A handed root is
+    the one tree `check` means, but a number is one numbering across both
+    halves (ADR-045 rule 4): `--root <operator> new` that read only the
+    operator's numbers gave 072 beside the engine's ADR-072 (j1410). The
+    engine's counterpart is the exported operator, when there is one;
+    other_tree still drops a counterpart that is not a split half."""
+    if root is None:
+        return None
+    if os.path.realpath(adr_dir(root)) != os.path.realpath(roots.engine_adr_dir(engine=ROOT)):
+        return ROOT
+    try:
+        op = roots.operator_root()
+    except ValueError:      # no login home: there is no operator clone to read
+        return None
+    return op if os.path.isdir(adr_dir(op)) else None
+
+
 def cmd_new(root: str | None, slug: str, title: str) -> str:
     if not re.fullmatch(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", slug):
         raise SystemExit("adr: the slug is lowercase-kebab")
     adrs, _ = load(root)
     # Past every reserved number too: one that moved away is not free again.
-    taken = {a["number"] for a in adrs} | set(reserved(adr_dir(root))[0]) | other_numbers(root)
+    taken = {a["number"] for a in adrs} | set(reserved(adr_dir(root))[0]) | other_numbers(root, counterpart(root))
     n = max(map(int, taken), default=-1) + 1
     # The template is the engine's (ADR-045 rule 2): an operator tree keeps
     # none of its own, and a tree that does keep one is the one it means.
