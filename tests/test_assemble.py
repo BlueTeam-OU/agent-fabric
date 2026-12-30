@@ -2785,6 +2785,28 @@ def test_an_oversized_claim_reports_the_source_file_it_names(tmp: str) -> None:
     assert got == ["blank.md", "plain.md", "the-real-stem.md", "wrong-type.md"], got
 
 
+def test_a_source_file_is_screened_before_it_reaches_the_report(tmp: str) -> None:
+    """source_file is distiller text that reaches the committed report and stderr: a banned name in it, a line break, a
+    control byte or a path in it is dropped (the report then names the topic's file) and the drop is reported; a clean
+    name positive-controls that the field is read at all."""
+    bad = {"hygiene": "springfield-notes.md", "newline": "a.md\n- injected.md: ~1 tokens against 1 (slice x)",
+           "escape": "a\x1b[2J.md", "path": "../etc/x.md"}
+    items = [{"class": "threads", "topic": "clean", "title": "Clean", "body": "c" * 9000, "evidence": ["ha"],
+              "source_file": "the-real-stem.md"}]
+    for i, (name, value) in enumerate(bad.items()):
+        items.append({"class": "threads", "topic": f"bad-{name}", "title": f"B{i}", "body": "b" * 9000, "evidence": ["ha"],
+                      "source_file": value})
+    drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", items)})
+    proc = run_assemble(drain, claims_dir, out, "--budget", "1000")
+    assert proc.returncode == 0, proc.stderr
+    report = read(report_path(out))
+    got = sorted(c["source_file"] for o in json.loads(report)["oversized_by_origin"].values() for c in o["claims"])
+    assert got == ["bad-escape.md", "bad-hygiene.md", "bad-newline.md", "bad-path.md", "the-real-stem.md"], got
+    for said in (report, proc.stderr):
+        assert "springfield" not in said.lower() and "injected" not in said and "\x1b" not in said, said
+    assert len(json.loads(report)["redactions"]) == 4, report
+
+
 def test_a_held_slice_s_oversized_claim_leaves_the_origin_report(tmp: str) -> None:
     """--hold drops what an earlier run of the stamp said of the held slice, the per-login report included."""
     drain, claims_dir, out = build(tmp, {"alpha": claims("alpha", [
@@ -5173,6 +5195,7 @@ def main() -> int:
         test_an_oversized_single_claim_is_written_whole_and_reported,
         test_an_oversized_claim_is_reported_under_its_origin_login,
         test_an_oversized_claim_reports_the_source_file_it_names,
+        test_a_source_file_is_screened_before_it_reaches_the_report,
         test_a_held_slice_s_oversized_claim_leaves_the_origin_report,
         test_drain_report_carries_the_watermark_forward,
         test_the_drain_report_lists_the_memory_marks_and_call_counts,
