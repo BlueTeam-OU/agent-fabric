@@ -325,6 +325,18 @@ class Plan(unittest.TestCase):
         p = oc.engine_plan(f.engine, oc.Pin("pinned", pin))
         self.assertEqual((p.target, p.notes), (pin, []))
 
+    def test_a_pin_ahead_of_head_but_not_on_origin_main_leaves_the_engine(self):
+        f = Fx(self)
+        # A fetched side branch the engine holds: present and a descendant of HEAD, never merged.
+        git(f.engine_seed, "switch", "-q", "-c", "contrib")
+        side = f.engine_advance("contrib")
+        git(f.engine_seed, "push", "-q", "origin", "contrib")
+        git(f.engine, "fetch", "-q", "origin", "contrib")
+        git(f.engine, "fetch", "-q", "origin", "main")
+        p = oc.engine_plan(f.engine, oc.Pin("pinned", side))
+        self.assertEqual(p.target, "")
+        self.assertIn("is not on origin/main", p.notes[0])
+
     def test_a_pin_at_head_is_the_target(self):
         f = Fx(self)
         self.assertEqual(oc.engine_plan(f.engine, oc.Pin("pinned", f.head())).target, f.head())

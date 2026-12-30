@@ -18,7 +18,9 @@ failure.
 
 A claim that is an earlier committed text of its section is dropped, with a report line, by drop_undoing_curation (below),
 from the tree's own git history, and for a project whose corpus is the operator's also from the project checkout's history
-before its pointer (earlier_home); only a history git cannot read refuses the run."""
+before its pointer (earlier_home); only a history git cannot read refuses the run. So is a claim that brings back a sentence a
+curation took out of the section (j273: a memory updated without taking the curation in has a new text and matches no earlier
+one whole); the section_units rule says what a sentence is."""
 from __future__ import annotations
 
 import glob
@@ -32,7 +34,7 @@ from typing import Any
 from assembler.core import layout, report_files, CLASS_FILES, Run, in_report, hygiene_substitute, patterns_for, memory_ref, note_superseded
 import corpus_place
 from corrections import demote_headings, section_key
-from assembler.slices import parse_slice, read_existing_slice, claim_heading, claim_block, undated, is_retire
+from assembler.slices import parse_slice, read_existing_slice, claim_heading, claim_block, undated, is_retire, shares_cue
 from assembler.targets import existing_sections, slice_candidates, topic_stem
 
 
@@ -408,6 +410,95 @@ def earlier_home(run: Run) -> str | None:
     return wc
 
 
+# The unit of the second guard of drop_undoing_curation is a SENTENCE of a paragraph (a list item, a table row and a line of a
+# code block each their own), whitespace collapsed: a curation that re-wraps a paragraph moves no unit, where a line would, and
+# one edited clause of a long paragraph moves one unit, where a paragraph would hold the whole update. A unit shorter than
+# MIN_UNIT characters, a bold label alone (`**Why:**`) and the References/Anchors/Observed footers carry no knowledge and never count.
+MIN_UNIT = 24
+_FOOTER = re.compile(r"^\*(?:References|Anchors|Observed)\b")
+_LABEL = re.compile(r"\*\*[^*]+\*\*:?")
+_LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+
+
+def _opens_list(line: str) -> bool:
+    """Whether a list item may follow `line` with no blank line between: it is a lead-in ("Steps:", "**Why:**") or a finished
+    sentence. A re-wrap breaks a sentence anywhere inside it, so a line that does not end one never has an item after it ("the
+    slice\n- it never writes", "to\n34. Then" are one sentence)."""
+    return line.endswith((":", ".", "!", "?")) or bool(_LABEL.fullmatch(line))
+
+
+# A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
+# A list marker after a stop, a colon or a bold lead-in starts a unit too, in the joined paragraph as _opens_list does line by
+# line: the two rules split at the same places, so a re-wrap moves no unit. Every unit loses a leading marker for the same reason.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])|(?:(?<=[.!?:])|(?<=\*\*))\s+(?=(?:[-*+]|\d+[.)])\s)")
+
+
+def section_units(text: str) -> list[str]:
+    """The distinct units of a section's text, in order (see MIN_UNIT above)."""
+    found: list[str] = []
+    paragraph: list[str] = []
+    fenced = False
+    in_list = in_table = False
+
+    def flush() -> None:
+        nonlocal in_list, in_table
+        if paragraph:
+            found.extend(_LIST_MARK.sub("", " ".join(u.split())) for u in _SENTENCE_END.split(" ".join(paragraph)))
+            paragraph.clear()
+        in_list = in_table = False
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line.startswith("```"):
+            flush()
+            fenced = not fenced
+        elif fenced:
+            found.append(line)
+        elif not line:
+            flush()
+        # A list marker opens a unit at the start of a block, inside a list, or after a lead-in or a finished sentence
+        # (_opens_list); a table row at the start of a block or inside a table. Elsewhere it is a re-wrap's line break inside
+        # a sentence ("to\n34. Then", "slice\n- it never", "found\n| x"), and the paragraph runs on.
+        elif line.startswith("|") and (not paragraph or in_table):
+            flush()
+            found.append(line)
+            in_table = True
+        elif _LIST_MARK.match(line) and (not paragraph or in_list or _opens_list(paragraph[-1])):
+            flush()
+            paragraph.append(_LIST_MARK.sub("", line))
+            in_list = True
+        else:
+            paragraph.append(line)
+    flush()
+    units = (" ".join(u.split()) for u in found)
+    return list(dict.fromkeys(u for u in units if len(u) >= MIN_UNIT and not _FOOTER.match(u) and not _LABEL.fullmatch(u)))
+
+
+def reinstated_units(claim_text: str, current: list[str], earlier: list[str]) -> list[str]:
+    """The units of `claim_text` that none of the `current` texts of the section holds and some `earlier` committed text did:
+    what a curation took out and the claim brings back. A unit the section holds now, or one no commit ever held (the author's
+    own new text), is not reinstated."""
+    now = {u for text in current for u in section_units(text)}
+    then = {u for text in earlier for u in section_units(text)}
+    return [u for u in section_units(claim_text) if u not in now and u in then]
+
+
+def replaced_by_retitle(heading: str, present: dict[str, str], brought: int, rewrite: bool) -> list[str]:
+    """The sections of the slice a claim under a heading the slice lacks would take the place of, as the collision pass reads
+    a retitle (ADR-050 rule 11): those that share a cue with the heading, and where there is none and the slice holds one
+    memory's section alone, a drain bringing one claim to it, that section: the same memory rewritten under a new title.
+    The caller has asked, as the pass does, whose they are; `rewrite` is whether the slice may be read as one memory's claim
+    (no earlier correction was applied into it, which the pass refuses to rewrite)."""
+    mates = [k for k in present if shares_cue(heading, k)]
+    if not mates and rewrite and brought == 1 and len({re.sub(r" \(\d+\)$", "", k) for k in present}) == 1:
+        mates = list(present)
+    return mates
+
+
+def clip(unit: str, width: int = 90) -> str:
+    """Both ends of a long unit: a sentence is cut where a curation cut it, at its tail, and the head alone would not show which."""
+    return unit if len(unit) <= width else f"{unit[:width // 2 - 2]} … {unit[-(width // 2 - 2):]}"
+
+
 def drop_undoing_curation(run: Run) -> int | None:
     """A claim that is an EARLIER committed text of its section, and not the text the section holds now, is the author's
     memory harvested again after someone edited the section by hand (a review-fix commit on the drain's branch, round 1 of a project's review,
@@ -415,9 +506,14 @@ def drop_undoing_curation(run: Run) -> int | None:
     restored). The same-agent rule would supersede the curated section, and nothing in a report of earlier drains knows of
     a commit made by hand, so the tree's own history is read. The claim is not written and the report names it
     (`superseded_harvests`). An author who really means the older text again says so with a merge_target, which is
-    authorised and skipped here; a memory whose text changed matches no earlier version and is written as before.
+    authorised and skipped here; a memory whose text changed matches no earlier version whole and is held only if it carries a
+    REINSTATED UNIT: one that no section it would replace holds now and an earlier commit of that section did (a curation
+    removed it, and the author updated the memory without taking the curation in: a project's drain of 2026-12-28, two
+    retitled same-agent memories). The sections it would replace are those of its heading, or of the retitle the collision
+    pass would read.
     1 when git cannot say, with nothing written."""
     versions: dict[str, list[tuple[dict[str, Any], dict[str, str]]]] = {}
+    from assembler.collisions import sole_author, _agent   # collisions imports this module
     try:
         groups = _groups(run)
         try:
@@ -447,6 +543,7 @@ def drop_undoing_curation(run: Run) -> int | None:
             paths = list(dict.fromkeys([*candidates, *history_paths(stem + ".md", with_parts=True), *flat]))
             twinned = False
             present = existing_sections(candidates)
+            brought = len(group)
             for claim in list(group):
                 if is_retire(claim) or (claim.get("merge_target") or "").strip():
                     continue
@@ -467,10 +564,11 @@ def drop_undoing_curation(run: Run) -> int | None:
                 for path in paths:
                     if path not in versions:
                         versions[path] = committed_versions(path)
-                if any(section_key(old[heading]) in keys for path in paths for meta, old in versions[path] if heading in old
-                       # A file named `<topic>-<n>.md` may be another topic's own (a memory called `release-2`): the topic
-                       # it records decides, as is_budget_part does for the files that exist.
-                       and meta.get("topic") in (None, topic)):
+                earlier_texts = [(old[h], h) for path in paths for meta, old in versions[path] for h in old
+                                 # A file named `<topic>-<n>.md` may be another topic's own (a memory called `release-2`): the topic
+                                 # it records decides, as is_budget_part does for the files that exist.
+                                 if meta.get("topic") in (None, topic)]
+                if any(h == heading and section_key(text) in keys for text, h in earlier_texts):
                     group.remove(claim)
                     note_superseded(
                         run, claim, f"{label}/{klass}:{topic}", claim_heading(claim),
@@ -478,6 +576,21 @@ def drop_undoing_curation(run: Run) -> int | None:
                         f"commit of its slice held, not the text it holds now{'' if siblings else ' (the section is gone)'}; not written "
                         f"— it would undo an edit made since. Update {claim['topic']!r}, or name the section in merge_target to "
                         "write the older text again")
+                    continue
+                replaced = siblings
+                if not replaced and _agent(run, claim) == sole_author(run, role, klass, topic, candidates):
+                    replaced = replaced_by_retitle(heading, present, brought, not corrected_here(run, candidates))
+                back = reinstated_units(claim_block(claim).split("\n", 1)[1],
+                                        [present[k] for k in replaced], [text for text, h in earlier_texts if h in {heading, *replaced}])
+                if back:
+                    group.remove(claim)
+                    shown = "; ".join(f"“{clip(u)}”" for u in back[:3]) + (f"; and {len(back) - 3} more" if len(back) > 3 else "")
+                    note_superseded(
+                        run, claim, f"{label}/{klass}:{topic}", claim_heading(claim),
+                        f"{label}/{klass}:{topic}#{claim_heading(claim)}: memory {memory_ref(run, claim)} carries {len(back)} sentence(s) of an "
+                        f"earlier commit of this section that a curation took out and the section does not hold now: {shown}; not written "
+                        f"— it would undo that curation. Update {claim['topic']!r} from the section as it stands, or name the section in "
+                        "merge_target to write the older text again")
     except HistoryUnreadable as exc:
         print(f"SLICE HISTORY UNREADABLE — {exc}. This run wrote NOTHING and exits 1.", file=sys.stderr)
         return 1
