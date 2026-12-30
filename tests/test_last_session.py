@@ -104,6 +104,10 @@ def main() -> int:
 
         kept = {"requested_at": "2026-12-09T20:15:00Z", "fresh": True, "job": "j397", "session": SID}
         check("no marker: no kept fresh start", ls.kept_fresh(SID, state) is None)
+        sessions(dead)
+        put("restart.json", {**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"})
+        check("a kept marker for another session is not fabric-fresh ending this one: still interrupted (round 3, F6)",
+              ls.read(SID, state).interrupted)
         put("restart.json", kept)
         check("a fresh marker naming the session is a kept fresh start", ls.kept_fresh(SID, state) == kept)
         r = ls.read(SID, state)

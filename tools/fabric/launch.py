@@ -719,12 +719,18 @@ def restart(state_dir: str, started: int, opening: bool, status: int, orig_args:
             bound = json.load(fh).get("session")
     except (OSError, ValueError, AttributeError):
         bound = None
-    if isinstance(held, dict) and held.get("fresh") is True and isinstance(held.get("session"), str) and held["session"] == bound:
-        # The fresh start keep_fresh_intent wrote, for the session the binding still names: a launch that ran no session of its
-        # own (--version, a -p that never reached SessionStart) must not end by deleting it, or fabric-resume would reopen the
-        # finished job's conversation (round 1 of #967). One that started a session has moved the binding on, so the marker no
-        # longer names the bound session and goes the way every unobeyed marker goes: removed below. Left in place it would make
-        # last_session.read call every later interrupted session "ended by fabric-fresh" (round 2, F6).
+    if isinstance(held, dict) and "session" in held:
+        # A marker that names a session is keep_fresh_intent's, never fabric-fresh's decision, so read_restart must not obey it,
+        # whichever launcher's session ends (a second launcher alive on the account would otherwise start the finished job
+        # in its own terminal: round 3, F8). Still bound: a launch that ran no session of its own (--version, a -p that never
+        # reached SessionStart) must not end by deleting it, or fabric-resume would reopen the finished job's conversation
+        # (round 1 of #967). No longer bound: the binding moved on to a session that started, the marker is stale, and it is
+        # removed: nothing can take it any more.
+        if not (held.get("fresh") is True and isinstance(held["session"], str) and held["session"] == bound):
+            try:
+                os.remove(marker)
+            except OSError:
+                pass
         return
     resume = read_restart(marker, started, f"{state_dir}/binding.json",
                           os.environ.get("AGENT_FABRIC_RESTART_WAIT_S") or str(RESTART_WAIT_S))

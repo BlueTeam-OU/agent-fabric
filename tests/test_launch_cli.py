@@ -1468,7 +1468,9 @@ print("a" * 40, "b" * 40)
                   and not os.path.exists(f"{agent_dir}/restart.json"),
                   f"rc={rc}\n{out}")
             write_kept = lambda doc: put(f"{agent_dir}/restart.json", json.dumps(doc) + "\n")
-            write_kept({**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"})
+            # requested_at ahead of the launch: what read_restart would obey as fabric-fresh's own decision, if it ever saw the marker
+            # (a second launcher alive when it was written: round 3, F8).
+            write_kept({**kept, "session": "aaaabbbb-1111-4222-8333-444455556666", "requested_at": "2099-01-01T00:00:00Z"})
             rc, out = runa("--provider", "openrouter")
             check("a kept marker for another session is stale: today's behaviour (the session's end removes a marker it did not obey)",
                   rc == 0 and "RUN2:" in out and "fresh, not resuming" not in out and "started this one fresh" not in out

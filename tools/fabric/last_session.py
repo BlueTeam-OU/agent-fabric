@@ -110,7 +110,8 @@ def read(session: object, state_dir: str, proc: str = "/proc") -> Last:
     if alive(entry.get("pid"), entry.get("start"), proc):
         return Last(session, False, f"session {session} is still running (process {as_int(entry['pid'])})")
     marker, _ = _json(os.path.join(state_dir, RESTART_FILE))
-    if isinstance(marker, dict) and marker.get("fresh"):
+    # A marker naming another session is the launcher's kept start for that one (kept_fresh), not an end of this session by fabric-fresh.
+    if isinstance(marker, dict) and marker.get("fresh") and marker.get("session") in (None, session):
         # bin/fabric-fresh stopped the session on purpose and its launcher died before it read the marker (it removes the
         # marker once read): the session finished its job, and resuming it would reopen exactly that conversation.
         return Last(session, False, f"session {session} was ended by fabric-fresh ({RESTART_FILE} says fresh)")
