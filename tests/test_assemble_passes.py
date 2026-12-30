@@ -1020,6 +1020,11 @@ def test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit(_tmp: 
     one = "The count went from twelve to 34. Then the review ran again and found | nothing more to say here."
     assert shapes.section_units(one.replace("to 34.", "to\n34.")) == shapes.section_units(one)
     assert shapes.section_units(one.replace("found |", "found\n|")) == shapes.section_units(one)
+    for one, wrapped in (("The guard reads the history of the slice. - It never writes a commit of its own.", "slice.\n- It never"),
+                         ("Two steps follow from the history read. 2) hold the claim that brings the sentence back.", "read.\n2) hold"),
+                         ("There are two parts in practice: 1. read the history of the slice, then judge the claim.", "practice:\n1. read")):
+        flat = shapes.section_units(one)
+        assert flat and shapes.section_units(one.replace(wrapped.replace("\n", " "), wrapped)) == flat, (wrapped, flat)
     dash = "The guard reads the history of the slice - it never writes a commit of its own, and says so."
     assert shapes.section_units(dash.replace("slice -", "slice\n-")) == shapes.section_units(dash) != []
 

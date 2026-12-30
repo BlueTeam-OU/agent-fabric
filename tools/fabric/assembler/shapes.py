@@ -428,7 +428,9 @@ def _opens_list(line: str) -> bool:
 
 
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])")
+# A list marker after a stop, a colon or a bold lead-in starts a unit too, in the joined paragraph as _opens_list does line by
+# line: the two rules split at the same places, so a re-wrap moves no unit. Every unit loses a leading marker for the same reason.
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])|(?:(?<=[.!?:])|(?<=\*\*))\s+(?=(?:[-*+]|\d+[.)])\s)")
 
 
 def section_units(text: str) -> list[str]:
@@ -467,7 +469,7 @@ def section_units(text: str) -> list[str]:
         else:
             paragraph.append(line)
     flush()
-    units = (" ".join(u.split()) for u in found)
+    units = (_LIST_MARK.sub("", " ".join(u.split())) for u in found)
     return list(dict.fromkeys(u for u in units if len(u) >= MIN_UNIT and not _FOOTER.match(u) and not _LABEL.match(u)))
 
 
