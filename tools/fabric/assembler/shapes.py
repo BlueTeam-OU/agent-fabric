@@ -416,7 +416,7 @@ def earlier_home(run: Run) -> str | None:
 # MIN_UNIT characters, a bold label alone (`**Why:**`) and the References/Anchors/Observed footers carry no knowledge and never count.
 MIN_UNIT = 24
 _FOOTER = re.compile(r"^\*(?:References|Anchors|Observed)\b")
-_LABEL = re.compile(r"^\*\*[^*]+\*\*:?$")
+_LABEL = re.compile(r"\*\*[^*]+\*\*:?")
 _LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 
 
@@ -424,7 +424,7 @@ def _opens_list(line: str) -> bool:
     """Whether a list item may follow `line` with no blank line between: it is a lead-in ("Steps:", "**Why:**") or a finished
     sentence. A re-wrap breaks a sentence anywhere inside it, so a line that does not end one never has an item after it ("the
     slice\n- it never writes", "to\n34. Then" are one sentence)."""
-    return line.endswith((":", ".", "!", "?")) or bool(_LABEL.match(line))
+    return line.endswith((":", ".", "!", "?")) or bool(_LABEL.fullmatch(line))
 
 
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
@@ -470,7 +470,7 @@ def section_units(text: str) -> list[str]:
             paragraph.append(line)
     flush()
     units = (" ".join(u.split()) for u in found)
-    return list(dict.fromkeys(u for u in units if len(u) >= MIN_UNIT and not _FOOTER.match(u) and not _LABEL.match(u)))
+    return list(dict.fromkeys(u for u in units if len(u) >= MIN_UNIT and not _FOOTER.match(u) and not _LABEL.fullmatch(u)))
 
 
 def reinstated_units(claim_text: str, current: list[str], earlier: list[str]) -> list[str]:
@@ -508,7 +508,7 @@ def drop_undoing_curation(run: Run) -> int | None:
     (`superseded_harvests`). An author who really means the older text again says so with a merge_target, which is
     authorised and skipped here; a memory whose text changed matches no earlier version whole and is held only if it carries a
     REINSTATED UNIT: one that no section it would replace holds now and an earlier commit of that section did (a curation
-    removed it, and the author updated the memory without taking the curation in: gzapp's drain of 2026-12-28, two
+    removed it, and the author updated the memory without taking the curation in: a project's drain of 2026-12-28, two
     retitled same-agent memories). The sections it would replace are those of its heading, or of the retitle the collision
     pass would read.
     1 when git cannot say, with nothing written."""
