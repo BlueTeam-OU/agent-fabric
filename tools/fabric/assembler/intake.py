@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from typing import Any
@@ -14,6 +15,9 @@ from assembler.core import layout, workingcopy, DEFAULT_SLICE_BUDGET_TOKENS, BAN
 from assembler.slices import cited_outside_code
 from assembler.bundle import open_bundle
 
+
+# A memory file's name as the claim names it: no path, no line break, no control character (claims.schema.json source_file).
+SOURCE_FILE_RE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029/\\]{1,255}")
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Assemble knowledge slices from claims.")
@@ -407,7 +411,19 @@ def screen_hygiene(run: Run) -> None:
                 if isinstance(claim.get(field), str):
                     claim[field], notes = hygiene_substitute(claim[field], f"{where} {field}", claim_patterns(claim["class"]))
                     run.redactions.extend(notes)
-            # An anchor the hygiene lists would change is dropped, not rewritten: a rewritten one names no file.
+            # source_file is distiller text that reaches the committed report and stderr, so it is held to a bare one-line file
+            # name and to the hygiene lists. One that is neither is dropped, not rewritten (the report then names the topic's
+            # file, itself screened above), and the drop is reported.
+            if "source_file" in claim:
+                named = claim["source_file"]
+                if not isinstance(named, str) or not SOURCE_FILE_RE.fullmatch(named):
+                    run.redactions.append(f"{where} source_file was not a bare one-line file name (the field was dropped)")
+                    del claim["source_file"]
+                else:
+                    _text, notes = hygiene_substitute(named, f"{where} source_file", claim_patterns(claim["class"]))
+                    if notes:
+                        run.redactions.extend(f"{n} (the field was dropped)" for n in notes)
+                        del claim["source_file"]
             if claim.get("anchors"):
                 kept_anchors = []
                 for anchor in claim["anchors"]:
