@@ -19,9 +19,9 @@ never from its working tree, so an edit left uncommitted is not a pin.
                   would stop every upgrade until step D, so absence never holds anything back.
   malformed       present but unreadable, not a regular file, or not exactly one 40-hex id: REFUSED, said.
                   Unknown is not absent: a pin nobody can read is a pin somebody meant.
-  pinned          the engine moves to the pin when HEAD is an ancestor of it. A pin the engine does not have
-                  after its fetch, one behind HEAD, or one HEAD has diverged from, leaves the engine where it
-                  is and says why.
+  pinned          the engine moves to the pin when HEAD is an ancestor of it and the pin is on origin/main.
+                  A pin the engine does not have after its fetch, one not on origin/main, one behind HEAD, or
+                  one HEAD has diverged from, leaves the engine where it is and says why.
 
 A missing operator checkout is reported and never replaced by the engine's tree (roots: a missing root is a
 path that does not exist). An unreachable operator remote is said and is never fatal to the engine half.
@@ -233,7 +233,7 @@ class EnginePlan:
 
 def engine_plan(engine: str, pin: Pin) -> EnginePlan:
     """Where the engine may move, once its own fetch is done. Without a pin that is origin/main as it is today.
-    With one it is the pin: reachable, not behind HEAD, a descendant of it. Nothing here moves anything."""
+    With one it is the pin: reachable, on origin/main, not behind HEAD, a descendant of it. Nothing here moves anything."""
     if pin.kind == "malformed":
         return EnginePlan(refusal=pin.why)
     if pin.kind == "absent":
@@ -244,6 +244,9 @@ def engine_plan(engine: str, pin: Pin) -> EnginePlan:
         if not have:
             return EnginePlan(notes=[f"the operator pins engine {pin.sha[:12]}, which this checkout does not have after its fetch; the engine stays where it is"])
         if git.ok(engine, "merge-base", "--is-ancestor", "HEAD", pin.sha):
+            # A commit the checkout merely holds (a fetched contributor branch) is not distributed: ADR-045 rule 8 (A 2026-12-30).
+            if not git.ok(engine, "merge-base", "--is-ancestor", pin.sha, "origin/main"):
+                return EnginePlan(notes=[f"the operator pins engine {pin.sha[:12]}, which is not on origin/main; the engine stays where it is"])
             return EnginePlan(target=pin.sha)
         if git.ok(engine, "merge-base", "--is-ancestor", pin.sha, "HEAD"):
             return EnginePlan(notes=[f"the engine is ahead of the operator's pin {pin.sha[:12]}; the engine stays where it is"])
