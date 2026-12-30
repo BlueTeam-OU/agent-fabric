@@ -443,7 +443,7 @@ def section_units(text: str) -> list[str]:
     def flush() -> None:
         nonlocal in_list, in_table
         if paragraph:
-            found.extend(_SENTENCE_END.split(" ".join(paragraph)))
+            found.extend(_LIST_MARK.sub("", " ".join(u.split())) for u in _SENTENCE_END.split(" ".join(paragraph)))
             paragraph.clear()
         in_list = in_table = False
     for raw in text.split("\n"):
@@ -469,7 +469,7 @@ def section_units(text: str) -> list[str]:
         else:
             paragraph.append(line)
     flush()
-    units = (_LIST_MARK.sub("", " ".join(u.split())) for u in found)
+    units = (" ".join(u.split()) for u in found)
     return list(dict.fromkeys(u for u in units if len(u) >= MIN_UNIT and not _FOOTER.match(u) and not _LABEL.match(u)))
 
 

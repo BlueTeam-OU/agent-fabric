@@ -987,6 +987,8 @@ def test_what_counts_as_a_unit(_tmp: str) -> None:
         "A first sentence that is long enough.", "A second sentence that is long enough too, wrapped over two lines.",
         "a list item long enough to count as one", "another list item long enough", "| a | table row long enough to count |",
         "code line long enough to be counted"], shapes.section_units(text)
+    fenced = "```\n+ the guard reads the history of the slice\n- the guard reads the history of the slice\n```"
+    assert len(shapes.section_units(fenced)) == 2, shapes.section_units(fenced)
     wrapped = text.replace("long enough too,\nwrapped", "long enough\ntoo, wrapped")
     assert shapes.section_units(wrapped) == shapes.section_units(text), "a re-wrap moved a unit"
 
