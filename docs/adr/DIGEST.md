@@ -315,6 +315,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-28 — an unclean SessionEnd keeps the entry only when it names
   a pid, and any session's next write prunes it as dead; with no pid it
   is removed, so the next launch reads a clean end (rule 4).
+- A 2026-12-31 — a refused fresh relaunch writes its `fresh` marker back
+  naming the finished session, so the next plain launch and
+  `fabric-resume` start the job fresh, not the finished conversation; a
+  launcher whose target moved after a pull pulls again, at most three
+  pulls (rule 4).
 - Keywords: interrupted session, --fresh, SessionEnd reason, coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
