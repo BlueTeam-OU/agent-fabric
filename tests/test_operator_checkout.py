@@ -710,6 +710,19 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertIsInstance(raised, launch.Refused)
         self.assertIn("not relaunching again", str(raised))
 
+    def test_the_bound_is_three_pulls_literally(self):
+        # The count is the contract the ADR-009 amendment will quote; written out so a changed constant is seen.
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"2:{before}")
+        self.assertIsInstance(raised, self.Reexec, said)
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"3:{before}")
+        self.assertIsInstance(raised, launch.Refused)
+
     def test_a_mangled_marker_counts_as_the_bound_spent(self):
         for bad in ("x", "0:abc", "-1:abc", ":abc"):
             with self.subTest(bad=bad):
