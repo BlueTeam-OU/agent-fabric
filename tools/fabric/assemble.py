@@ -132,6 +132,10 @@ now, is not written and is listed under `superseded_harvests`: the section was e
 review answer), and writing the memory again would undo it. This reads the git history of the slice files, so the tree
 is an input as well as the claims; a tree that is not a repository, or has no commits, has no history and behaves as
 before. A history git cannot read refuses the run before the slices are written, with one line on stderr.
+So is a claim that carries a SENTENCE (a paragraph's, a list item, a table row; wrap-invariant; not a bold label, a footer
+or one under 24 characters) that none of the sections it would replace holds now and an earlier committed text of one did:
+a curation took it out and the memory, updated without taking that in, brings it back. Name the section in merge_target to
+mean the older text.
 
 Each `superseded_harvests` row names the memory with its owner, `'name' (agent@host)`, and the report records the same
 claims in `obsolete_memories`: {memory, agent, host, content_hash, slice, heading, stamp, merge_target (only if the claim named one)}, one per owner and memory text (stamp: the earliest

@@ -427,25 +427,34 @@ def section_units(text: str) -> list[str]:
     found: list[str] = []
     paragraph: list[str] = []
     fenced = False
+    in_list = in_table = False
 
     def flush() -> None:
+        nonlocal in_list, in_table
         if paragraph:
             found.extend(_SENTENCE_END.split(" ".join(paragraph)))
             paragraph.clear()
+        in_list = in_table = False
     for raw in text.split("\n"):
         line = raw.strip()
         if line.startswith("```"):
             flush()
             fenced = not fenced
-        elif fenced or line.startswith("|"):
-            flush()
+        elif fenced:
             found.append(line)
         elif not line:
             flush()
+        # A marker opens a unit only at the start of a block or inside a list, a table row only at the start of one or
+        # inside a table: a re-wrap may put "34. Then" or "| x" at the head of a line of a running paragraph.
+        elif line.startswith("|") and (not paragraph or in_table):
+            flush()
+            found.append(line)
+            in_table = True
+        elif _LIST_MARK.match(line) and (not paragraph or in_list):
+            flush()
+            paragraph.append(_LIST_MARK.sub("", line))
+            in_list = True
         else:
-            if _LIST_MARK.match(line):
-                flush()
-                line = _LIST_MARK.sub("", line)
             paragraph.append(line)
     flush()
     units = (" ".join(u.split()) for u in found)
@@ -465,11 +474,17 @@ def replaced_by_retitle(heading: str, present: dict[str, str], brought: int) -> 
     """The sections of the slice a claim under a heading the slice lacks would take the place of, as the collision pass reads
     a retitle (ADR-050 rule 11): those that share a cue with the heading, and where there is none and the slice holds one
     memory's section alone, a drain bringing one claim to it, that section: the same memory rewritten under a new title.
-    The pass also asks who wrote them; this guard does not, since what a curation took out is no author's to bring back."""
+    The caller has asked, as the pass does, whose they are. Not carried over: the pass's refusal to rewrite a file an earlier
+    correction was applied into, so there a claim may be held that the pass would have written as a new section."""
     mates = [k for k in present if shares_cue(heading, k)]
     if not mates and brought == 1 and len({re.sub(r" \(\d+\)$", "", k) for k in present}) == 1:
         mates = list(present)
     return mates
+
+
+def claim_agent(run: Run, claim: dict[str, Any]) -> str:
+    """The agent of the claim's first evidence, as the collision pass names it; "unresolved" equals no author."""
+    return (run.origins.get((claim.get("evidence") or [""])[0]) or {}).get("agent", "unresolved")
 
 
 def clip(unit: str, width: int = 90) -> str:
@@ -491,6 +506,7 @@ def drop_undoing_curation(run: Run) -> int | None:
     pass would read.
     1 when git cannot say, with nothing written."""
     versions: dict[str, list[tuple[dict[str, Any], dict[str, str]]]] = {}
+    from assembler.collisions import sole_author   # collisions imports this module
     try:
         groups = _groups(run)
         try:
@@ -554,7 +570,9 @@ def drop_undoing_curation(run: Run) -> int | None:
                         f"— it would undo an edit made since. Update {claim['topic']!r}, or name the section in merge_target to "
                         "write the older text again")
                     continue
-                replaced = siblings or replaced_by_retitle(heading, present, brought)
+                replaced = siblings
+                if not replaced and claim_agent(run, claim) == sole_author(run, role, klass, topic, candidates):
+                    replaced = replaced_by_retitle(heading, present, brought)
                 back = reinstated_units(claim_block(claim).split("\n", 1)[1],
                                         [present[k] for k in replaced], [text for text, h in earlier_texts if h in {heading, *replaced}])
                 if back:
@@ -562,7 +580,7 @@ def drop_undoing_curation(run: Run) -> int | None:
                     shown = "; ".join(f"“{clip(u)}”" for u in back[:3]) + (f"; and {len(back) - 3} more" if len(back) > 3 else "")
                     note_superseded(
                         run, claim, f"{label}/{klass}:{topic}", claim_heading(claim),
-                        f"{label}/{klass}:{topic}#{claim_heading(claim)}: memory {memory_ref(run, claim)} carries {len(back)} line(s) of an "
+                        f"{label}/{klass}:{topic}#{claim_heading(claim)}: memory {memory_ref(run, claim)} carries {len(back)} sentence(s) of an "
                         f"earlier commit of this section that a curation took out and the section does not hold now: {shown}; not written "
                         f"— it would undo that curation. Update {claim['topic']!r} from the section as it stands, or name the section in "
                         "merge_target to write the older text again")

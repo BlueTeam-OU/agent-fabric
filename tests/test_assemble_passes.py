@@ -816,6 +816,11 @@ TAIL = "A third paragraph, long enough to count, stays after the curation too."
 LONG = "Original text of the finding that the author wrote and a later curation re-wrapped across more lines."
 
 
+# A second topic of the class, so that the topic under test has a file of its own (a class of one topic is a flat file,
+# which no memory owns and the collision pass never reads as one author's).
+OTHER_TOPIC = claim("other", "Another matter altogether", "Something unrelated that is long enough to be a section.", "h5")
+
+
 def removing(line: str):
     def curate(path: str) -> None:
         text = ta.read(path).replace(f"{line}\n\n", "", 1)
@@ -831,13 +836,13 @@ def three_paragraphs() -> dict:
 def curated_three(tmp: str, curate=None, original: dict | None = None):
     drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
     ta.with_agents(drain, AGENTS)
-    ta.set_claims(claims_dir, "alpha", [original or three_paragraphs()])
+    ta.set_claims(claims_dir, "alpha", [original or three_paragraphs(), OTHER_TOPIC])
     assert ta.run_assemble(drain, claims_dir, out).returncode == 0
     wc = ta.working_copy(out)
     git(wc, "init", "-q")
     git(wc, "add", "-A")
     git(wc, "commit", "-q", "--no-verify", "-m", "drain")
-    (path,) = slice_files(wc)
+    (path,) = [f for f in slice_files(wc) if os.path.basename(f) == "t.md"]
     (curate or removing(GONE))(path)
     git(wc, "add", "-A")
     git(wc, "commit", "-q", "--no-verify", "-m", "review answer")
@@ -950,26 +955,25 @@ def test_the_curated_out_clause_of_a_retitled_rewrite_holds_it(tmp: str) -> None
 def test_a_line_another_section_lost_is_not_reinstated_by_a_claim_for_this_one(tmp: str) -> None:
     two = [claim("t", "Alpha status of the thing", f"{KEPT}\n\n{TAIL}", "h1"),
            claim("t", "Beta notes on another matter", f"A beta paragraph that stays.\n\n{GONE}\n\nAnother beta paragraph that stays.", "h4")]
-    if True:
-        drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
-        ta.with_agents(drain, AGENTS)
-        ta.set_claims(claims_dir, "alpha", two)
-        assert ta.run_assemble(drain, claims_dir, out).returncode == 0
-        wc = ta.working_copy(out)
-        git(wc, "init", "-q")
-        git(wc, "add", "-A")
-        git(wc, "commit", "-q", "--no-verify", "-m", "drain")
-        (path,) = [f for f in slice_files(wc) if GONE in ta.read(f)]
-        removing(GONE)(path)
-        git(wc, "add", "-A")
-        git(wc, "commit", "-q", "--no-verify", "-m", "review answer")
-        assert GONE not in ta.read(path), "precondition"
-        update = claim("t", "Alpha status of the thing", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h6")
-        ta.set_claims(claims_dir, "alpha", [update])
-        proc = ta.run_assemble(drain, claims_dir, out)
-        assert proc.returncode == 0, proc.stderr
-        assert GONE in "".join(ta.read(f) for f in slice_files(wc)), "the line is Beta's, never Alpha's, and was held"
-        assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+    drain, claims_dir, out = ta.build(tmp, {"alpha": ta.claims("alpha", [])})
+    ta.with_agents(drain, AGENTS)
+    ta.set_claims(claims_dir, "alpha", two)
+    assert ta.run_assemble(drain, claims_dir, out).returncode == 0
+    wc = ta.working_copy(out)
+    git(wc, "init", "-q")
+    git(wc, "add", "-A")
+    git(wc, "commit", "-q", "--no-verify", "-m", "drain")
+    (path,) = [f for f in slice_files(wc) if GONE in ta.read(f)]
+    removing(GONE)(path)
+    git(wc, "add", "-A")
+    git(wc, "commit", "-q", "--no-verify", "-m", "review answer")
+    assert GONE not in ta.read(path), "precondition"
+    update = claim("t", "Alpha status of the thing", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h6")
+    ta.set_claims(claims_dir, "alpha", [update])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert GONE in "".join(ta.read(f) for f in slice_files(wc)), "the line is Beta's, never Alpha's, and was held"
+    assert not [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
 
 
 def test_what_counts_as_a_unit(_tmp: str) -> None:
@@ -985,6 +989,37 @@ def test_what_counts_as_a_unit(_tmp: str) -> None:
         "code line long enough to be counted"], shapes.section_units(text)
     wrapped = text.replace("long enough too,\nwrapped", "long enough\ntoo, wrapped")
     assert shapes.section_units(wrapped) == shapes.section_units(text), "a re-wrap moved a unit"
+
+
+def test_a_memory_rewritten_under_a_heading_sharing_no_cue_is_held_for_a_curated_out_line(tmp: str) -> None:
+    """The one-claim rewrite of the collision pass: the same memory under a new title, the cue not shared."""
+    drain, claims_dir, out, path = curated_three(tmp)
+    curated = ta.read(path)
+    update = claim("t", "Entirely different words here", f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h4")
+    ta.set_claims(claims_dir, "alpha", [update])
+    proc = ta.run_assemble(drain, claims_dir, out)
+    assert proc.returncode == 0, proc.stderr
+    assert ta.read(path) == curated and [n for n in listed_rows(out) if "memory 't'" in n], listed_rows(out)
+
+
+def test_another_agents_claim_is_not_held_against_a_section_it_would_not_retire(tmp: str) -> None:
+    """The collision pass reads a new heading of another agent's memory as a new section: no earlier text of its own."""
+    for title in ("A retitled status of the thing", "Entirely different words here"):
+        with tempfile.TemporaryDirectory() as sub:
+            drain, claims_dir, out, path = curated_three(sub)
+            ta.set_claims(claims_dir, "alpha", [claim("t", title, f"{KEPT}\n\n{GONE}\n\n{TAIL}", "h2")])
+            proc = ta.run_assemble(drain, claims_dir, out)
+            assert proc.returncode == 0, proc.stderr
+            assert GONE in "".join(ta.read(f) for f in slice_files(ta.working_copy(out))), title
+            assert not [n for n in listed_rows(out) if "memory 't'" in n], (title, listed_rows(out))
+
+
+def test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit(_tmp: str) -> None:
+    sys.path.insert(0, os.path.join(HERE, "..", "tools", "fabric"))
+    from assembler import shapes
+    one = "The count went from twelve to 34. Then the review ran again and found | nothing more to say here."
+    assert shapes.section_units(one.replace("to 34.", "to\n34.")) == shapes.section_units(one)
+    assert shapes.section_units(one.replace("found |", "found\n|")) == shapes.section_units(one)
 
 
 def main() -> int:
@@ -1037,6 +1072,9 @@ def main() -> int:
         test_the_curated_out_clause_of_a_retitled_rewrite_holds_it,
         test_a_line_another_section_lost_is_not_reinstated_by_a_claim_for_this_one,
         test_what_counts_as_a_unit,
+        test_a_memory_rewritten_under_a_heading_sharing_no_cue_is_held_for_a_curated_out_line,
+        test_another_agents_claim_is_not_held_against_a_section_it_would_not_retire,
+        test_a_rewrap_that_starts_a_line_with_a_number_or_a_bar_moves_no_unit,
     ]
     # A case written and not listed passes silently and forever (test_assemble_seams.py's registry guard).
     declared = {name for name, obj in sorted(globals().items()) if name.startswith("test_") and callable(obj)}
