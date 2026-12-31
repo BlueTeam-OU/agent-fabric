@@ -18,7 +18,33 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import memory_check  # noqa: E402
 
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from engine_copy import engine_copy  # noqa: E402
+
 TOOL = os.path.join(HERE, "tools", "fabric", "memory_check.py")
+
+
+class FixtureEngine:
+    """A copy of the code to stand as the engine of a case (ADR-045 rule 1: the engine is the tree the tool runs from,
+    never AGENT_FABRIC_ROOT). The code is copied once per class and byte-compiled there; each case gets a copy of that
+    copy, at the path its sibling lookups name (`agent-fabric` beside the tree), with the .pyc files valid: a copy of
+    the source per case would pay a cold compile in every tool run."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.engine_base = tempfile.mkdtemp(prefix="memcheck-engine-")
+        cls.addClassCleanup(shutil.rmtree, cls.engine_base, True)
+        cls.engine_template = engine_copy(os.path.join(cls.engine_base, "template"), only=("tools/fabric/", "runtime/"))
+        subprocess.run([sys.executable, "-m", "compileall", "-q", os.path.join(cls.engine_template, "tools", "fabric")],
+                       check=True, timeout=120, stdout=subprocess.DEVNULL)
+
+    def use_engine(self, path: str) -> str:
+        return shutil.copytree(self.engine_template, path, symlinks=True)
+
+
+def tool_of(engine: str) -> str:
+    return os.path.join(engine, "tools", "fabric", "memory_check.py")
 BIN = os.path.join(HERE, "bin", "fabric-memory-check")
 FRONT = '---\nrole: "r"\nclass: {klass}\ntopic: "t"\n{origin}---\n\n'
 
@@ -785,16 +811,16 @@ class Output(Tree):
         self.assertEqual([r["verdict"] for r in rows], ["stale-hard", "fresh", "no-anchor", "unchecked"])
 
 
-class TwoTrees(unittest.TestCase):
+class TwoTrees(FixtureEngine, unittest.TestCase):
     """Step D (docs/split/move-plan.md): the operator's repository is a tree of its own, and its memory/ names engine
     paths and operator paths alike. Each is judged in the tree that holds it, never "gone" for being in the other."""
 
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix="memcheck-two-")
         self.addCleanup(shutil.rmtree, self.base, True)
-        self.engine = os.path.join(self.base, "engine")
+        self.engine = self.use_engine(os.path.join(self.base, "engine"))
         self.operator = os.path.join(self.base, "operator-repo")
-        for root, rel in ((self.engine, "tools/fabric/layout.py"), (self.engine, "docs/adr/ADR-001.md"), (self.engine, "runtime/x.sh"),
+        for root, rel in ((self.engine, "docs/adr/ADR-001.md"), (self.engine, "runtime/x.sh"),
                           (self.operator, "policies/authority.json"), (self.operator, "docs/live-checks/c.md"),
                           (self.operator, "tools/fabric/only_in_operator.py"), (self.engine, "routing/profiles.json")):
             self.write(root, rel, "x\n")
@@ -813,8 +839,8 @@ class TwoTrees(unittest.TestCase):
             fh.write(text)
 
     def report(self, *args, operator=True):
-        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, **({"AGENT_FABRIC_OPERATOR": self.operator} if operator else {})}
-        r = subprocess.run([sys.executable, TOOL, self.corpus, "--json", *args], capture_output=True, text=True, env=env,
+        env = {"PATH": "/usr/bin:/bin", **({"AGENT_FABRIC_OPERATOR": self.operator} if operator else {})}
+        r = subprocess.run([sys.executable, tool_of(self.engine), self.corpus, "--json", *args], capture_output=True, text=True, env=env,
                            timeout=60, stdin=subprocess.DEVNULL, check=False)
         self.assertEqual((r.returncode, r.stderr), (0, ""), r)
         return {s["heading"]: s for s in json.loads(r.stdout)["sections"]}
@@ -842,19 +868,19 @@ class TwoTrees(unittest.TestCase):
         self.assertEqual({a["anchor"]: a["status"] for a in rows}["tools/fabric/only_in_operator.py"], "exists")
 
     def test_an_operator_inside_the_engine_is_one_tree(self):
-        self.assertIsNone(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.operator}))
+        self.assertIsNone(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator}, engine=self.operator))
         inside = os.path.join(self.engine, "operator")
         os.makedirs(inside)
-        self.assertIsNone(memory_check.engine_of(os.path.join(inside, 'memory'), inside, {"AGENT_FABRIC_OPERATOR": inside, "AGENT_FABRIC_ROOT": self.engine}))
-        self.assertEqual(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator, "AGENT_FABRIC_ROOT": self.engine}),
+        self.assertIsNone(memory_check.engine_of(os.path.join(inside, 'memory'), inside, {"AGENT_FABRIC_OPERATOR": inside}, engine=self.engine))
+        self.assertEqual(memory_check.engine_of(self.corpus, self.operator, {"AGENT_FABRIC_OPERATOR": self.operator}, engine=self.engine),
                          os.path.realpath(self.engine))
 
     def test_the_operators_own_project_memory_is_judged_in_its_own_tree(self):
         self.write(self.operator, ".agent-fabric/memory/domains/d/domain/b.md", slice_text(
             ("p", anchored("t", ["scripts/only_op.sh", "tools/fabric/layout.py"], observed=None))))
         self.write(self.operator, "scripts/only_op.sh", "x\n")
-        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}
-        r = subprocess.run([sys.executable, TOOL, os.path.join(self.operator, ".agent-fabric", "memory"), "--json"], capture_output=True,
+        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_OPERATOR": self.operator}
+        r = subprocess.run([sys.executable, tool_of(self.engine), os.path.join(self.operator, ".agent-fabric", "memory"), "--json"], capture_output=True,
                            text=True, env=env, timeout=60, stdin=subprocess.DEVNULL, check=False)
         self.assertEqual((r.returncode, r.stderr), (0, ""), r)
         (row,) = json.loads(r.stdout)["sections"]
@@ -868,7 +894,7 @@ class TwoTrees(unittest.TestCase):
 
 
 
-class EngineCorpus(unittest.TestCase):
+class EngineCorpus(FixtureEngine, unittest.TestCase):
     """ADR-045 step D took operator/ and its shims out of the engine: agent-fabric's own project memory
     (<engine>/.agent-fabric/memory) still cites policies/auto-mode.json and the like, which now live in the operator's
     tree (roots.operator_root()). Judged in the engine they were all stale-hard, an operator named or not (#890 round 7
@@ -880,12 +906,11 @@ class EngineCorpus(unittest.TestCase):
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix="memcheck-engine-")
         self.addCleanup(shutil.rmtree, self.base, True)
-        self.engine = os.path.join(self.base, "agent-fabric")
+        self.engine = self.use_engine(os.path.join(self.base, "agent-fabric"))
         self.operator = os.path.join(self.base, "operator-repo")
         self.absent = os.path.join(self.base, "no-such-clone")
         # the engine keeps policies/ and projects/ for what stays (bash-allowlist.json, schemas/): a citation under them is a path
-        for rel in ("tools/fabric/roots.py", "tools/fabric/layout.py", "docs/adr/ADR-001.md", "policies/bash-allowlist.json",
-                    "projects/schemas/project.json"):
+        for rel in ("docs/adr/ADR-001.md", "policies/bash-allowlist.json", "projects/schemas/project.json"):
             self.write(self.engine, rel, "x\n")
         self.corpus = os.path.join(self.engine, ".agent-fabric", "memory")
 
@@ -903,9 +928,9 @@ class EngineCorpus(unittest.TestCase):
         self.write(self.corpus, "python-dev/domain/a.md", slice_text(*sections))
 
     def run_tool(self, corpus, *args, operator, marker=False, json_out=True):
-        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": operator,
+        env = {"PATH": "/usr/bin:/bin", "AGENT_FABRIC_OPERATOR": operator,
                **({"AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1"} if marker else {})}
-        r = subprocess.run([sys.executable, TOOL, corpus, *(["--json"] if json_out else []), *args], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, tool_of(self.engine), corpus, *(["--json"] if json_out else []), *args], capture_output=True, text=True,
                            env=env, timeout=60, stdin=subprocess.DEVNULL, check=False)
         self.assertEqual((r.returncode, r.stderr), (0, ""), r)
         return json.loads(r.stdout) if json_out else r.stdout
@@ -945,7 +970,7 @@ class EngineCorpus(unittest.TestCase):
         # memory_flagrun.corpora_of hands a working copy's corpus over with own_project None and engine None
         self.write(self.operator, "policies/auto-mode.json", f"{self.LITERAL}\n")
         self.engine_slice(("s", anchored("B.", [f"policies/auto-mode.json::{self.LITERAL}"], observed=None)))
-        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}):
+        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": self.operator}):
             rows = memory_check.check(self.corpus, self.engine, project=None, engine=None)
         self.assertEqual([a["status"] for r in rows for a in r["anchors"]], ["exists"])
 
@@ -1042,7 +1067,7 @@ class EngineCorpus(unittest.TestCase):
         self.write(self.operator, "memory/domains/legal-expert/domain/a.md",
                    slice_text(("cited", f"See `{self.NESTED_CITED}`."),
                               ("anchored", anchored("B.", ["operator/identities/roles/legal-expert/locale/ge"], observed=None))))
-        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": self.operator}):
+        with unittest.mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": self.operator}):
             rows = memory_check.check(os.path.join(self.operator, "memory"), self.operator, engine=self.engine)
         paths = {p["path"]: p for r in rows for p in r["paths"]}
         anchors = {a["anchor"]: a for r in rows for a in r["anchors"]}

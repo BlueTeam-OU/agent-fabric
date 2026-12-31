@@ -29,11 +29,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def engine_copy(dest: str, only: Iterable[str] | None = None, git: bool = False) -> str:
     """`dest` filled with this checkout as it stands — tracked and untracked files, not what .gitignore keeps out
-    (so uncommitted work is what the copy runs, as a suite run before the commit expects). `only` keeps the paths that
-    start with one of its prefixes ("tools/", "bin/fabric-x"). `git` makes `dest` a repository with one commit on
+    (so uncommitted work is what the copy runs, as a suite run before the commit expects). `only` names the directories or
+    files to copy ("tools/fabric/", "bin/fabric-x"): git lists just those, so a small copy costs a fraction of the whole tree's. `git` makes `dest` a repository with one commit on
     `main`, for a reader that asks git about the engine. Returns `dest`."""
     prefixes = tuple(only) if only is not None else None
-    listed = subprocess.run(["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "-z"],
+    listed = subprocess.run(["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "-z", "--", *(prefixes or ())],
                             capture_output=True, check=True, timeout=60, env=git_env()).stdout
     os.makedirs(dest, exist_ok=True)
     for rel in filter(None, listed.decode("utf-8", "surrogateescape").split("\0")):
