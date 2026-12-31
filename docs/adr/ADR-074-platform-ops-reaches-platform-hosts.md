@@ -58,7 +58,8 @@ the owner's word, and the gate is a fence, not only a rule: the
 production host's key is added to the agent for the piece of work the
 word names, and removed when it ends. The hypervisor account reaches
 production too, and the agents' host, so its credential is behind the
-same fence, for staging work as for production.
+same fence, for staging work as for production, but for one copy the
+owner has let stay outside it for now (rule 7).
 
 ## 3. Alternatives Considered
 
@@ -97,7 +98,8 @@ fence for production costs the owner a step per production session,
 which is the gate the owner asked for anyway; what it buys is that a
 staging session, or one that misreads its brief, holds nothing that
 reaches production: neither the production key nor the hypervisor
-credential is loaded without the word.
+credential is loaded without the word, but for the copy rule 7 names
+as the owner's exception.
 
 ## 5. Binding Rules
 
@@ -209,8 +211,9 @@ credential is loaded without the word.
   and every production session waits for the owner's word: both are
   the owner's choice, not an accident of the build.
 - The agents' host holds encrypted or no swap and stores no core dump,
-  a host change the owner approved; any other host a credential of
-  this record is unlocked on must hold the same first (rule 5).
+  and any other host a credential of this record is unlocked on must
+  hold the same first (rule 5), but for devex-tooling's copy on
+  develop-qzapp, the exception rule 7 names.
 - An unlocked production key on fabric-h2 is a shell on production's
   `op` for whoever runs as that login while it is loaded, and an
   unlocked hypervisor credential is every act its permissions on the

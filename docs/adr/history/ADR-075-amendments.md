@@ -33,8 +33,8 @@ to keep in step, and the history it would copy is already where the drain looks 
 §5 rule 7 gains its second paragraph. The whole-text guard misses an update that carries a curated-out
 line inside otherwise new text: a same-agent memory re-harvested after a review took one sentence out of
 its section wrote that sentence back (gzapp #1424, F1 and F2, the drain of 2026-12-28), and the regression
-check, comparing whole files, did not see it either. The guard now compares units, a paragraph's sentences
-and each list item, table row and code line, against what every section the claim would replace holds now
+check, comparing whole files, did not see it either. The guard now compares units, the sentences of a paragraph or of a list item,
+and each table row and code line, against what every section the claim would replace holds now
 and held before, in both homes, and holds a claim that brings any one back. The unit is chosen so a re-wrap
 moves none: whitespace collapses inside a paragraph, and a list marker splits only where a line-by-line
 reading splits too. A retitle is judged only where its agent alone wrote the topic's file, and never by the
