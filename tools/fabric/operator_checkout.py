@@ -136,7 +136,7 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
     try:
         branch = git.out(op, "symbolic-ref", "-q", "--short", "HEAD", check=False)
         # A clone made while the remote was empty has an unborn HEAD, and rev-list on it fails: left alone it
-        # would stay empty for ever (a clone with no commits and no origin/main also reads "absent").
+        # would stay empty for ever (its working tree; the pin is read from origin/main, which this fetch just set).
         if git.run(op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False).returncode != 0:
             return _fill_unborn(op, branch)
         behind = int(git.out(op, "rev-list", "--count", "HEAD..origin/main"))

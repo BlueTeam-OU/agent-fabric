@@ -345,10 +345,11 @@ class Pin(unittest.TestCase):
 
     def test_offline_the_pin_last_fetched_holds(self):
         f = Fx(self)
+        self.on_branch(f)                       # HEAD never carries the pin, so only origin/main can answer
         f.pin(f.first)
-        f.pull_operator()
-        self.on_branch(f)
+        git(f.op, "fetch", "-q", "origin")
         os.rename(f.op_origin, f.op_origin + ".away")
+        self.assertEqual(oc.sync(f.op).state, "offline")
         self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
 
     def test_commits_but_no_origin_main_is_refused_and_says_so(self):
@@ -725,6 +726,17 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertIsInstance(raised, self.Reexec)
         self.assertEqual(f.head(), pin)
         self.assertIn("the operator's pin", said)
+
+    def test_a_missing_origin_main_is_refused_with_the_fetch_hint_not_the_format_hint(self):
+        f = Fx(self)
+        f.engine_advance("two")
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        os.rename(f.op_origin, f.op_origin + ".away")     # the operator's fetch cannot put origin/main back
+        said, raised = self.run_it(f)
+        self.assertIsInstance(raised, launch.Refused, said)
+        self.assertIn("origin/main is missing", str(raised))
+        self.assertIn("git fetch origin main", str(raised))
+        self.assertNotIn("40-hex engine commit", str(raised))
 
     def test_the_pull_ignores_the_pulled_marker_of_the_session_running_the_tests(self):
         f = Fx(self)

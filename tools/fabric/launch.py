@@ -403,8 +403,11 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
     if verdict.kind == "pin-refused":
         # A pin somebody wrote and nobody can read is not an absent one (ADR-045 §6): the engine does not move
         # and the launch does not go on as if it knew the operator's mind.
-        die(f"{verdict.reason}; the engine at {fabric_root} was not moved and nothing was launched.\n"
-            "  The operator's engine-ref (at the repository root of its origin/main) is one line, the full 40-hex engine commit.")
+        # A missing origin/main is a checkout to fetch, not a file to fix: the format hint would point away from it.
+        hint = ("  The operator checkout has no origin/main to read the pin from: fetch it there (git fetch origin main)."
+                if "origin/main is missing" in verdict.reason else
+                "  The operator's engine-ref (at the repository root of its origin/main) is one line, the full 40-hex engine commit.")
+        die(f"{verdict.reason}; the engine at {fabric_root} was not moved and nothing was launched.\n{hint}")
     behind = verdict.behind
     if behind <= 0:
         return
