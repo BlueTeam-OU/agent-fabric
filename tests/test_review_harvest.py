@@ -288,6 +288,20 @@ def main() -> int:
     except rc.Refused as e:
         refused = str(e)
     check("a replay clone that borrows the source's objects is refused", refused is not None and "alternates" in refused, refused)
+    here = os.getcwd()
+    os.chdir(tmp)
+    try:
+        rel_out = rh.make_replay(os.path.relpath(w.dir, tmp), pin, os.path.join("rel-out"))
+        relative_ok = git(os.path.join(os.path.dirname(rel_out), "clone"), "rev-parse", "HEAD") == w.head
+    finally:
+        os.chdir(here)
+    check("a replay from a relative source path builds the same clone", relative_ok)
+    broken = os.path.join(tmp, "broken")
+    try:
+        rh.make_replay(os.path.join(tmp, "no-such-source"), pin, broken)
+    except rc.Refused:
+        pass
+    check("a failed replay leaves no directory behind", not os.path.exists(broken))
     try:
         rh.make_replay(w.dir, pin, out)
         refused = False

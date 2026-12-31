@@ -376,22 +376,31 @@ objective: Review the change in this range for defects that tests or callers wou
 def make_replay(source: str, pin: rc.Pin, out: str) -> str:
     """OUT/clone holds `head` and its history and no object past it; OUT/request.yaml is a brief request that names
     no PR, no fix, no label and no earlier review. The request is outside the clone the reviewer reads."""
+    # Absolute: git runs in the new clone, where a relative source would name the clone itself.
+    source = os.path.realpath(source)
+    out = os.path.abspath(out)
     clone = os.path.join(out, "clone")
     if os.path.exists(out) and os.listdir(out):
         raise rc.Refused(f"{out} is not empty")
+    made = not os.path.exists(out)
     os.makedirs(clone, exist_ok=True)
-    git(clone, "init", "--quiet", "--template=")
-    git(clone, "-c", "uploadpack.allowAnySHA1InWant=true", "fetch", "--quiet", "--no-tags", source, pin.head)
-    git(clone, "update-ref", "refs/heads/main", pin.head)
-    git(clone, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(clone, "checkout", "--quiet", "--force", "main")
-    for leftover in ("FETCH_HEAD", "ORIG_HEAD"):
-        try:
-            os.unlink(os.path.join(clone, ".git", leftover))
-        except FileNotFoundError:
-            pass
-    shutil.rmtree(os.path.join(clone, ".git", "logs"), ignore_errors=True)
-    verify_replay(clone, pin.head, pin.fix)
+    try:
+        git(clone, "init", "--quiet", "--template=")
+        git(clone, "-c", "uploadpack.allowAnySHA1InWant=true", "fetch", "--quiet", "--no-tags", source, pin.head)
+        git(clone, "update-ref", "refs/heads/main", pin.head)
+        git(clone, "symbolic-ref", "HEAD", "refs/heads/main")
+        git(clone, "checkout", "--quiet", "--force", "main")
+        for leftover in ("FETCH_HEAD", "ORIG_HEAD"):
+            try:
+                os.unlink(os.path.join(clone, ".git", leftover))
+            except FileNotFoundError:
+                pass
+        shutil.rmtree(os.path.join(clone, ".git", "logs"), ignore_errors=True)
+        verify_replay(clone, pin.head, pin.fix)
+    except BaseException:
+        # A failed replay leaves nothing a retry would refuse as "not empty", and no half-built clone to be read.
+        shutil.rmtree(out if made else clone, ignore_errors=True)
+        raise
     request = os.path.join(out, "request.yaml")
     with open(request, "w", encoding="utf-8") as f:
         f.write(REQUEST.format(clone=clone, base=pin.base, head=pin.head))
