@@ -45,7 +45,10 @@ commands (ADR-008, ADR-009), which assume it.
 nothing new lands in a plan. A hook marks the account held while the
 session's permission mode is `plan`; the watch polls nothing while a
 marker names a live harness of the login; the first poll after the plan
-is approved delivers the whole planning span at once.
+is approved delivers the whole planning span at once. A doorbell rung
+into the session's channel (ADR-064 rule 15) starts no turn in a plan:
+the hook turns it away, and the watch delivers its message after
+approval (A 2026-12-31).
 
 **The hold is visible to senders**: presence
 reports `planning`, `fabric-ctl presence` shows it in place of
@@ -123,7 +126,12 @@ the same command asks on one account and not on another.
    ignores a subagent's event, writes nothing unless the directory is
    the login's, mode 700 and not a symlink, sweeps markers whose harness
    is gone or whose pid was reused, and writes nothing at all without
-   `jq`.
+   `jq`. On `UserPromptSubmit` while the mode is `plan`, a prompt that
+   begins `<channel source="plugin:interweave:` (the doorbell of ADR-064
+   rule 15) is blocked once the marker is written, with a reason naming
+   the held inbox; a typed prompt, any other mode and a subagent's event
+   are never blocked. The doorbell is not rung again: its MESSAGE-ID is
+   delivered by the watch when the hold ends (A 2026-12-31).
 6. `gzcoord-inbox --until-delivery` (and `--follow`) polls nothing while any marker names a live
    harness of this login (a pid of another login is never a hold),
    checked before each slice, once a second during one and when it
@@ -313,3 +321,4 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-12-09 | A project's hooks reach the fabric from any worktree | §5 rule 9: a managed project's `.claude/settings.json` is the template rendered by `fabric_settings.py --project`, with `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}` in place of the sibling path (j162) |
 | 2026-12-10 | The watch has no exit 5 since W15-A | §5 rule 2: run again after a delivery, a quiet end and a timeout; the relay give-up (exit 5) is gone with the inbox's relay half |
 | 2026-12-19 | the worktree keep names a handing-over job | §5 rule 11: a worktree a queued, active, paused, blocked or handing-over job of the login names is kept, as `WANTED_STATES` and the branch keep say (#909 round 1 F5, j1405) |
+| 2026-12-31 | A doorbell starts no turn in a plan | §2, §5 rule 5: on `UserPromptSubmit` in `plan` mode the hook blocks a prompt that begins `<channel source="plugin:interweave:`, after writing the marker; the watch delivers the message on release; read back live after the managed reinstall (j1730) |
