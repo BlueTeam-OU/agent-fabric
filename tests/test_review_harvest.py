@@ -500,15 +500,19 @@ def main() -> int:
     algo = os.path.join(tmp, "algo")
     os.makedirs(algo)
     git(algo, "init", "-q", "-b", "main")
-    a0 = commit(algo, "base", f_py="x\ny\nz\nx\ny\nz\n")
-    a1 = commit(algo, "head", f_py="x\ny\nz\nq\nx\ny\nz\nx\ny\nz\n")
-    a_fix = commit(algo, "fix", f_py="x\ny\nz\nq\nx\ny\nz\nx\ny\nZ\n")
+    # Found by search: a pair of versions of one file whose lines myers and patience attribute differently.
+    a0 = commit(algo, "base", f_py="b\n;\nb\nb\n;\nc\nb\n}\na\n{\n{\n")
+    a1 = commit(algo, "head", f_py="b\n}\na\n;\nb\n;\na\n")
     seen = {}
     for name in ("myers", "patience"):
         git(algo, "config", "diff.algorithm", name)
-        seen[name] = rh.blame_commits(algo, a_fix + "^", "f.py", 1, 10)
+        seen[name] = rh.blame_commits(algo, a1, "f.py", 1, 7)
+    git(algo, "config", "diff.algorithm", "patience")
+    raw = [x for x in git(algo, "blame", "--porcelain", "HEAD", "--", "f.py").split("\n") if len(x) > 41 and x[40] == " " and x[:40].isalnum()]
+    check("the fixture's two algorithms really attribute differently (positive control)",
+          [x.split()[0] for x in raw] != seen["myers"], seen)
     check("a clone's diff.algorithm does not change what blame attributes", seen["myers"] == seen["patience"], seen)
-    del a0, a1
+    del a0
 
     # --- F2: a pin's recorded proof is read strictly.
     for label, change in (("a boolean fix exit", {"fix_exit": False}), ("a string head exit", {"head_exit": "no"}),
