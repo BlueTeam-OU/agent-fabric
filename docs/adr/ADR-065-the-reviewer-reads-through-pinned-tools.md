@@ -367,9 +367,21 @@ means a full review.
 
 - The sandbox proof is shared code with the Codex engine; if the two
   diverge, one module serves both, by amendment.
-- The other two `ocr` ideas wait on this one: a narrow fact-check pass
-  that may only flag a finding the diff contradicts, and per-path review
-  lenses in the card. Each is its own record if adopted.
+- Two other `ocr` ideas were weighed against this record and declined,
+  each until a measure asks for it. A narrow fact-check pass that may
+  only flag a finding the diff contradicts answers a precision problem
+  nobody has measured: ADR-066's adjudication agreement is that
+  measure, and it is taken up when a held-out rate shows false
+  findings worth a second dispatch. Per-path review lenses in the card
+  answer a missed lens, and no miss has yet been traced to one: ADR-066
+  seeded recall is that measure, and a lens bound to a path is a change
+  to the reviewer's configuration its rule 9 compares.
+- An `excluded` set in the coverage block, sealed by the dispatcher
+  before dispatch and outside the denominator, was declined: the
+  author would choose what the review need not read. A `default`
+  `not read` with its reason already says what was skipped, and a
+  kind of path that needs no reading is exempted by code, as imported
+  history and drain writers files are (§5 rule 4), by amendment.
 
 ## 8. Decision Status
 
@@ -412,3 +424,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-23 | A drain writers file counts when its shape checks | §2 C, §5 rule 4: a `drain-writers.json` not read, at a place the control plane keeps one, is covered when its blob at the head passes a closed-shape check (keys sections of slices at the head, values exactly agent, host, observed); a failing or unplaced one is not read; the brief says so (#925, j360, j446) |
 | 2026-12-27 | A change to the review machinery is reviewed by main's | §5 rule 8: the brief records the engine root's commit and whether its machinery paths are clean (`engine_commit`); for an agent-fabric PR touching that path set, `post-review` refuses, and gate 4d does not count, a review whose engine is missing, dirty or not on the default branch; only the owner's word arms past it (j1334, the owner's choice of 2026-12-26) |
 | 2026-12-27 | A finding cites the tool results it stands on | §5 rule 9: each `Finding:` line of a Claude review has an `Evidence: F<n> \| obs-<n>` line citing the `review_*` calls it stands on, one showing its path; `post-review` warns on a missing, unknown or failed citation and refuses nothing; a gate only by a later amendment on measured clean citing (j1335, after #818) |
+| 2026-12-31 | Three review ideas declined until a measure asks | §7: the fact-check pass waits on ADR-066 adjudication agreement, per-path lenses on ADR-066 seeded recall; a dispatcher-sealed `excluded` coverage set is declined, `default` `not read` and code-decided exemptions (§5 rule 4) cover it (j151) |

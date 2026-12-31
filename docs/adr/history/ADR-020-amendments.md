@@ -199,3 +199,9 @@ blind review of the whole head are unchanged.
 
 Written by fabric-coordinator as job j950; the remit and the
 `pull-requests` skill follow in the same commit.
+
+### Amendment 2026-12-31 — The severity shape is declined
+
+develop-qzapp/user's ideas list held a severity shape for findings (j1337, taken over by the coordinator as j151 on REQUEST 01a25610-7eb1): required-fix, acceptance-check (an observable pass condition) or maintainer-choice, as output shape only. It is declined and recorded in §3 so the next proposal starts from the reason.
+
+The `Finding:` line is a machine line read by `errors.py`, `post-review`, gate 4c of the arm and ADR-066's precision per level, and posted reviews already carry hundreds of them; a new field is a grammar change to all of them. What the shape would add is already there: the arm refuses an open finding at any level and lifts one only by a `--defer` that names it and gives the reason, which is the maintainer's choice written where the arm reads it; and the condition that closes a finding is its suggested fix and the path its confidence stands on. The agent file is also at its byte cap (13493 of 13500), so even the prose would displace a rule. The question returns if calibration shows the levels do not separate what must be fixed from what need not be.

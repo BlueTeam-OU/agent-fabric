@@ -646,6 +646,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-03 — Dependabot PRs: push account posts (rule 7).
 - A 2026-11-05 — record PR arms unreviewed (rule 1).
 - A 2026-11-21 — a finding on a supplied hunk is the caller's to fix, never sent back (rule 11).
+- A 2026-12-31 — a required-fix / acceptance-check / maintainer-choice
+  severity shape is declined (§3).
 - Keywords: blind review, fabric-review, pr-review-status, coverage,
   review card, run_in_background.
 
@@ -1915,6 +1917,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-27 — each Claude finding cites the OBS ids of the review_*
   calls it stands on, one showing its path, on an `Evidence:` line;
   post-review warns on a bad citation and refuses nothing (§5 rule 9).
+- A 2026-12-31 — the fact-check pass and per-path lenses wait on ADR-066
+  measures; a dispatcher-sealed `excluded` coverage set is declined (§7).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
@@ -1946,6 +1950,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - `fabric-review-calibration` ports gavel's arithmetic (MIT) to stdlib
   Python, fixing undefined-as-zero, silent bootstrap drops and a
   fail-open ledger (§5 rule 10).
+- A 2026-12-31 — harvested defects (a later fix's test fails before it,
+  blame puts it in the range) proposed as a seeded-recall stratum (§7).
 - Keywords: review calibration, calibrate, classifier, judge, owner labels, held-out, seeded defects, recall, precision, TPR, TNR, Rogan-Gladen, McNemar, TOST, pass^k, gavel, review routing, P3.
 
 ### ADR-067 — One owning module per cross-cutting mechanism (Proposed)

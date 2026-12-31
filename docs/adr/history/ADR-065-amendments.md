@@ -141,3 +141,15 @@ The citation is a machine line, not `[[obs-<n>]]` in prose as `ocr` writes it: a
 It gates nothing, for three reasons. An id proves the reviewer looked, never that it read correctly, and a patch `review_diff` of the whole range covers every path at once. No live review has cited yet, so nobody knows how often a sound finding would be warned on. And ids count per server process: two sessions reviewing one range give two calls the same id, which the reader reports as ambiguous rather than resolve. `post-review` therefore prints the problems as warnings for a Claude report that has findings (a report of `Finding: none` and a Codex report, which has no ids, are not checked) and posts as before; that wiring is devex-tooling's, whose entry `github/` is, by REQUEST. Making it refuse or uncount is a later amendment, argued from a record of the warnings on real reviews.
 
 The agent file is part of the config fingerprint (§2 C), so once this is distributed the first review of each open PR after it is a full review, not a checkpoint round.
+
+### Amendment 2026-12-31 — Three review ideas declined until a measure asks
+
+Three ideas taken over from develop-qzapp/user's ideas list (REQUEST 01a25610-7eb1, jobs j1339-j1341, now the coordinator's j151) were each asked for a decision before any code. None names an observed failure; each answers a problem a measure this fabric already defines would show first.
+
+The fact-check pass (j1340, from `ocr`) would flag a finding the diff contradicts and act on nothing above P3. That is a precision problem. ADR-066's adjudication agreement and per-level precision measure it, and neither has a label yet (`docs/review-calibration/` does not exist on main). A second dispatch per review to fix a rate nobody has read is cost without evidence (ADR-036); it is taken up when a held-out rate shows false findings.
+
+Per-path lenses (j1341) would bind a lens to a path so the dispatcher cannot forget it. That answers a missed lens, and no miss has been traced to one: lenses today are named in the brief and the card, and `general` is always on. ADR-066 seeded recall is the measure; a lens bound by path changes the reviewer's configuration, which rule 9 of that record asks to be compared.
+
+The `excluded` coverage set (j1339) would let the dispatcher seal, before dispatch, paths outside the coverage denominator. The request asked first whether `default` `not read` covers it. It does for honesty: a skipped path is said, with its reason. What it does not do is count — and that is deliberate (§5 rule 4): the author does not choose what the review may skip (ADR-000, P3). Where a kind of path needs no reading, code decides it, as imported history (A 2026-12-07) and drain writers files (A 2026-12-23) are decided, each by its own amendment.
+
+ADR-066's Future Evolution carries the one idea of the six that is taken as a measure (harvested defects, j1338); ADR-020 §3 carries the declined severity shape (j1337).

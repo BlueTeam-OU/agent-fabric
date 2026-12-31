@@ -256,6 +256,23 @@ label's half fixed.
 - ADR-061 §7's parseable judgement line for every PR, which this record
   supplies for calibration only, may become the ordinary way a finding
   is judged.
+- **Harvested defects, proposed and not yet in force.** A real defect
+  joins rule 7's set beside the planted ones when code alone decides
+  it, which answers §3's reason for keeping natural misses out. A
+  public managed repository's range `base..head`, as merged or as a
+  review round saw it, is followed by a commit (an `Answers:` commit in
+  the PR, or a fix on the default branch) that adds or changes a test;
+  that test fails on `head` and passes on the fix; and blame at the
+  fix's parent attributes every line the fix changes to a commit of
+  the range. The range is then reviewed as rule 7 reviews a seeded one,
+  three times per configuration, from a clone that holds no object past
+  `head` and a brief that names no PR, so neither the fix, the labels,
+  nor the original review or its findings reach the reviewer. A
+  harvested defect is reported as its own stratum, planted and
+  harvested never pooled, and split by its origin: one a review raised
+  before merge, and one fixed after it, which was chosen for being
+  missed. It enters rule 7 when the owner accepts it; the harvester
+  then goes to python-dev.
 
 ## 8. Decision Status
 
@@ -278,3 +295,11 @@ class.
   Gladen, 1978; McNemar, 1947; Wilson, 1927; Chen et al., 2021
   (pass@k); Yao et al., 2024 (pass^k).
 - `docs/live-checks/2026-11-07-review-findings-judged.md`.
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-066-amendments.md](history/ADR-066-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-31 | Harvested defects proposed for seeded recall | §7: a real defect proved by a later test and attributed by blame to the range is proposed as a seeded-recall stratum apart from planted ones; in force in §5 rule 7 only on the owner's acceptance (j151) |

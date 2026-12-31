@@ -1,0 +1,11 @@
+# ADR-066 — amendments
+
+The full notes; the ADR's body reads current and its Amendments table lists them.
+
+### Amendment 2026-12-31 — Harvested defects proposed for seeded recall
+
+develop-qzapp/user's ideas list held a calibration replay (j1338, taken over by the coordinator as j151 on REQUEST 01a25610-7eb1): merged PRs whose later `Answers:` or fix commit shows a real defect, reviewed again on the pre-fix range as recall cases. §3 rejected natural misses as the measure, because whether a review could have seen a defect that surfaced later is a judgement. The proposal in §7 keeps that reason and removes the judgement: the fix's own test fails before it and passes after, and blame at the fix's parent puts every changed line inside the range, so code decides both that the defect is real and that it was the range's.
+
+It is written as Future Evolution, not as rule 7, because a new direction stays Proposed until the owner accepts it (ADR-001 §5 rule 2). It matters now because rule 7's set is empty: `tests/review-calibration/defects/` does not exist on main, so no seeded recall has been measured and rule 9's comparisons have nothing to pair. Real fixes are a supply of defects that needs no planting.
+
+Three safeguards come with it. The review pins its tools to the session clone, and `review_log` and `review_show` resolve any revision the clone holds, so the replay runs in a clone fetched only to `head`. A full-review brief lists a PR's earlier open findings (ADR-065 §5 rule 5), so the brief names no PR. And defects fixed after merge were selected for having been missed, so they are reported apart from planted ones and from those a review raised before merge, never pooled.
