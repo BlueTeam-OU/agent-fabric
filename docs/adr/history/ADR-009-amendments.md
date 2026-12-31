@@ -274,8 +274,11 @@ and starts the job fresh through the code `restart()` uses
 (`last_session.kept_fresh`) and plans no `--resume`. The session field
 keeps `fabric-fresh`'s own marker, which names none and is read by the
 launcher alive for it, and another session's marker out of this rule.
-An explicit `--resume <id>` overrides the marker, which is then removed
-at that session's end as any unobeyed marker is.
+An explicit `--resume <id>` overrides the marker for that launch only:
+the marker stays while it names the bound session, so resuming the
+finished session itself leaves it for the next plain launch, and it is
+removed at a session's end once the binding has moved to another
+session.
 
 Built by python-dev-02 on REQUEST 01a2c7e1 (j271,
 BlueTeam-OU/agent-fabric#967, merged 2026-12-30 as `8688a5444`), with
