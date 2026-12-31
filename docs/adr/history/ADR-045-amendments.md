@@ -361,7 +361,8 @@ and repeated the rule, follows. A fixture that needs another engine tree runs a 
 the copy's own location answers, or passes the explicit engine a helper takes (`engine_adr_dir(engine=…)`, a tool's
 `--root`); an instance fixture exports `AGENT_FABRIC_OPERATOR`, as before. The variable stays for the readers that
 answer for the account and not for the code they were loaded from: `checkout_root()` (agentd, the control ops,
-`fabric-ctl`) and `sibling_checkout()`, and for the wrappers that choose which checkout's code to run.
+`fabric-ctl`) and `sibling_checkout()`, for the wrappers that choose which checkout's code to run, and for the
+harness hooks `tools/fabric/roots_bypass.json` lists, which run before `roots` is importable.
 
 Why: step D took the operator's data out of the engine, so the variable no longer told the code where an
 organisation's data was. What it still did was let the environment pick which engine tree the running code read as

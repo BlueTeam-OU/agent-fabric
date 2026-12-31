@@ -196,9 +196,9 @@ def engine_state(root: str | None = None, code_root: str | None = None) -> str:
     git cannot say, or the root is not `code_root` (default roots.code_root(), the checkout this code was loaded
     from). Never raises: a brief is still rendered, and post-review and gate 4d judge what it says."""
     root = root or FABRIC_ROOT
-    # The stamp must name the code that rendered the brief: a job copy's own bin/fabric-review with AGENT_FABRIC_ROOT
-    # at a clean main runs the copy's renderer, and main's commit would vouch for it. Production passes no code_root;
-    # the commands are links into the control plane, which is also AGENT_FABRIC_ROOT, so the two agree there.
+    # The stamp must name the code that rendered the brief: a caller's `root` at a clean main with a job copy's renderer
+    # would let main's commit vouch for the copy. Production passes neither: FABRIC_ROOT is roots.engine_root(), the
+    # code's own checkout (agent-fabric ADR-045 §5 rule 1, A 2026-12-31), so the two agree there; a test passes both.
     if os.path.realpath(code_root or roots.code_root()) != os.path.realpath(root):
         return ENGINE_UNKNOWN
     try:
@@ -225,7 +225,7 @@ def engine_problem(engine: str | None, fallback: str | None = None, root: str | 
         return "it names no engine (a review rendered before agent-fabric ADR-065 §5 rule 8, or by hand)"
     if engine == ENGINE_UNKNOWN:
         return ("its engine is unknown (the control plane that rendered it was not a git checkout, git failed there, "
-                "or the code that rendered it was not AGENT_FABRIC_ROOT's)")
+                "or the code that rendered it was not the checkout it stamped)")
     if engine.endswith(DIRTY):
         return (f"its engine {engine[:12]} was dirty: a review-machinery path in the control plane's work tree "
                 "differed from that commit")

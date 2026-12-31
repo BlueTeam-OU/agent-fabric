@@ -3,7 +3,7 @@
 ## Run, from the tree as it is (no install)
 - Suites are plain scripts, not pytest (not installed): `python3 tests/test_<x>.py` (ok/FAIL lines, non-zero exit on failure); bash suites `bash <dir>/test_<x>.sh`. `tests/run.sh python | bash | static | all` runs them; the python section ends `FAILED_SUITES=<n>`, 0 is the pass, the others end "all suites passed" or "N suite(s) FAILED".
 - Bash suites sit beside what they test: `runtime/claude-code/test_*.sh`, `runtime/claude-code/hooks/test_*.sh`, `policies/test_*.sh`. Static: `bash -n`, `shellcheck -S error`, `ruff check .`.
-- Lint: `AGENT_FABRIC_ROOT=$PWD python3 tools/fabric/lint.py` (judges the checkout it names).
+- Lint: `python3 tools/fabric/lint.py` (judges the checkout its own lint.py is in; `--fabric <tree>` names another).
 
 ## What is authoritative
 - `docs/adr/` with `DIGEST.md`: an amendment is body, history note under `docs/adr/history/`, Amendments row and DIGEST line, with `python3 tools/fabric/adr.py index --write` clean, in one range; `fabric-adr lookup <topic>` finds the record.

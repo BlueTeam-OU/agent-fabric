@@ -19,7 +19,7 @@ one place that knows which is which, so a reader of instance data asks it.
     code_root()      the same checkout. Kept as a name of its own for the
                      readers that always took their own tree (results,
                      usage, new_agent, resume, fresh, ...).
-    checkout_root()  the same variable, else <home>/projects/agent-fabric: the account's clone, for the control
+    checkout_root()  AGENT_FABRIC_ROOT, else <home>/projects/agent-fabric: the account's clone, for the control
                      plane's readers that answer for the account and not for the tree their code was loaded from.
     operator_root()  AGENT_FABRIC_OPERATOR when set and non-empty, else
                      <home>/projects/blueteam-fabric, the clone of the login
@@ -152,7 +152,7 @@ def sibling_checkout(working_copy: str, environ: Mapping[str, str] | None = None
 
 def checkout_root(home: str, environ: Mapping[str, str] | None = None, *, empty_is_set: bool = False) -> str:
     """The fabric checkout a control-plane account runs on: AGENT_FABRIC_ROOT when exported, else the clone
-    provisioning puts at <home>/projects/agent-fabric. Not engine_root(): that falls back to the checkout this
+    provisioning puts at <home>/projects/agent-fabric. Not engine_root(): that is always the checkout this
     file is in, and the control plane's readers (agentd, the control ops, fabric-ctl) answer for the ACCOUNT's
     checkout whatever tree their own code was loaded from. Empty counts as unset, except for the readers that took
     the variable by `??` (`empty_is_set`): there it names a root that does not exist, and says so."""
