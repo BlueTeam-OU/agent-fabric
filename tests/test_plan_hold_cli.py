@@ -293,6 +293,38 @@ def main() -> int:
             p.returncode == 0 and p.stderr == b"" and held(), f"{p.returncode} {p.stderr!r}")
     fire("UserPromptSubmit", "default")
 
+    t.group("the doorbell's prefix follows the carrier's release pin")
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tree = os.path.join(T, "pintree")
+    for rel in ("tools/fabric/plan_hold.py", "tools/fabric/gzcoord/carrier/__init__.py"):
+        os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
+        shutil.copy(os.path.join(here, rel), os.path.join(tree, rel))
+    with open(os.path.join(here, "runtime", "interweave", "release.json"), encoding="utf-8") as fh:
+        pinned = json.load(fh)["channel_plugin"]
+    os.makedirs(os.path.join(tree, "runtime", "interweave"))
+
+    def pinned_run(plugin: str, prompt: str) -> h.Result:
+        write(os.path.join(tree, "runtime", "interweave", "release.json"),
+              json.dumps({"channel_plugin": {"plugin": plugin, "marketplace": pinned["marketplace"]}}))
+        fire("UserPromptSubmit", "default")
+        return h.run_isolated(os.path.join(tree, "tools", "fabric", "plan_hold.py"), payload("UserPromptSubmit", "plan", prompt=prompt), environment())
+
+    t.check("the repository's own pin names the plugin the tests ring with", bell.startswith(f'<channel source="plugin:{pinned["plugin"]}:'), pinned["plugin"])
+    renamed = '<channel source="plugin:renamed-plug:renamed-plug" message_id="m1">doorbell</channel>'
+    t.check("a pin that names another plugin: that plugin's doorbell is blocked", '"block"' in pinned_run("renamed-plug", renamed).out)
+    r = pinned_run("renamed-plug", bell)
+    t.check("…and the old plugin's channel tag is then a typed prompt: silent", r.rc == 0 and r.out == "" and r.err == "", f"{r.out!r} {r.err!r}")
+    os.unlink(os.path.join(tree, "runtime", "interweave", "release.json"))
+    fire("UserPromptSubmit", "default")
+    r = h.run_isolated(os.path.join(tree, "tools", "fabric", "plan_hold.py"), payload("UserPromptSubmit", "plan", prompt=bell), environment())
+    t.check("no readable pin: the carrier's own name is the plugin (the control that the block still works)", '"block"' in r.out, f"{r.out!r} {r.err!r}")
+    os.unlink(os.path.join(tree, "tools", "fabric", "gzcoord", "carrier", "__init__.py"))
+    fire("UserPromptSubmit", "default")
+    r = h.run_isolated(os.path.join(tree, "tools", "fabric", "plan_hold.py"), payload("UserPromptSubmit", "plan", prompt=bell), environment())
+    t.check("no carrier names at all: nothing is blocked, nothing is said, the marker is still written",
+            r.rc == 0 and r.out == "" and r.err == "" and held(), f"{r.rc} {r.out!r} {r.err!r}")
+    fire("UserPromptSubmit", "default")
+
     t.group("never loud")
     for label, text in (("malformed", "not json"), ("empty", ""), ("an event-less object", "{}")):
         silent(f"{label} input is silent", h.run(ENTRY, text, environment()))

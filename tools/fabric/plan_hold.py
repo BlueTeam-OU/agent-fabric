@@ -10,7 +10,8 @@ Contract, frozen from the shell script and pinned by tests/test_plan_hold_cli.py
           payload's session_id), AGENT_FABRIC_HOLD_DIR (else $HOME/.cache/agent-fabric/hold)
   stdout  nothing, except one line, {"decision": "block", "reason": ...}, when a UserPromptSubmit of the
           session itself in plan mode carries a prompt that, leading whitespace stripped, begins
-          <channel source="plugin:interweave: (the doorbell of ADR-064 rule 15), after the marker is written;
+          <channel source="plugin:<plugin>: (the doorbell of ADR-064 rule 15; <plugin> is the channel plugin the
+          carrier's release pin names), after the marker is written;
           nothing on stderr
   exit    0 always, a block included: a hook that cannot run must not turn a planning session into a broken
           one
@@ -44,6 +45,7 @@ present) is not the session's mode and is ignored. SessionEnd clears the session
 sweeps markers whose harness is gone (dead pid, or a pid reused by a process with another start time).
 """
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -52,7 +54,6 @@ import sys
 import time
 
 POSITIVE = re.compile(r"[1-9][0-9]*")
-DOORBELL = '<channel source="plugin:interweave:'
 BLOCK_REASON = (
     "This session is planning, so its GZCoord inbox is held: nothing new lands in a plan. The message that rang "
     "is not lost; the inbox watch delivers it when the plan ends."
@@ -153,9 +154,26 @@ def hold(directory: str, marker: str, pid: str, session: str) -> None:
             pass
 
 
+def doorbell_prefix() -> str:
+    """How a prompt the harness made from the carrier's channel message begins, from the names the carrier exports
+    (the pin's channel plugin, as the launch prompt reads it) so a renamed plugin is one commit and not a silently
+    dead block. "" when those names cannot be read: nothing then matches, and the watch still delivers."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gzcoord", "carrier", "__init__.py")
+    try:
+        spec = importlib.util.spec_from_file_location("fabric_carrier_names", path)
+        names = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(names)
+        pair = names.channel_plugin()
+        plugin = pair[0] if pair else names.CARRIER_NAME
+    except (OSError, ImportError, SyntaxError, AttributeError):
+        return ""
+    return f'<channel source="plugin:{plugin}:'
+
+
 def is_doorbell(payload: object) -> bool:
-    """A prompt the harness made from an InterWeave channel message; a prompt that is no string is none."""
-    return value(payload, "prompt").lstrip().startswith(DOORBELL)
+    """A prompt the harness made from a carrier channel message; a prompt that is no string is none."""
+    prefix = doorbell_prefix()
+    return bool(prefix) and value(payload, "prompt").lstrip().startswith(prefix)
 
 
 def handle(raw: bytes) -> str:
