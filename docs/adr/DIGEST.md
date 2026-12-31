@@ -709,9 +709,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — the worktree keep names a handing-over job beside
   queued, active, paused and blocked, as `WANTED_STATES` and the branch
   keep do (§5 rule 11).
+- A 2026-12-31 — a doorbell in a plan is blocked at
+  `UserPromptSubmit`; the watch delivers on release (r5).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
-  hold, planning, presence, branch sweep, stale fabric root,
+  hold, planning, presence, doorbell, channel turn, branch sweep,
+  stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
   squash-merged, cherry-pick, git cherry, landed, patch-id,
   project settings, project hooks, fabric_settings.

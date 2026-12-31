@@ -427,9 +427,19 @@ def _opens_list(line: str) -> bool:
     return line.endswith((":", ".", "!", "?")) or bool(_LABEL.fullmatch(line))
 
 
+def _marker_kind(line: str) -> str:
+    """The kind of list marker a line opens with: one bullet character, or a number's delimiter ("1." and "34." are one kind)."""
+    mark = _LIST_MARK.match(line)
+    assert mark, line
+    word = mark.group().strip()
+    return "#" + word[-1] if word[0].isdigit() else word
+
+
 # A sentence ends at a stop followed by a capital, digit, quote or backtick: "e.g. foo" and "v1.2 is out" stay whole.
 # A list marker after a stop, a colon or a bold lead-in starts a unit too, in the joined paragraph as _opens_list does line by
-# line: the two rules split at the same places, so a re-wrap moves no unit. Every unit loses a leading marker for the same reason.
+# line: the two rules split at the same places, so a re-wrap moves no unit, except that a re-wrap which puts a marker of a kind the
+# open list already uses at a line start is told from the next item by nothing (the list's items carry no closing stop), and a sublist of
+# another kind under an unpunctuated parent item is read as such a re-wrap and merges into the parent (indentation is not read). Every unit loses a leading marker for the same reason.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`*\[(\"'])|(?:(?<=[.!?:])|(?<=\*\*))\s+(?=(?:[-*+]|\d+[.)])\s)")
 
 
@@ -438,14 +448,17 @@ def section_units(text: str) -> list[str]:
     found: list[str] = []
     paragraph: list[str] = []
     fenced = False
-    in_list = in_table = False
+    in_table = False
+    kinds: list[str] = []      # the marker kinds of the open list, outermost first: a sublist is a deeper entry
 
-    def flush() -> None:
-        nonlocal in_list, in_table
+    def flush(keep_list: bool = False) -> None:
+        nonlocal in_table
         if paragraph:
             found.extend(_LIST_MARK.sub("", " ".join(u.split())) for u in _SENTENCE_END.split(" ".join(paragraph)))
             paragraph.clear()
-        in_list = in_table = False
+        if not keep_list:
+            kinds.clear()
+        in_table = False
     for raw in text.split("\n"):
         line = raw.strip()
         if line.startswith("```"):
@@ -455,17 +468,23 @@ def section_units(text: str) -> list[str]:
             found.append(line)
         elif not line:
             flush()
-        # A list marker opens a unit at the start of a block, inside a list, or after a lead-in or a finished sentence
+        # A list marker opens a unit at the start of a block, with a kind of marker the open list already uses, or after a lead-in or a finished sentence
         # (_opens_list); a table row at the start of a block or inside a table. Elsewhere it is a re-wrap's line break inside
         # a sentence ("to\n34. Then", "slice\n- it never", "found\n| x"), and the paragraph runs on.
         elif line.startswith("|") and (not paragraph or in_table):
             flush()
             found.append(line)
             in_table = True
-        elif _LIST_MARK.match(line) and (not paragraph or in_list or _opens_list(paragraph[-1])):
-            flush()
+        elif _LIST_MARK.match(line) and (not paragraph or _opens_list(paragraph[-1]) or _marker_kind(line) in kinds):
+            flush(keep_list=True)
             paragraph.append(_LIST_MARK.sub("", line))
-            in_list = True
+            kind = _marker_kind(line)
+            # Back at a kind of an outer level closes the sublists below it, so their kind is no longer a list's own ("34." in a
+            # bullet item after a numbered sublist is a re-wrap again).
+            if kind in kinds:
+                del kinds[kinds.index(kind) + 1:]
+            else:
+                kinds.append(kind)
         else:
             paragraph.append(line)
     flush()
