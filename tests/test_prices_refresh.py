@@ -189,6 +189,52 @@ class Refresh(Base):
         self.assertIn("would not be readable: claude-haiku-5-5", err)
         self.assertEqual(self.raw(), before)
 
+    def test_a_tiers_override_that_is_not_a_tier_list_is_refused_not_a_traceback(self):
+        for tiers in (5, [1], [True], [{"max_prompt_tokens": None, "input": [1]}], [{"max_prompt_tokens": None, "input": "x"}]):
+            with self.subTest(tiers=tiers):
+                t = copy.deepcopy(OLD)
+                t["overrides"]["claude-haiku-5-5"] = {"tiers": tiers}
+                self.put(t)
+                code, _, err = self.run_refresh()
+                self.assertEqual(code, 1)
+                self.assertIn("would not be readable", err)
+                self.assertNotIn("Traceback", err)
+
+    def test_a_table_the_refresh_would_rewrite_without_saying_so_is_refused(self):
+        for key, val in (("note", "x"), ("schema", 2), ("unit", "per_thousand_tokens"), ("currency", "EUR")):
+            with self.subTest(key=key):
+                t = copy.deepcopy(OLD)
+                t[key] = val
+                self.put(t)
+                before = self.raw()
+                code, _, err = self.run_refresh()
+                self.assertEqual(code, 1)
+                self.assertIn("nothing written", err)
+                self.assertEqual(self.raw(), before)
+
+    def test_a_hostile_id_never_reaches_the_terminal_raw(self):
+        b = body()
+        b["data"].append(item("anthropic/x\x1b[8m\x07\n"))
+        code, out, err = self.run_refresh(b)
+        self.assertEqual(code, 0)
+        for stream in (out, err):
+            self.assertFalse(any(c in stream for c in "\x1b\x07\r"), repr(stream))
+        self.assertIn("x\\x1b[8m", err)
+
+    def test_a_write_that_fails_after_the_temp_file_exists_removes_it_and_keeps_the_table(self):
+        before = self.raw()
+        real = os.replace
+        def boom(*a):
+            raise OSError(28, "No space left on device")
+        pr.os.replace = boom
+        self.addCleanup(setattr, pr.os, "replace", real)
+        code, _, err = self.run_refresh()
+        pr.os.replace = real
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(os.listdir(self.dir.name), ["model-prices.json"])
+
     def test_an_override_only_model_that_lacks_a_rate_is_refused(self):
         t = copy.deepcopy(OLD)
         t["overrides"]["claude-new-1"] = {"input": 1}

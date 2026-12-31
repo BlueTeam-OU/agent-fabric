@@ -132,7 +132,15 @@ def render(doc: Mapping[str, Any]) -> str:
 def build(current: Any, found: Mapping[str, Mapping[str, Decimal]], today: str, source: str) -> tuple[dict[str, Any], list[str]]:
     """The refreshed table from the current one (whose `overrides` and model order it keeps) and what the body carried, and the
     notes of what was left out. Refused when the result is not a table prices.parse reads, or holds no model."""
-    overrides = current.get("overrides") if isinstance(current, dict) else None
+    if not isinstance(current, dict):
+        raise RefreshError("the table is not an object")
+    # What a refresh writes by itself is these five; another value or key would be rewritten or dropped without a diff line.
+    if (current.get("schema"), current.get("currency"), current.get("unit")) != (prices.SCHEMA, "USD", "per_million_tokens"):
+        raise RefreshError("the table's schema, currency and unit are not 1, USD, per_million_tokens: the refresh writes only those")
+    extra = sorted(set(current) - {"schema", "as_of", "currency", "unit", "source", "overrides", "models"})
+    if extra:
+        raise RefreshError(f"the table has top-level keys the refresh would drop: {', '.join(ascii(k) for k in extra)}")
+    overrides = current.get("overrides")
     if not isinstance(overrides, dict):
         raise RefreshError("the table has no `overrides` block (an object, {} for none); the refresh will not guess what OpenRouter lacks")
     for name, o in overrides.items():
@@ -168,6 +176,8 @@ def build(current: Any, found: Mapping[str, Mapping[str, Decimal]], today: str, 
         prices.parse(json.loads(render(doc)))
     except prices.PriceError as e:
         raise RefreshError(f"the refreshed table would not be readable: {e}") from e
+    except (TypeError, AttributeError, ArithmeticError, ValueError) as e:   # an override whose tiers are not objects of numbers cannot be rendered
+        raise RefreshError(f"the refreshed table would not be readable: an override is malformed ({type(e).__name__})") from e
     notes = []
     if incomplete:
         shown = ", ".join(incomplete[:8]) + (", …" if len(incomplete) > 8 else "")
@@ -200,11 +210,11 @@ def diff(old: Any, new: Mapping[str, Any]) -> list[str]:
     lines = [f"{k}: {old.get(k) if isinstance(old, dict) else None} -> {new[k]}" for k in ("as_of", "source")
              if not isinstance(old, dict) or old.get(k) != new[k]]
     was, now = _flat(old), _flat(new)
-    for name in now.keys() - was.keys():
+    for name in sorted(now.keys() - was.keys()):
         lines.append(f"+ {name}: " + ", ".join(f"{k} {_show(v)}" for k, v in now[name].items()))
-    for name in was.keys() - now.keys():
+    for name in sorted(was.keys() - now.keys()):
         lines.append(f"- {name}: " + ", ".join(f"{k} {_show(v)}" for k, v in was[name].items()))
-    for name in now.keys() & was.keys():
+    for name in sorted(now.keys() & was.keys()):
         for k in sorted(now[name].keys() | was[name].keys()):
             if now[name].get(k) != was[name].get(k):
                 lines.append(f"~ {name} {k}: {_show(was[name].get(k))} -> {_show(now[name].get(k))}")
@@ -270,7 +280,7 @@ def refresh(path: str, body: Any, now: datetime.datetime, dry_run: bool, out: Te
     today = now.astimezone(datetime.timezone.utc).date().isoformat()
     doc, notes = build(current, found, today, f"{url} (OpenRouter's public model list), read {today}")
     if unmapped:
-        notes.append(f"skipped {len(unmapped)} suffixed or oddly named id(s): {', '.join(unmapped[:5])}" + (", …" if len(unmapped) > 5 else ""))
+        notes.append(f"skipped {len(unmapped)} suffixed or oddly named id(s): {', '.join(ascii(u) for u in unmapped[:5])}" + (", …" if len(unmapped) > 5 else ""))
     for n in notes:
         print(f"fabric-prices: {n}", file=err)
     for line in diff(current, doc):
