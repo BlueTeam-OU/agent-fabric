@@ -838,7 +838,7 @@ def launch(argv: list[str]) -> int:
 
     # ── who is launching ────────────────────────────────────────────────
     if not os.path.isfile(identity):
-        die(f"{identity} is missing — is AGENT_FABRIC_ROOT right?")
+        die(f"{identity} is missing — the checkout this launcher is in is incomplete")
     r = helper([sys.executable, identity, "--json", "--cwd", cwd])
     try:
         context = json.loads(r.stdout) if r is not None and r.returncode == 0 else None
