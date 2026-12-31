@@ -3,10 +3,12 @@ A part of the ops package, whose __init__.py is the contract every
 extractor here keeps."""
 from __future__ import annotations
 
+import bisect
 import errno
 import fcntl
 import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -17,8 +19,10 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from . import account_log
 import ledger  # noqa: E402 — util puts tools/fabric on sys.path
 from . import util
+from . import codex_stats
 from gzcoord import gzmsg, jsvalues as js  # noqa: E402 — util puts tools/fabric on sys.path
 from gzcoord.inbox_parts.tokens import synced_var  # noqa: E402
 
@@ -469,10 +473,136 @@ def cache_hit(u: Mapping[str, float]) -> float | None:
     # that switches accounts, or a launch whose prompt prefix changed, reads
     # nothing and writes it all again: it shows here as a low hit rate
     # (ADR-052 measured a switch costing cache_read 0 / cache_creation
-    # 34,616). The transcripts do not split 5-minute from 1-hour writes, so
-    # this is one number, not a per-lifetime one.
+    # 34,616). A record may split its write by lifetime (days_series counts that split); the hit rate stays
+    # one number, not a per-lifetime one.
     total = u["input"] + u["cache_write"] + u["cache_read"]
     return round(u["cache_read"] / total, 3) if total else None
+
+
+AccountAt = Callable[[float], str]
+UNKNOWN_ACCOUNT = "unknown"
+_CACHE_COUNTS = ("cache_write_5m", "cache_write_1h", "cache_write_unsplit", "cold_requests")
+TIER_COUNTS = ("requests", "input", "output", "cache_read", "cache_write_5m", "cache_write_1h", "cache_write_unsplit")
+MAX_TIER_MODELS = 64
+MAX_TIER_EDGES = 8
+
+
+def clean_tiers(asked: Any) -> dict[str, list[float]]:
+    """The price-tier thresholds a caller asked the counts to be split at, {model: [prompt tokens, ascending]}. The prices are
+    the caller's (a price change must not need an upgrade of every account): this only splits. What is not a model name with
+    one to MAX_TIER_EDGES strictly ascending positive finite numbers is left out, so that model is answered unsplit and the
+    caller, finding no split, says unpriced; never a guess at what was meant."""
+    if not isinstance(asked, dict):
+        return {}
+    out: dict[str, list[float]] = {}
+    for model, edges in asked.items():
+        ok = (isinstance(model, str) and model and len(out) < MAX_TIER_MODELS and isinstance(edges, list) and 1 <= len(edges) <= MAX_TIER_EDGES
+              and all(isinstance(e, (int, float)) and not isinstance(e, bool) and math.isfinite(e) and e > 0 for e in edges)
+              and all(a < b for a, b in zip(edges, edges[1:])))
+        if ok:
+            out[model] = list(edges)
+    return out
+
+
+def cache_write_split(cc: Any, total: float | int) -> tuple[float | int, float | int, float | int]:
+    """A request's cache write as (5-minute, 1-hour, unsplit). The split is the record's own
+    usage.cache_creation.ephemeral_{5m,1h}_input_tokens; a record without both numbers, or whose two do not
+    add up to the total it reports, counts whole to `unsplit` — never guessed into either lifetime."""
+    if isinstance(cc, dict):
+        a, b = cc.get("ephemeral_5m_input_tokens"), cc.get("ephemeral_1h_input_tokens")
+        if all(isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 for x in (a, b)) and a + b == total:
+            return util.whole(a), util.whole(b), 0
+    return 0, 0, total
+
+
+class Series:
+    """The per-day series of the transcript read: counts per UTC day, per account the login was signed in to when
+    the request was made (`account_at(ts)`; `unknown` where nothing says), per model, with the cache's use beside
+    the counts; and, apart from the account, when the login worked (the hours it made a request in, its peak in
+    one minute). Counts only."""
+
+    def __init__(self, account_at: AccountAt | None, tiers: Mapping[str, list[float]] | None = None) -> None:
+        self.account_at = account_at or (lambda ts: UNKNOWN_ACCOUNT)
+        self.tiers = tiers or {}
+        self.cells: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self.hours: set[str] = set()
+        self.minutes: dict[str, int] = {}
+
+    def add(self, ts: float, model: str, req: Mapping[str, float], split: tuple[float, float, float]) -> None:
+        stamp = util.iso_ms(ts)
+        account = self.account_at(ts)
+        c = self.cells.setdefault((stamp[:10], account, model),
+                                  {**{k: 0 for k in _COUNTS}, **{k: 0 for k in _CACHE_COUNTS}, "_cold": {k: 0 for k in req}})
+        c["requests"] += 1
+        for k, v in req.items():
+            c[k] += v
+        if model in self.tiers:
+            self._tier_add(c, model, req, split)
+        c["cache_write_5m"], c["cache_write_1h"], c["cache_write_unsplit"] = (
+            c["cache_write_5m"] + split[0], c["cache_write_1h"] + split[1], c["cache_write_unsplit"] + split[2])
+        if not req["cache_read"]:
+            c["cold_requests"] += 1
+            for k, v in req.items():
+                c["_cold"][k] += v
+        self.hours.add(stamp[:13])
+        self.minutes[stamp[:16]] = self.minutes.get(stamp[:16], 0) + 1
+
+    def _tier_add(self, c: dict[str, Any], model: str, req: Mapping[str, float], split: tuple[float, float, float]) -> None:
+        # The price tier is decided per request, from its whole prompt (what the model read: fresh input, cache write and cache
+        # read), so a day's sums cannot say which tier a request fell in: the counts are kept apart per tier, the one the
+        # caller's thresholds name. A prompt equal to a threshold is in that threshold's tier ("up to 100K").
+        edges = self.tiers[model]
+        buckets = c.setdefault("_tiers", [{k: 0 for k in TIER_COUNTS} for _ in range(len(edges) + 1)])
+        b = buckets[bisect.bisect_left(edges, req["input"] + req["cache_write"] + req["cache_read"])]
+        b["requests"] += 1
+        for k, v in (("input", req["input"]), ("output", req["output"]), ("cache_read", req["cache_read"]),
+                     ("cache_write_5m", split[0]), ("cache_write_1h", split[1]), ("cache_write_unsplit", split[2])):
+            b[k] += v
+
+    @staticmethod
+    def _finish(c: Mapping[str, Any]) -> dict[str, Any]:
+        out = {k: v for k, v in c.items() if k not in ("_cold", "_tiers")}
+        if "_tiers" in c:
+            out["tiers"] = c["_tiers"]
+        out["equiv"] = equivalent(out)
+        out["cache_hit"] = cache_hit(out)
+        out["cold_equiv"] = equivalent(c["_cold"])
+        return out
+
+    def days(self, since: float, now: float) -> list[dict[str, Any]]:
+        """One entry per (UTC day, account) holding any request, and an account-less empty entry for a day of the
+        window with none, so a quiet day is a zero a reader can see; each with the claude and broker paths apart,
+        and under each its models."""
+        grouped: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
+        for (day, account, model), c in self.cells.items():
+            grouped.setdefault((day, account), {})[model] = c
+        out = []
+        day_ms = 86400000
+        day = first_day = int(since // day_ms)
+        last = int(now // day_ms)
+        while day <= last:
+            name = util.iso_ms(day * day_ms)[:10]
+            held = sorted(a for d, a in grouped if d == name)
+            for account in held or [None]:
+                entry: dict[str, Any] = {"day": name, "account": account}
+                if day == first_day and since % day_ms:
+                    entry["partial_from"] = util.iso_ms(since)   # the window starts inside this day: its sums are the rest of it
+                for path in ("claude", "broker"):
+                    mine = {m: c for m, c in grouped.get((name, account), {}).items() if ("/" in m) == (path == "broker")}
+                    total = {**{k: 0 for k in _COUNTS}, **{k: 0 for k in _CACHE_COUNTS}, "_cold": {k: 0 for k in ("input", "cache_write", "cache_read", "output")}}
+                    for c in mine.values():
+                        for k in (*_COUNTS, *_CACHE_COUNTS):
+                            total[k] += c[k]
+                        for k, v in c["_cold"].items():
+                            total["_cold"][k] += v
+                    entry[path] = {**self._finish(total), "models": {m: self._finish(c) for m, c in sorted(mine.items())}}
+                out.append(entry)
+            day += 1
+        return out
+
+    def concurrency(self) -> dict[str, Any]:
+        """The hours (UTC, `YYYY-MM-DDTHH`) the login made a request in, and its peak requests in any one minute."""
+        return {"hours": sorted(self.hours), "peak_per_minute": max(self.minutes.values(), default=0)}
 
 
 def transcripts(root: str) -> list[tuple[str, str]] | None:
@@ -503,18 +633,22 @@ def transcripts(root: str) -> list[tuple[str, str]] | None:
     return files
 
 
+COUNT_CEILING = 2.0 ** 63
+
+
 def _num0(v: Any) -> float | int:
     try:
         n = js.number(v) if not isinstance(v, (dict, list)) else float("nan")
     except OverflowError:
         return 0   # an integer past a double: Infinity to the Node, and not finite is 0 here
-    return util.whole(n) if n == n and n not in (float("inf"), float("-inf")) else 0
+    # No token count reaches 2**63; a finite value past it (1.7e308) is a damaged line, and two of them summed overflow equivalent().
+    return util.whole(n) if n == n and abs(n) < COUNT_CEILING else 0
 
 
 ENGINE_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
-def ledger_tokens(file: str, since: float, now: float) -> dict:
+def ledger_tokens(file: str, since: float, now: float, codex: codex_stats.Tally | None = None) -> dict:
     """The dispatch ledger's rows (tools/fabric/ledger.py, row v1) in input-token
     equivalents, as the models above:
 
@@ -531,6 +665,9 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
                 unknown is not 0; lines that were not a v1 row, or held a count that is not a number,
                 or a purpose or engine that is not a name; rows with no usable completed_at/started_at
                 (left out of by_purpose only)
+
+    With `codex` (a codex_stats.Tally) every Codex row in the window is also added to it, by the row's `account`
+    (absent on a row written before the field: unknown), its day and its model.
 
     A null cache count is 0 (a Codex row has no cache write); a count that is something else is skipped.
     A row is in the window by its completed_at, else its started_at."""
@@ -549,6 +686,8 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
                 and ENGINE_NAME.fullmatch(engine)) \
                 or any(v is not None and ledger.count(v) is None for v in counts.values()):
             skipped += 1
+            if codex is not None and engine == "codex":
+                codex.skipped += 1   # a Codex run in the ledger that this block cannot count says so, never "no records"
             continue
         known = counts["input"] is not None and counts["output"] is not None
         c = {k: v or 0 for k, v in counts.items()}
@@ -564,9 +703,13 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
         ts = util.date_parse_ms(at) if isinstance(at, str) else None
         if ts is None:
             undated += 1
+            if codex is not None and engine == "codex":
+                codex.skipped += 1   # a run with no usable date cannot be placed in a day: said, not "no records"
             continue
         if not since <= ts <= now:
             continue
+        if codex is not None and engine == "codex":
+            codex.add("ledger", row.get("account"), ts, row.get("model"), c if known else None)
         t = by_purpose.setdefault(purpose, {}).setdefault(engine, {"rows": 0, "unknown": 0, **{k: 0 for k in c}, "equiv": 0})
         t["rows"] += 1
         counted += 1
@@ -581,22 +724,67 @@ def ledger_tokens(file: str, since: float, now: float) -> dict:
             "ledger": {"status": "ok", "rows": counted, "unknown": unknown, "skipped": skipped, "undated": undated}}
 
 
-def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None = None, state: str | None = None) -> dict:
+# The relay refuses a message over 128 KiB and a reply travels as a JSON string inside one, so the answer is kept well under it: past this
+# a 90-day window of a login that worked most hours on a few models (150 KB) would lose every field with it, the old ones too.
+REPLY_BUDGET = 96 * 1024
+TOO_LARGE = "too-large"
+
+
+def fit(result: dict[str, Any]) -> None:
+    """Keep the reply inside REPLY_BUDGET: first the per-model detail of each day (only `--usd` reads it, and then says unknown), then, if that
+    is not enough, the day series and the hours, which then read `too-large`: said, never absent, so a caller does not take a
+    login that worked for one that did nothing. What the op answered before the series is never what is dropped."""
+    def size() -> int:
+        # As it is sent: a reply is a JSON string inside the message, so every quote and backslash a model name holds is escaped again.
+        return len(json.dumps(json.dumps(result, separators=(",", ":"))))
+    if size() <= REPLY_BUDGET or not isinstance(result.get("days_series"), list):
+        return
+    for entry in result["days_series"]:
+        for path in ("claude", "broker"):
+            entry[path].pop("models", None)
+    result["days_series_models"] = "omitted"
+    if size() > REPLY_BUDGET:
+        result["days_series"] = TOO_LARGE
+        result["concurrency"] = TOO_LARGE
+
+
+def tokens(home: str | None = None, days: float = TOKENS_DAYS, now: float | None = None, state: str | None = None,
+           tiers: Mapping[str, list[float]] | None = None) -> dict:
     """The models' tokens from the session transcripts and, with `state` (the login's state directory), the
     dispatch ledger's beside them (ledger_tokens). Without `state` the ledger is not read: a caller that names
-    no state directory is not handed whatever the account running it has."""
-    result = _transcript_tokens(home, days, now)
+    no state directory is not handed whatever the account running it has. `codex` is the Codex provider's own
+    path (codex_stats.py): the ledger's Codex rows (with `state`) and the login's Codex session logs, per ChatGPT
+    account, UTC day and model; always present, `no-records` when there is nothing."""
+    entries = account_log.read(state) if state is not None else None
+    result = _transcript_tokens(home, days, now, account_log.account_at(entries), tiers)
+    if result.get("status") == "ok":
+        # What the per-day split rests on; `entries` None is a log that could not be read (every day `unknown`), [] none yet.
+        result["account_log"] = {"status": "unreadable" if state is not None and entries is None else "ok" if state is not None else "not-read",
+                                 "entries": len(entries or []), "since": util.iso_ms(min(t for t, _ in entries)) if entries else None}
+    home = os.path.expanduser("~") if home is None else home
+    now = time.time() * 1000 if now is None else now
+    since = now - days * 86400000
+    tally = codex_stats.Tally()
     if state is not None:
-        now = time.time() * 1000 if now is None else now
         try:
-            result.update(ledger_tokens(os.path.join(state, ledger.FILE), now - days * 86400000, now))
+            result.update(ledger_tokens(os.path.join(state, ledger.FILE), since, now, tally))
         except (ValueError, OverflowError, RecursionError) as e:
             # Whatever a ledger line holds never costs the transcript answer above.
             result["ledger"] = {"status": "unreadable", "error": type(e).__name__}
+    try:
+        windows = codex_stats.read_session_logs(tally, home, since, now)
+    except (ValueError, OverflowError, RecursionError, OSError) as e:
+        windows = {"status": "unreadable", "error": type(e).__name__}
+    result["codex"] = tally.result(days)
+    if windows is not None:
+        # Per account, as the session's sign-in names it (unknown when it names none): the windows are that account's.
+        result["codex"]["usage"] = {windows.get("account") or codex_stats.UNKNOWN: {k: v for k, v in windows.items() if k != "account"}}
+    fit(result)
     return result
 
 
-def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict:
+def _transcript_tokens(home: str | None, days: float, now: float | None, account_at: AccountAt | None = None,
+                       tiers: Mapping[str, list[float]] | None = None) -> dict:
     home = os.path.expanduser("~") if home is None else home
     now = time.time() * 1000 if now is None else now
     since = now - days * 86400000
@@ -604,6 +792,7 @@ def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict
     if files is None:
         return {"status": "no-records", "days": days}
     models: dict[str, dict[str, Any]] = {}
+    series = Series(account_at, tiers)
     kinds = {"session": 0, "subagent": 0}
     seen: set[str] = set()
     read = 0
@@ -645,11 +834,12 @@ def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict
             if not isinstance(model, str) or model.startswith("<"):
                 continue   # <synthetic>: the harness's own, no usage
             t = models.setdefault(model, {k: 0 for k in _COUNTS})
+            req = {"input": _num0(js.get(u, "input_tokens")), "cache_write": _num0(js.get(u, "cache_creation_input_tokens")),
+                   "cache_read": _num0(js.get(u, "cache_read_input_tokens")), "output": _num0(js.get(u, "output_tokens"))}
             t["requests"] += 1
-            t["input"] += _num0(js.get(u, "input_tokens"))
-            t["cache_write"] += _num0(js.get(u, "cache_creation_input_tokens"))
-            t["cache_read"] += _num0(js.get(u, "cache_read_input_tokens"))
-            t["output"] += _num0(js.get(u, "output_tokens"))
+            for k, v in req.items():
+                t[k] += v
+            series.add(ts, model, req, cache_write_split(js.get(u, "cache_creation"), req["cache_write"]))
             kinds[kind] += 1
             first = ts if first is None or ts < first else first
             last = ts if last is None or ts > last else last
@@ -672,4 +862,5 @@ def _transcript_tokens(home: str | None, days: float, now: float | None) -> dict
     ordered = dict(sorted(models.items(), key=lambda kv: -kv[1]["equiv"]))
     return {"status": "ok", "days": days, "files": read, "requests": kinds,
             "first": util.iso_ms(first) if first else None, "last": util.iso_ms(last) if last else None,
-            "models": ordered, "claude": paths["claude"], "broker": paths["broker"], "ratios": TOKEN_RATIOS}
+            "models": ordered, "claude": paths["claude"], "broker": paths["broker"], "ratios": TOKEN_RATIOS,
+            "days_series": series.days(since, now), "concurrency": series.concurrency()}

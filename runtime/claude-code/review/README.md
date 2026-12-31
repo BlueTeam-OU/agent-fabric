@@ -55,6 +55,7 @@ lenses: [protocol]
   "head_sha": "…",
   "card_base": "…",
   "config": "…",
+  "engine_commit": "…",
   "started_at": "2026-10-14T10:00:00Z"
 }
 ```
@@ -101,6 +102,11 @@ for them: `review_codex.render_review` writes its `Finding:` lines from the
 structured answer (confidence `likely`, since the answer carries none). The
 shapes, vocabularies and writers are `tools/fabric/review_lines.py`, and
 `tests/test_review_lines.py` feeds each writer's text to the reader.
+Beside each `Finding:` line a claude review writes `Evidence: F<n> |
+obs-<n>[, ...]`, the `OBS:` ids of the `review_*` results the finding
+stands on; `tools/fabric/github/review_observations.py REPORT LOG_DIR`
+checks them against the review server's log, and nothing gates on them
+(ADR-065 §5 rule 9). Codex's report has no ids.
 
 **Wrong and right, side by side.** Objective is one line about the
 *system*, in the present tense — not about the change:
@@ -201,7 +207,14 @@ makes `post-review` post it as one), `engine`, `evidence_mode`, `base_sha`, `hea
 (the commit the card was read at), `config` (sha256 of the review
 class's agent file, that card and the renderer's versions: what a
 re-review compares before it starts from an earlier head, agent-fabric
-ADR-065 §2 C), `started_at`.
+ADR-065 §2 C), `engine_commit` (the control plane's own commit that
+rendered the brief, `<sha>-dirty` when a review-machinery path of its
+work tree differs from it, `unknown` when git cannot say or the
+engine root is not the checkout the rendering code was loaded from; `engine` is
+already the engine that ran it, so this is its own key; `post-review`
+writes it into the marker as `engine=`, and for a change to the review
+machinery refuses one that is not a clean commit of the default branch,
+agent-fabric ADR-065 §5 rule 8), `started_at`.
 The request takes `pr` and `job_id` as optional fields (and `review_id`,
 `review_round`, which `review_rounds.py next` fills: the id is kept, else
 `<repository>#<PR>`, and the round is the previous one plus one). A brief

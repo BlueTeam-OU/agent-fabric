@@ -43,8 +43,9 @@ LOCALE_BUDGET_FACTOR = 3
 TIER1_BUDGET_TOKENS = 3000
 
 
-# How far over its budget a slice may run before lint refuses it; the
-# memory-write check applies the same factor to one memory's section.
+# How far over its budget a slice may run before lint reports it (a finding;
+# a warning naming the author for a one-section slice whose origin names
+# one); the memory-write check applies the same factor to one memory's section.
 BUDGET_TOLERANCE = 1.35
 
 

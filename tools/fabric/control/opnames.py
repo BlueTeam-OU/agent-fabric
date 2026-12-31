@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from gzcoord.carrier import CARRIER_NAME
 
-OPS = ["ping", "identity", "usage", "keys", "fabric", "session", "script", "recall", "tokens", "memory", "host", "disk",
+OPS = ["ping", "identity", "usage", "keys", "fabric", "session", "script", "recall", "tokens", "activity", "memory", "host", "disk",
        "accounts", "upgrade", "secrets-sync", "status", "presence", "jobs", "jobs-add", "job-state", "worktree", "tools", "tools-install", "local", "local-prune",
        "secrets-selftest", "pool-add", "pool-list", "pool-claim", "gateway", "gateway-install", CARRIER_NAME, f"{CARRIER_NAME}-install", f"{CARRIER_NAME}-plugin-install", f"{CARRIER_NAME}-start", f"{CARRIER_NAME}-stop", f"{CARRIER_NAME}-evidence", "branches", "branches-sweep", "restart",
        "switch", "state", "drift", "clone", "hold", "unhold", f"{CARRIER_NAME}-mode", "deaf", "ssh-agent"]

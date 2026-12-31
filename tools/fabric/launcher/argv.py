@@ -32,6 +32,13 @@ def parse_argv(argv: list[str]) -> tuple[bool, str, list[str]]:
     return print_only, provider, args
 
 
+def take_fresh(argv: list[str]) -> tuple[bool, list[str]]:
+    """(whether --fresh was given, argv without it): the launcher's own flag, anywhere as --print and --provider are, never
+    claude's. It forces a new session where a plain launch would resume an interrupted one (launcher/session.py
+    interrupted_resume)."""
+    return "--fresh" in argv, [a for a in argv if a != "--fresh"]
+
+
 def refuse_passthrough(args: list[str], provider: str = "openrouter") -> None:
     """Pass-through args must not be able to fence ori out of OpenRouter. The
     --settings refusal is ori's: on anthropic and gateway there is no

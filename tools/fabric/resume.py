@@ -13,11 +13,15 @@ transcript record, the launcher's own reading) that is under ~/projects or in
 a git working copy, under no scratch root, and this account's (ADR-009 rule 4,
 A 2026-12-15; tools/fabric/resume_folder.py, the launcher's too). When the transcript names folders and the rule refuses them
 all, it still resumes the session, from the binding's working copy, else ~/projects. With no binding session, no transcript or
-no directory left (a gone one), it starts a fresh session in the binding's working copy,
+no directory left (a gone one), it starts a fresh session (passing the launcher --fresh, which would otherwise resume an interrupted session it has just said it leaves) in the binding's working copy,
 else ~/projects, else home, each only if this account owns it (it never creates ~/projects; the launcher does, when it moves a start there), and says so: a resume that
 cannot happen is a fresh start said, never a failure — unless no owned
 directory is left to start in (exit 3) (architect-cto's plan for Fleet Deck, 2026-10-07; the upgrade
 path's relaunch made first-class).
+
+A fresh start the launcher kept (restart.json, fresh true and naming the binding's session: a relaunch of a finished job was
+refused) is started fresh for its job, never resumed, and said; the launcher takes the marker. fabric-fresh's own marker names
+no session and is not this.
 
 NEVER A SECOND SESSION (docs/fleet-deck/tab-states.md, "What must hold
 whatever the deck does"). It refuses to start any session, resumed or
@@ -71,7 +75,6 @@ import fcntl
 import glob
 import json
 import os
-import re
 import stat
 import sys
 import time
@@ -84,18 +87,13 @@ import roots  # noqa: E402
 import identity  # noqa: E402
 import install_agent_files  # noqa: E402
 import resume_folder  # noqa: E402
+import last_session  # noqa: E402
+from last_session import SESSION_RE, SESSIONS_FILE, alive, records_process  # noqa: E402
 
 # A test points this at a stub; nothing else sets it.
 LAUNCHER = os.environ.get("AGENT_FABRIC_RESUME_LAUNCHER") or os.path.join(FABRIC, "runtime", "openrouter", "launch")
-# The harness's session id; tools/fabric/control/sessions.py SESSION_ID is the
-# same pattern. Anything else in a binding is no session, never a path.
-# Matched whole (fullmatch): `$` would take a trailing newline, and a
-# session id is a path component (re-review of #132).
-SESSION_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
-
 
 LOCK_FILE = "resume.lock"
-SESSIONS_FILE = "session-state.json"
 # The hook's states (runtime/claude-code/hooks/session-state.py); an entry
 # in any other is not a session, as sessions.mjs's STATES has it.
 STATES = {"working", "blocked", "idle"}
@@ -262,16 +260,6 @@ def provider_args(extra: list[str], binding: identity.BindingRecord | None = Non
     return ["--provider", p] if p else []
 
 
-def as_int(v: object) -> object:
-    """JSON's numbers as sessions.mjs reads them: 12.0 is an integer."""
-    return int(v) if isinstance(v, float) and v.is_integer() else v
-
-
-def records_process(pid: object) -> bool:
-    pid = as_int(pid)
-    return isinstance(pid, int) and not isinstance(pid, bool)
-
-
 def fresh_without_process(since: object, now: float) -> bool:
     """sessions.mjs's freshWithoutProcess(): within NO_PROCESS_FRESH_S of
     `since`; a since that is not a time is not."""
@@ -280,22 +268,6 @@ def fresh_without_process(since: object, now: float) -> bool:
     except ValueError:
         t = None
     return t is not None and now - t <= NO_PROCESS_FRESH_S
-
-
-def alive(pid: object, start: object, proc: str = "/proc") -> bool:
-    """sessions.mjs's alive() for an entry that records a process: alive
-    while /proc has it with the recorded start time (field 22), which tells
-    a reused pid apart."""
-    pid, start = as_int(pid), as_int(start)
-    try:
-        with open(f"{proc}/{pid}/stat", encoding="utf-8", errors="replace") as fh:
-            raw = fh.read()
-    except OSError:
-        return False
-    fields = raw[raw.rfind(")") + 2:].split(" ")
-    if not isinstance(start, int) or isinstance(start, bool):
-        return True
-    return len(fields) > 19 and fields[19] == str(start)
 
 
 def live_sessions(state: str, proc: str = "/proc", now: float | None = None) -> list[str]:
@@ -427,7 +399,26 @@ def refuse_live(state: str) -> None:
 def plan() -> tuple[list[str], str, str]:
     """(launcher argv suffix, directory, the line that says it)."""
     binding = identity.binding_record(identity.current_agent())
-    session = binding.session if binding.session and SESSION_RE.fullmatch(binding.session) else ""
+    # The session is the one last_session reads, the launcher's too: the two must not name different sessions. Whether it was
+    # interrupted does not matter here: an explicit resume resumes it either way.
+    session = last_session.read(binding.session, identity.agent_state_dir()).session
+    kept = last_session.kept_fresh(session, identity.agent_state_dir())
+    if kept is not None:
+        # The launcher kept the fresh start a refused relaunch of a finished job lost (2026-12-09: j395 reopened where j397 was
+        # wanted). The launcher reads the marker and starts the job in its own copy; this only must not say --resume. An
+        # explicit `--resume <id>` after `--` still reaches the launcher, which then leaves the marker where it is.
+        # The launcher passes on only a job id of the shape and a note without control characters, and otherwise
+        # starts an ordinary launch: this line says no more than that, and never prints the marker's own text raw.
+        job, note = last_session.fresh_fields(kept)
+        if not last_session.fresh_text_ok(job, note):
+            job = ""
+        starts = [d for d in (binding.working_copy, os.path.expanduser("~/projects"), os.path.expanduser("~")) if d]
+        start = next((d for d in starts if own_dir(d)), None)
+        if start is None:
+            raise Refused(f"session {session} finished its job and a fresh start is kept, but none of {', '.join(starts)} is a "
+                          "directory this account owns, so there is nowhere to start")
+        return [], start, (f"session {session} finished its job and its fresh relaunch was refused (restart.json); starting "
+                           + (f"job {job}" if job else "a fresh session") + f" fresh in {start}, not resuming it")
     transcript = transcript_of(session)
     home = os.path.expanduser("~")
     names = cwds_of(transcript) if transcript else []
@@ -457,7 +448,9 @@ def plan() -> tuple[list[str], str, str]:
     if start is None:
         raise Refused(f"{why}; none of {', '.join(candidates)} is a directory this "
                       "account owns, so there is nowhere to start")
-    return [], start, f"{why}; starting fresh in {start}"
+    # --fresh when the session has a transcript: the launcher resumes an interrupted session on a plain launch (last_session),
+    # and one whose folders are all gone is one it could resume by its own fallback; this line has said a fresh start.
+    return (["--fresh"] if transcript else []), start, f"{why}; starting fresh in {start}"
 
 
 def main(argv: list[str]) -> int:

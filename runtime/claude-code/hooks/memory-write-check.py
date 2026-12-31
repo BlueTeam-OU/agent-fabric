@@ -7,7 +7,7 @@ a `roles_class`, this runs the drain's own judgement on that one file and
 tells the session, in one line per problem, what the next drain would do
 with it: refuse it (a hand-authored or generated class, an unknown class,
 a credential by shape, `shared_with` naming no role), hold it (another
-language without its English rendering), or refuse the slice it becomes
+language without its English rendering), or report the slice it becomes
 (over the budget lint allows one section). The author fixes it while the
 fact is fresh, instead of the coordinator finding it at the drain, weeks
 later (agent-fabric ADR-013).

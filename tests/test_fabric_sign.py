@@ -56,6 +56,13 @@ digest = hashlib.sha256(open(path, "rb").read() + (b"x" if mode == "wrongdigest"
 open(path + ".ots", "wb").write({proof.MAGIC!r} + b"\\x01\\x08" + digest + b"\\x00calendar")
 ''')
 os.chmod(FAKE_OTS, 0o755)
+# Every case runs with AGENT_FABRIC_PYTHON aimed at this decoy, which marks
+# that it ran: the signer takes its interpreter from FABRIC_SIGN_PYTHON only
+# (bin/fabric-sign says why), so the mark is never made.
+DECOY_PYTHON, DECOY_MARK = f"{T}/decoy-python", f"{T}/decoy-ran"
+with open(DECOY_PYTHON, "w", encoding="utf-8") as f:
+    f.write(f"#!/bin/sh\ntouch {DECOY_MARK}\nexit 1\n")
+os.chmod(DECOY_PYTHON, 0o755)
 
 
 def check(label: str, good: bool, detail: str = "") -> None:
@@ -72,7 +79,7 @@ def env(**extra: str) -> dict[str, str]:
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
             "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
-            "AGENT_FABRIC_PYTHON": sys.executable, "FABRIC_SIGN_OTS": FAKE_OTS, "FABRIC_SIGN_SPOOL": SPOOL,
+            "FABRIC_SIGN_PYTHON": sys.executable, "AGENT_FABRIC_PYTHON": DECOY_PYTHON, "FABRIC_SIGN_OTS": FAKE_OTS, "FABRIC_SIGN_SPOOL": SPOOL,
             # Its own, removed with T: git 2.47 (Debian stable) leaves a .git_signing_key_tmp* in $TMPDIR for every
             # literal-key SSH signature, which the runner's leak check reports (2c8cda7d, test_signing_rule5).
             "TMPDIR": SCRATCH, "PYTHONDONTWRITEBYTECODE": "1", **extra}
@@ -431,6 +438,8 @@ def run() -> None:
 
 try:
     run()
+    check("no case ran AGENT_FABRIC_PYTHON's interpreter: the signer reads FABRIC_SIGN_PYTHON alone",
+          not os.path.exists(DECOY_MARK))
 finally:
     drop_key(GNUPG)
     shutil.rmtree(T, ignore_errors=True)

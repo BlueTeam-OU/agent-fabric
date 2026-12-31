@@ -814,7 +814,7 @@ def upgrade_fabric(request: dict, *, home: str | None = None, root: str | None =
         return {"status": "failed", "piece": "fabric", "from": from_, "reason": f"git merge-base: {said(e)}; not moved"}
     # The coordinator's commit is how far the fleet is sent; the operator's pin is how far this engine may go. With
     # a pin the move is to the pin, or to the coordinator's commit when that is behind it ("never past" either);
-    # a pin the engine is ahead of, has diverged from or lacks holds the engine where it is, said in the reply.
+    # a pin the engine is ahead of, has diverged from, lacks or finds off origin/main holds the engine where it is, said in the reply.
     move_to = target
     if pin.kind == "pinned":
         move_to = ""

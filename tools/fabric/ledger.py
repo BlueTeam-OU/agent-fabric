@@ -16,6 +16,7 @@ or unreadable ledger keeps a report from posting.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -59,6 +60,18 @@ def append(file: str, row: Mapping[str, Any]) -> None:
     holds it: a stalled holder (the hook) must not hang a review that has
     already posted."""
     identity.append_line(file, json.dumps(row, separators=(",", ":"), ensure_ascii=True), wait=LOCK_WAIT_S)
+
+
+# Codex rows only, beyond the hook's v1 key list: `account` is account_fingerprint() of the run's ChatGPT account, null when
+# none was named or the row's runs (a capacity retry) used more than one, absent from rows written before it existed; a reader reads both as unknown.
+ACCOUNT_FINGERPRINT_LEN = 12
+
+
+def account_fingerprint(account_id: str) -> str:
+    """The 12-hex fingerprint a Codex row names its ChatGPT account by: the sha256 of the lowercased account id (a UUID).
+    Never the id itself, the token or an email — the ledger is read by every tool that reads a login's state, and the
+    fingerprint is the same one-way label however many logins hold the account's sign-in."""
+    return hashlib.sha256(account_id.strip().lower().encode("ascii")).hexdigest()[:ACCOUNT_FINGERPRINT_LEN]
 
 
 # Past a double's exact integers a count is not a measurement, and equivalent() would overflow on it.

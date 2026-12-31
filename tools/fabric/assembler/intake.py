@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from typing import Any
@@ -14,6 +15,9 @@ from assembler.core import layout, workingcopy, DEFAULT_SLICE_BUDGET_TOKENS, BAN
 from assembler.slices import cited_outside_code
 from assembler.bundle import open_bundle
 
+
+# A memory file's name as the claim names it: no path, no line break, no control character (claims.schema.json source_file).
+SOURCE_FILE_RE = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029/\\]{1,255}")
 
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Assemble knowledge slices from claims.")
@@ -40,8 +44,13 @@ def parse_args() -> argparse.Namespace:
                     help="assemble although a registered project's working copy, and so its .agent-fabric/hygiene.json, "
                          "is not found; without it such a run is refused. The report names each project assembled "
                          "without its list")
+    ap.add_argument("--index-only", action="store_true",
+                    help="write only the INDEX.md of each role the project's taxonomy binds whose domain holds slices (a role directory "
+                         "where one is due) and of each role directory the project already keeps (but a copy a drain would retire), so the lines of a drain half held whole land without its slices: no claims, drain or bundle, "
+                         "no report, crossref or slice, and no INDEX whose only change is its stamp. Prints the files written")
     ap.add_argument("--stamp", required=True, help="distillation date (YYYY-MM-DD)")
-    ap.add_argument("--budget", type=int, default=DEFAULT_SLICE_BUDGET_TOKENS)
+    # None until parsed: an explicit --budget equal to the default must still be told from none, for --index-only's refusal.
+    ap.add_argument("--budget", type=int, default=None)
     ap.add_argument("--hold", default=None, metavar="FILE",
                     help="slices held back from this drain: a JSON list of \"<role>/<class>:<topic>\" "
                          "(\"shared/<class>:<topic>\" for a shared one); their claims are not written, the "
@@ -82,13 +91,22 @@ def parse_args() -> argparse.Namespace:
             args.checkouts[project] = os.path.abspath(path)
     if memory_horizons.day(args.stamp) is None:
         ap.error(f"--stamp {args.stamp!r} is no YYYY-MM-DD date")       # before anything is written: the horizons need it
-    if args.bundle:
+    if args.index_only:
+        stray = [f for f, v in (("--claims", args.claims), ("--drain", args.drain), ("--bundle", args.bundle), ("--hold", args.hold),
+                                ("--collision-decisions", args.collision_decisions), ("--commit-message", args.commit_message),
+                                ("--reads-state", args.reads_state), ("--flags", args.flags),
+                                ("--budget", args.budget)) if v is not None and v is not False]
+        if stray:
+            ap.error(f"--index-only reads no drain and writes no report: not with {', '.join(stray)}")
+    elif args.bundle:
         if args.claims or args.drain:
             ap.error("--bundle replaces --claims and --drain")
         args.drain = open_bundle(args.bundle)
         args.claims = os.path.join(args.drain, "claims")
     elif not (args.claims and args.drain):
         ap.error("--claims and --drain, or --bundle")
+    if args.budget is None:
+        args.budget = DEFAULT_SLICE_BUDGET_TOKENS
     return args
 
 
@@ -175,7 +193,9 @@ def open_layout(args: argparse.Namespace) -> str:
     # entry's "scope" says otherwise: "others" is allowed in its own project;
     # "own" is held in the fabric's domain slices (this strictest set), in its
     # own project's slices and in claims re-homed out of them, and in no other
-    # project's slices (layout.load_hygiene_patterns). The working copies
+    # project's slices (layout.load_hygiene_patterns). A list's "other_projects"
+    # holds in its own project's slices alone (PROJECT_PATTERNS), not in this
+    # strictest set nor in what is re-homed out of it. The working copies
     # beside the fabric are found the way lint finds them, so each list is
     # actually read, not skipped for want of a known checkout.
     # A checkout named PROJECT=DIR is found, and outranks one discovered beside the tree (the owner's decision on #544's open
@@ -393,7 +413,19 @@ def screen_hygiene(run: Run) -> None:
                 if isinstance(claim.get(field), str):
                     claim[field], notes = hygiene_substitute(claim[field], f"{where} {field}", claim_patterns(claim["class"]))
                     run.redactions.extend(notes)
-            # An anchor the hygiene lists would change is dropped, not rewritten: a rewritten one names no file.
+            # source_file is distiller text that reaches the committed report and stderr, so it is held to a bare one-line file
+            # name and to the hygiene lists. One that is neither is dropped, not rewritten (the report then names the topic's
+            # file, itself screened above), and the drop is reported.
+            if "source_file" in claim:
+                named = claim["source_file"]
+                if not isinstance(named, str) or not SOURCE_FILE_RE.fullmatch(named):
+                    run.redactions.append(f"{where} source_file was not a bare one-line file name (the field was dropped)")
+                    del claim["source_file"]
+                else:
+                    _text, notes = hygiene_substitute(named, f"{where} source_file", claim_patterns(claim["class"]))
+                    if notes:
+                        run.redactions.extend(f"{n} (the field was dropped)" for n in notes)
+                        del claim["source_file"]
             if claim.get("anchors"):
                 kept_anchors = []
                 for anchor in claim["anchors"]:

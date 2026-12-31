@@ -11,7 +11,7 @@ THE RULE (j836, 2026-11-14). A session's process is the nearest ancestor that is
   `2.1.322`, so comm alone also takes in bg-pty-host (argv[0] the one string `claude bg-pty-host`), bg-spare
   (`claude bg-spare`) and the harness binary run as a tool (an orphaned `ugrep`): none of them is a session, with one
   exception below.
-  Under 2.1.332 a claimed spare IS a session (2026-12-07 read-back, j234): the daemon hands the prompt to a spare that
+  Under 2.1.332 a claimed spare IS a session (2026-12-07 read-back, j234: blueteam-fabric docs/live-checks/2026-12-07-claimed-bg-spare-2-1-332.md): the daemon hands the prompt to a spare that
   is already running, and that process keeps comm `<version>` and argv[0] `claude bg-spare` after the claim (its parent
   bg-pty-host and its argv are the spare's too, the same bytes as before the claim). The one thing /proc shows that
   changes is the claim socket named in argv (`--bg-spare <dir>/<id>.claim.sock`): an unclaimed spare listens on it, a

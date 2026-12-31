@@ -254,6 +254,20 @@ once decoded makes the run exit 1 under `TITLES WITH A LINE BREAK`,
 naming each memory and its agent: the memory is fixed at its source, or
 a slice of this project is held with `--hold` (a re-homed one cannot be).
 
+**Holding a project's half whole.** A role's domain slices land in the
+operator tree, and every project whose taxonomy binds the role lists
+each of them in its own `INDEX.md`. So a half is never held by
+discarding the tree its run assembled: the operator's half would land
+slices that the held project's index must list, and lint fails every
+later pull request there ("the index has drifted"; blueteam-fabric#29,
+2026-12-21). Either hold slices with `--hold` over a tree that lands,
+or, to hold the half whole, run `assemble.py --index-only` for that
+project (no claims, drain or bundle; it writes only the `INDEX.md` of
+each bound role whose domain holds slices, and of each role directory
+the project already keeps) and land those `INDEX.md` changes in the
+same landing as the operator's half. When neither is possible, the
+operator's half waits too.
+
 One `assemble.py --bundle` run per bundle, all with the drain's one
 `--stamp`, build one drain report: a run finding a report of the same
 stamp merges into it — roles and shared topics unioned, decisions (one
@@ -392,7 +406,11 @@ and under `merge_target_unresolved` in the report — on every drain that
 brings the memory, not only the first. The tree cannot tell a target
 that never matched from one an earlier drain already replaced, so the
 author reads the line and either retargets the memory, if a stale section
-remains, or drops the `merge_target`, if it was applied.
+remains, or drops the `merge_target`, if it was applied. Once origin/main
+has both the drain report naming a correction or a retired memory and
+the slice showing it, `fabric-memory tidy` (a dry run; `--apply`
+deletes) removes it and its `MEMORY.md` line from the author's own
+memory; nothing is deleted on age alone (ADR-014 §5 rule 12).
 
 **Every section is dated.** A claim carries `observed_at` — the
 memory's own `modified` stamp, else the file's mtime — and the section
@@ -459,7 +477,18 @@ withheld everywhere else — the fabric's corpus and every other project.
 own slices only, and every other project's slices may say it (gzapp's
 corpus stays valid wherever the app runs, while a brand's may be about
 a real place); the fabric's domain slices, read in every project, still
-withhold it. The fabric's own list may not use either scope, and a list that cannot be
+withhold it.
+
+A project's list may also carry `"other_projects": {"allow": [...]}`:
+every other project the registry holds is withheld in that project's own
+slices — its id, its former ids and its repositories' names, derived at
+each load so a project registered tomorrow is withheld too — except the
+fabric, the operator, its own client's settings project and the ids in
+`allow`, which names the projects it really works with. It holds in no
+other set: the fabric's domain slices may name any project. A list that
+asks for it with no readable registry, or allows an id the registry does
+not know, is refused like a broken list (agent-fabric ADR-013 §2).
+The fabric's own list may not use either scope, and a list that cannot be
 read, or carries a key or flag it does not know, stops the drain and is
 a lint finding: nothing is judged clean against a broken list. A
 substitution note names the entry's label and the place, never the text

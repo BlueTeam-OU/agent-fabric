@@ -106,7 +106,11 @@ the report. A project's entry may be scoped: `"scope": "others"` is a
 name the project may say in its own slices and nobody else may;
 `"scope": "own"` is a name withheld in the project's own slices only,
 which every other project's corpus may say. Neither scope lifts an entry
-from the fabric's domain slices, read in every project. A language or
+from the fabric's domain slices, read in every project. A project's list
+may also ask, with `"other_projects"`, that every other registered
+project's name be withheld from its own slices, less the projects it
+names in `allow`; the names come from the registry when the list is
+read, and hold in that project's slices only. A language or
 script name is not a place name, and a path is not matched.
 
 ## 3. Alternatives Considered
@@ -116,11 +120,13 @@ script name is not a place name, and a path is not matched.
   honest if it is versioned with the tree it describes, so one change can
   move both; and a project's confidential knowledge belongs under the
   project's own licence and access. The runtime branch that still read
-  the old path is removed; lint refuses the directory. For a project whose
-  repository is public the second reason points the other way, and its
-  corpus lives in the operator repository, `projects/<id>/memory/`, never
-  this engine's tree nor the public one (agent-fabric ADR-075); its
-  `solution` slices are still judged against the project's working copy.
+  the old path is removed; lint refuses the directory. For a project of
+  the operator's own client the second reason points the other way, and
+  its corpus lives in the operator repository, `projects/<id>/memory/`,
+  never this engine's tree nor the project's own, the operator
+  repository itself excepted (agent-fabric ADR-075);
+  its `solution` slices are still judged against the project's working
+  copy. A customer's project keeps its corpus in its own tree.
 - **Filing by topic.** Rejected: topics mix claims that decay at
   different rates and verify against different things; mixing them is how
   a knowledge base starts lying.
@@ -157,8 +163,9 @@ arrive, and each can be traced to who learnt it, where and when.
    classes (`solution`, `intersection`, `rationale`, `workflow`,
    `threads`) live in the project's working copy under
    `.agent-fabric/memory/<role>/`, never in this repository, or, where
-   the project's registry entry declares `projects/<id>/memory` (a public
-   repository: agent-fabric ADR-075), in the operator repository there,
+   the project's registry entry declares `projects/<id>/memory` (every
+   project of the operator's own client but the operator repository
+   itself: agent-fabric ADR-075), in the operator repository there,
    the slice's logical name `.agent-fabric/memory/<role>/…` the same in
    either place (`layout.project_memory_root`); the domain
    class under `memory/domains/<domain>/`; a claim with two or more
@@ -214,7 +221,16 @@ arrive, and each can be traced to who learnt it, where and when.
     carries a hit. A project slice is held to its project's view: an
     entry of another project's list scoped `"others"` holds there, one
     scoped `"own"` does not; a domain slice is held to every entry. A
-    scope in `policies/hygiene.json` is refused.
+    scope in `policies/hygiene.json` is refused. A project list's
+    `"other_projects"` holds every registered project's id, old id and
+    repository name, but that project's own, agent-fabric's, the
+    operator's, its own client's settings project's (the registry's
+    `client`, that client's `settings_repo`) and those in its `allow`,
+    in that project's own slices
+    and nowhere else: not in a domain slice, not in another project's,
+    not in a claim re-homed out of it. A list that asks for them where
+    the registry cannot be read, or allows an id the registry does not
+    know, is refused.
 11. The drain report merges every run of one stamp (one per bundle):
     each bundle's harvest under `harvest_sources`, telemetry per
     agent@host, `files` as the tree holds them after the last run.
@@ -320,3 +336,5 @@ The body above reads current; each change's full note is in [history/ADR-013-ame
 | 2026-11-21 | A hygiene entry may hold in its own project only | §2 Hygiene and §5 rule 10: `"scope": "own"` beside `"others"`; a domain slice is held to every entry (owner, 2026-11-19) |
 | 2026-11-21 | fabric-coordinator's domain slices in agent-fabric's index only | §2 Two tiers and §5 rule 8: a project's generated index no longer lists fabric-coordinator's domain slices, and lint does not ask for them; built in #621 |
 | 2026-12-20 | A public project's corpus lives in the operator | §3 and §5 rule 1: a project whose registry entry declares `projects/<id>/memory` keeps its corpus in the operator repository, its slices' logical names unchanged (agent-fabric ADR-075) |
+| 2026-12-21 | Every project of the operator's own client keeps its corpus in the operator | §3 and §5 rule 1: the operator form is no longer for public repositories alone but for every project of the operator's own client, the operator repository itself excepted; a customer's project keeps its corpus in its own tree (agent-fabric ADR-075 §5 rule 2) |
+| 2026-12-30 | A project may withhold every other project's name | §2 Hygiene and §5 rule 10: `"other_projects"` in a project's list, derived from the registry, less its `allow`; held in that project's own slices only |

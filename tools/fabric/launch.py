@@ -20,7 +20,15 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             loopback URL and a local key and no upstream credential, and
             stops it when the session ends. Both are
             the launcher's and are removed; every other argument passes
-            through to claude in order, after the refusals below. There is
+            through to claude in order, after the refusals below.
+            --fresh, anywhere, is the launcher's too and removed: a plain
+            launch (no resume flag, no prompt of its own, no -p or --help)
+            resumes the account's last session in its own folder when that
+            ended without a clean exit, a reboot, a kill or a crash; --fresh
+            starts a new one instead, as a clean /exit and a marker of
+            fabric-fresh's already do, and a restart's relaunch decides for
+            itself (tools/fabric/last_session.py, the reading fabric-resume
+            shares; ADR-009 §5 rule 4, A 2026-12-27). There is
             no help text: --help and --version pass through to claude. A
             --help (or -h) before any `--` installs no agent files: a help
             read rewrote the account's for the launcher's default provider
@@ -70,7 +78,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             launch-provider.json), on a relaunch routing/profiles.json's
             agent layer (resume.py, or AGENT_FABRIC_RESUME_PROFILES); writes
             $STATE_DIR/launch-prompt.md (launch_prompt.py),
-            $STATE_DIR/launch-locale.json (launch_locale.py; for --print and
+            $STATE_DIR/restart.json (back, for a fresh relaunch a refusal stopped: fresh, job, note, session; consumed by the next plain
+            start, here or in fabric-resume), $STATE_DIR/launch-locale.json (launch_locale.py; for --print and
             --help too),
             ${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json (onboarding, plain
             claude and the gateway path, which also approves the local key
@@ -280,10 +289,12 @@ cleared in the bash's order, so a helper sees exactly what it saw there.
 """
 from __future__ import annotations
 
+import datetime
 import importlib.util
 import json
 import os
 import pwd
+import re
 import shutil
 import signal
 import sys
@@ -316,7 +327,7 @@ from fabric_launcher.base import VALUE_OPTIONS, PATH_OPTIONS, Refused, die, say 
 from fabric_launcher.base import logical_cwd, helper, stripped, env_with  # noqa: E402, F401
 from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, no_session_follows, wants_opening  # noqa: E402, F401
 from fabric_launcher.argv import without_resume, resumes, absolute_path_options  # noqa: E402, F401
-from fabric_launcher.argv import without_options, PROVIDER_BOUND  # noqa: E402, F401
+from fabric_launcher.argv import without_options, PROVIDER_BOUND, take_fresh  # noqa: E402, F401
 from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict  # noqa: E402, F401
 from fabric_launcher.currency import keep_working_copy_current, toplevel  # noqa: E402, F401
 from fabric_launcher.settings import settings_scopes, settings_pins, refuse_pins, refuse_cli_settings  # noqa: E402, F401
@@ -335,7 +346,8 @@ from fabric_launcher.session import (mark_onboarding_done, session_command, open
 from fabric_launcher.session import trust_drain_copy, trust_project_copy  # noqa: E402, F401
 from fabric_launcher.session import ignore_quit, run_session, read_restart  # noqa: E402, F401
 from fabric_launcher.session import launch_folder, resume_session_id, transcript_cwd, own_dir  # noqa: E402, F401
-from fabric_launcher.session import transcript_cwds  # noqa: E402, F401
+from fabric_launcher.session import transcript_cwds, interrupted_resume  # noqa: E402, F401
+from fabric_launcher.base import identity as identity_module  # noqa: E402, F401
 from fabric_launcher import gateway, holder  # noqa: E402, F401
 
 
@@ -358,6 +370,27 @@ from fabric_launcher import gateway, holder  # noqa: E402, F401
 # fails) it launches on what is checked out and says so.
 # AGENT_FABRIC_ALLOW_STALE=1 overrides, loudly, for the case where the
 # push itself is what a session is about to do.
+# The relaunch after a pull runs the NEW code, which fetches again and re-reads the operator's pin, so its
+# target can be past the one the first pass judged: on 2026-12-09 a relaunch pulled to 900903b54, then found
+# itself 5 behind a7c241b83 (the pin the drain had written at 14:32), was refused "still behind after a pull"
+# and left the agent with no session. A moved target is another pull; what stays refused is a pull that moved
+# nothing, and a chain longer than this (a target that never settles must not loop the exec).
+MAX_PULL_PASSES = 3
+
+
+def pulled_passes() -> tuple[int, str]:
+    """(pulls already made, the commit the last reached) from AGENT_FABRIC_PULLED, "<n>:<full sha>". A bare "1" is
+    the launcher that pulled before this one existed: one pull, commit unrecorded. Anything unreadable counts
+    as the bound spent, so a mangled value never grants more pulls."""
+    raw = os.environ.get("AGENT_FABRIC_PULLED", "")
+    if not raw:
+        return 0, ""
+    # fullmatch on ASCII classes, not str.isdigit(): "²" is a digit to isdigit() and a ValueError to int(), and an
+    # environment variable is read here before anything can refuse it in words.
+    m = re.fullmatch(r"([1-9][0-9]{0,2})(?::([0-9a-f]{40}))?", raw)
+    return (int(m.group(1)), m.group(2) or "") if m else (MAX_PULL_PASSES, "")
+
+
 def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
     verdict = fabric_verdict(fabric_root)
     if verdict.kind == "skip":
@@ -370,16 +403,26 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
     if verdict.kind == "pin-refused":
         # A pin somebody wrote and nobody can read is not an absent one (ADR-045 §6): the engine does not move
         # and the launch does not go on as if it knew the operator's mind.
-        die(f"{verdict.reason}; the engine at {fabric_root} was not moved and nothing was launched.\n"
-            "  The operator's engine-ref (at the repository root) is one line, the full 40-hex engine commit.")
+        # A missing origin/main is a checkout to fetch, not a file to fix: the format hint would point away from it.
+        hint = ("  The operator checkout has no origin/main to read the pin from: fetch it there (git fetch origin main)."
+                if "origin/main is missing" in verdict.reason else
+                "  The operator's engine-ref (at the repository root of its origin/main) is one line, the full 40-hex engine commit.")
+        die(f"{verdict.reason}; the engine at {fabric_root} was not moved and nothing was launched.\n{hint}")
     behind = verdict.behind
     if behind <= 0:
         return
+    before = git_text(fabric_root, "rev-parse", "HEAD") or ""
     goal = "origin/main" if verdict.target == "origin/main" else f"the operator's pin {verdict.target[:12]}"
     if os.environ.get("AGENT_FABRIC_ALLOW_STALE") == "1":
         say(f"launch: WARNING — agent-fabric is {behind} commit(s) behind {goal}; launching anyway (AGENT_FABRIC_ALLOW_STALE=1).")
-    elif os.environ.get("AGENT_FABRIC_PULLED") == "1":
-        die(f"agent-fabric at {fabric_root} is still {behind} commit(s) behind {goal} after a pull; not relaunching again.\n"
+    elif (passes := pulled_passes())[0] >= MAX_PULL_PASSES and os.environ.get("AGENT_FABRIC_PULLED") \
+            and not re.fullmatch(r"[1-9][0-9]{0,2}(:[0-9a-f]{40})?", os.environ["AGENT_FABRIC_PULLED"]):
+        die(f"agent-fabric at {fabric_root} is {behind} commit(s) behind {goal}, and AGENT_FABRIC_PULLED="
+            f"{os.environ['AGENT_FABRIC_PULLED'][:60]!r} cannot be read as <pulls>:<commit>; not pulling.\n"
+            "  Unset it (a session started by an older launcher left it) and relaunch.")
+    elif passes[0] >= MAX_PULL_PASSES:
+        die(f"agent-fabric at {fabric_root} is still {behind} commit(s) behind {goal} after {passes[0]} pull(s) "
+            f"(the last reached {passes[1][:12] or 'an unrecorded commit'}); not relaunching again.\n"
             f"  Look at the checkout: git -C \"{fabric_root}\" status")
     elif (pulled := (pull := pull_ff(fabric_root, verdict.target))[0]) == "timeout":
         die(f"agent-fabric at {fabric_root}: the fast-forward did not answer within {git.TIMEOUT_S:g} s; nothing was "
@@ -388,9 +431,14 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
             f"    git -C \"{fabric_root}\" status\n"
             "  and relaunch once the lock is gone and the checkout answers.")
     elif pulled == "ok":
-        head = git_text(fabric_root, "rev-parse", "--short", "HEAD") or ""
-        say(f"launch: agent-fabric was {behind} commit(s) behind {goal}; pulled to {head} and relaunching on it.")
-        reexec(env_with(AGENT_FABRIC_PULLED="1"), orig_args)
+        full = git_text(fabric_root, "rev-parse", "HEAD") or ""
+        if before and full == before:
+            # Only a pull that moved nothing is a loop; one that moved HEAD and left a new target ahead is not.
+            die(f"agent-fabric at {fabric_root} is {behind} commit(s) behind {goal}; the fast-forward left HEAD at "
+                f"{full[:12]}; not relaunching.\n  Look at the checkout: git -C \"{fabric_root}\" status")
+        say(f"launch: agent-fabric was {behind} commit(s) behind {goal}; pulled to {full[:12]} and relaunching on it"
+            + (f" (pull {passes[0] + 1} of at most {MAX_PULL_PASSES})." if passes[0] else "."))
+        reexec(env_with(AGENT_FABRIC_PULLED=f"{passes[0] + 1}:{full}"), orig_args)
     else:
         die(f"agent-fabric at {fabric_root} is {behind} commit(s) behind {goal} and cannot fast-forward\n"
             f"  ({verdict.reason or pull[1] or 'local commits or changes on this checkout'}). A session runs on the launcher,\n"
@@ -524,10 +572,168 @@ def foreign_owner(wc: str, job: str, fabric_root: str) -> str | None:
     return ""
 
 
+def relaunch_fresh(resume: str, nxt: list[str], base: dict, fabric_root: str, cwd: str) -> "NoReturn":  # noqa: F821
+    """Re-execute the launcher for the job a "fresh:<job>:<note>" decision names, in the job's own copy. Shared by
+    restart() (a session that ended its job) and fresh_written_back() (the same decision, kept across a refusal)."""
+    rest = resume[len("fresh:"):]
+    job = rest.split(":", 1)[0]
+    note = rest.split(":", 1)[1] if ":" in rest else rest
+    base["AGENT_FABRIC_FRESH_NOTE"] = note
+    # "fresh" says which way a refused relaunch is mended: fabric-resume would
+    # reopen the finished job's conversation, the one thing a fresh start is
+    # not. The job rides the flag too: opening_prompt drops
+    # AGENT_FABRIC_FRESH_JOB before the gateway's refusals, which must still
+    # name it (#395 re-review F3).
+    base[RESTARTING] = f"fresh:{job}"
+    if job:
+        base["AGENT_FABRIC_FRESH_JOB"] = job
+        # The job's worktree (where its branch lives) before its working
+        # copy, which a record can leave on an older checkout of the project
+        # (j474: 348 commits behind). The one taken is then the place when it
+        # is there, its status is readable and it is not another job's
+        # worktree: uncommitted changes there are the job's own work.
+        # Otherwise the old directory, and why.
+        def job_field(field: str) -> str:
+            r = helper([sys.executable, f"{fabric_root}/tools/fabric/jobs.py", "show", job, "--field", field],
+                       env=env_with(AGENT_FABRIC_ROOT=fabric_root), quiet=True)
+            return stripped(r) if r is not None and r.returncode == 0 else ""
+        wc, recorded = job_field("working_copy"), job_field("worktree")
+        if recorded and os.path.isdir(recorded):
+            if wc and os.path.realpath(wc) != os.path.realpath(recorded):
+                say(f"launch: job {job} records working copy {wc} and worktree {recorded}; taking the worktree.")
+            wc = recorded
+        elif recorded:
+            say(f"launch: job {job}'s worktree {recorded} is not there; "
+                + (f"trying its working copy {wc}." if wc else "it names no working copy."))
+        if wc:
+            if not os.path.isdir(wc):
+                say(f"launch: job {job}'s working copy {wc} is not there; starting in {cwd}.")
+            elif (dirt := git_text(wc, "status", "--porcelain")) is None:
+                say(f"launch: job {job}'s working copy {wc} status could not be read; starting in {cwd}.")
+            elif dirt and (owner := foreign_owner(wc, job, fabric_root)) != "":
+                say(f"launch: job {job}'s working copy {wc} has uncommitted changes that are "
+                    + (f"job {owner}'s worktree" if owner else "not shown to be the job's own (job list unreadable)")
+                    + f"; starting in {cwd}.")
+            elif wc != cwd:
+                if dirt:
+                    say(f"launch: starting in {wc} with {len(dirt.splitlines())} uncommitted change(s): the job's own work.")
+                nxt = absolute_path_options(nxt, cwd)
+                try:
+                    os.chdir(wc)
+                    base["PWD"] = os.path.normpath(os.path.join(cwd, wc))
+                    say(f"launch: starting job {job} in {wc}.")
+                except OSError:
+                    pass
+        else:
+            say(f"launch: job {job} names no working copy; starting in {cwd}.")
+    reexec(base, nxt)
+
+
+# What fabric-fresh asked of a relaunch that a refusal then stopped (2026-12-09: the finished j395's relaunch was
+# refused by keep_fabric_current, and the harness's stop+start ran fabric-resume, which resumes the binding's
+# session whatever it was, and reopened j395 where j397 was wanted). The intent rode only the environment of
+# the re-executed launcher, so the refusal lost it. It goes back to the marker fabric-fresh wrote, naming the
+# session it ended, and the next plain start, fabric-resume's included, reads it (fresh_written_back).
+FRESH_NOTE_AT_START = ""
+
+
+def marker_text_ok(job: str, note: str) -> bool:
+    from fabric_launcher.session import last_session
+    return last_session.fresh_text_ok(job, note)
+
+
+def keep_fresh_intent(stopped: str) -> str:
+    """Write the fresh marker back for a refused "fresh[:<job>]" relaunch. Returns the line to say, "" when it is
+    not kept; a marker that cannot be written leaves what the refusal already says."""
+    job = stopped.partition(":")[2]
+    if not marker_text_ok(job, " ".join(FRESH_NOTE_AT_START.split())):
+        return ""
+    try:
+        session = identity_module.binding_record(identity_module.current_agent()).session
+        state = identity_module.agent_state_dir()
+    except (SystemExit, OSError):
+        return ""
+    if not isinstance(session, str) or not session:
+        return ""
+    marker = {"requested_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "piece": "a fresh session", "status": "done", "fresh": True, "session": session,
+              "note": " ".join(FRESH_NOTE_AT_START.split())[:300]}
+    if job:
+        marker["job"] = job
+    try:
+        identity_module.atomic_write(f"{state}/restart.json", json.dumps(marker) + "\n")
+    except OSError:
+        return ""
+    return ("The fresh start is kept in restart.json: once what the refusal names is mended, fabric-resume starts "
+            + (f"job {job}" if job else "a fresh session") + " fresh instead of reopening the finished conversation.")
+
+
+def fresh_written_back(state_dir: str, session: object, args: list[str], orig_args: list[str], print_only: bool,
+                       fabric_root: str, cwd: str) -> None:
+    """A fresh marker keep_fresh_intent wrote for this binding's session is a fresh start still owed: taken once,
+    removed before the relaunch so a start that is refused again writes it back. Only a marker that names the
+    session counts, so fabric-fresh's own marker (the launcher that read it is alive) is untouched, and one
+    for another session is stale. An explicit resume flag, --print and a launch with its own prompt keep it: they
+    ask for something else, and the marker waits for the plain start."""
+    from fabric_launcher.argv import resumes
+    if os.environ.get(RESTARTING) or print_only or asks_help(args) or resumes(args) or not isinstance(session, str) or not session:
+        return
+    marker = f"{state_dir}/restart.json"
+    try:
+        with open(marker, encoding="utf-8") as fh:
+            m = json.load(fh)
+    except (OSError, ValueError):
+        return
+    if not (isinstance(m, dict) and m.get("fresh") is True and m.get("session") == session):
+        return
+    if not wants_opening(args):
+        say("launch: a fresh start is kept for this session, but this launch carries its own prompt; leaving it.")
+        return
+    from fabric_launcher.session import last_session
+    job, note = last_session.fresh_fields(m)
+    if not marker_text_ok(job, note):
+        say("launch: the kept fresh start in restart.json names a job or note this launcher will not pass on; leaving it, "
+            "and starting as an ordinary launch.")
+        return
+    try:
+        os.remove(marker)
+    except OSError as exc:
+        say(f"launch: could not take the kept fresh start ({exc.strerror}); not starting it.")
+        return
+    say(f"launch: session {session} finished its job and its fresh relaunch was refused; starting "
+        + (f"job {job}" if job else "a fresh session") + " fresh, not resuming it.")
+    base = {k: v for k, v in os.environ.items() if k != "AGENT_FABRIC_PULLED"}
+    base[RESTARTING] = "1"
+    relaunch_fresh(f"fresh:{job}:{note}", relaunch_args(without_resume(orig_args), fabric_root), base, fabric_root, cwd)
+
+
 def restart(state_dir: str, started: int, opening: bool, status: int, orig_args: list[str],
             fabric_root: str, cwd: str) -> None:
     marker = f"{state_dir}/restart.json"
     if not os.path.isfile(marker):
+        return
+    try:
+        with open(marker, encoding="utf-8") as fh:
+            held = json.load(fh)
+    except (OSError, ValueError):
+        held = None
+    try:
+        with open(f"{state_dir}/binding.json", encoding="utf-8") as fh:
+            bound = json.load(fh).get("session")
+    except (OSError, ValueError, AttributeError):
+        bound = None
+    if isinstance(held, dict) and "session" in held:
+        # A marker that names a session is keep_fresh_intent's, never fabric-fresh's decision, so read_restart must not obey it,
+        # whichever launcher's session ends (a second launcher alive on the account would otherwise start the finished job
+        # in its own terminal: round 3, F8). Still bound: a launch that ran no session of its own (--version, a -p that never
+        # reached SessionStart) must not end by deleting it, or fabric-resume would reopen the finished job's conversation
+        # (round 1 of #967). No longer bound: the binding moved on to a session that started, the marker is stale, and it is
+        # removed: nothing can take it any more.
+        if not (held.get("fresh") is True and isinstance(held["session"], str) and held["session"] == bound):
+            try:
+                os.remove(marker)
+            except OSError:
+                pass
         return
     resume = read_restart(marker, started, f"{state_dir}/binding.json",
                           os.environ.get("AGENT_FABRIC_RESTART_WAIT_S") or str(RESTART_WAIT_S))
@@ -546,58 +752,7 @@ def restart(state_dir: str, started: int, opening: bool, status: int, orig_args:
             # relaunch a caller's prompt as if it were a new job.
             say("launch: a fresh session was asked for, but this launch carried its own prompt; not relaunching.")
             sys.exit(status)
-        rest = resume[len("fresh:"):]
-        job = rest.split(":", 1)[0]
-        note = rest.split(":", 1)[1] if ":" in rest else rest
-        base["AGENT_FABRIC_FRESH_NOTE"] = note
-        # "fresh" says which way a refused relaunch is mended: fabric-resume would
-        # reopen the finished job's conversation, the one thing a fresh start is
-        # not. The job rides the flag too: opening_prompt drops
-        # AGENT_FABRIC_FRESH_JOB before the gateway's refusals, which must still
-        # name it (#395 re-review F3).
-        base[RESTARTING] = f"fresh:{job}"
-        if job:
-            base["AGENT_FABRIC_FRESH_JOB"] = job
-            # The job's worktree (where its branch lives) before its working
-            # copy, which a record can leave on an older checkout of the project
-            # (j474: 348 commits behind). The one taken is then the place when it
-            # is there, its status is readable and it is not another job's
-            # worktree: uncommitted changes there are the job's own work.
-            # Otherwise the old directory, and why.
-            def job_field(field: str) -> str:
-                r = helper([sys.executable, f"{fabric_root}/tools/fabric/jobs.py", "show", job, "--field", field],
-                           env=env_with(AGENT_FABRIC_ROOT=fabric_root), quiet=True)
-                return stripped(r) if r is not None and r.returncode == 0 else ""
-            wc, recorded = job_field("working_copy"), job_field("worktree")
-            if recorded and os.path.isdir(recorded):
-                if wc and os.path.realpath(wc) != os.path.realpath(recorded):
-                    say(f"launch: job {job} records working copy {wc} and worktree {recorded}; taking the worktree.")
-                wc = recorded
-            elif recorded:
-                say(f"launch: job {job}'s worktree {recorded} is not there; "
-                    + (f"trying its working copy {wc}." if wc else "it names no working copy."))
-            if wc:
-                if not os.path.isdir(wc):
-                    say(f"launch: job {job}'s working copy {wc} is not there; starting in {cwd}.")
-                elif (dirt := git_text(wc, "status", "--porcelain")) is None:
-                    say(f"launch: job {job}'s working copy {wc} status could not be read; starting in {cwd}.")
-                elif dirt and (owner := foreign_owner(wc, job, fabric_root)) != "":
-                    say(f"launch: job {job}'s working copy {wc} has uncommitted changes that are "
-                        + (f"job {owner}'s worktree" if owner else "not shown to be the job's own (job list unreadable)")
-                        + f"; starting in {cwd}.")
-                elif wc != cwd:
-                    if dirt:
-                        say(f"launch: starting in {wc} with {len(dirt.splitlines())} uncommitted change(s): the job's own work.")
-                    nxt = absolute_path_options(nxt, cwd)
-                    try:
-                        os.chdir(wc)
-                        base["PWD"] = os.path.normpath(os.path.join(cwd, wc))
-                        say(f"launch: starting job {job} in {wc}.")
-                    except OSError:
-                        pass
-            else:
-                say(f"launch: job {job} names no working copy; starting in {cwd}.")
-        reexec(base, nxt)
+        relaunch_fresh(resume, nxt, base, fabric_root, cwd)
     reexec(base, nxt + (["--resume", resume] if resume else ["--continue"]))
 
 
@@ -648,7 +803,10 @@ def launch(argv: list[str]) -> int:
     # after it still names the job (#485 F1).
     if os.environ.get(RESTARTING) == "fresh" and os.environ.get("AGENT_FABRIC_FRESH_JOB"):
         os.environ[RESTARTING] = f"fresh:{os.environ['AGENT_FABRIC_FRESH_JOB']}"
-    print_only, provider, args = parse_argv(argv)
+    global FRESH_NOTE_AT_START
+    FRESH_NOTE_AT_START = os.environ.get("AGENT_FABRIC_FRESH_NOTE", "")   # opening_prompt pops it
+    fresh, plain = take_fresh(argv)
+    print_only, provider, args = parse_argv(plain)
     if provider not in ("openrouter", "anthropic", "gateway"):
         say(f"launch: --provider must be openrouter, anthropic or gateway, not '{provider}'")
         return 1
@@ -664,6 +822,18 @@ def launch(argv: list[str]) -> int:
     aliases = f"{fabric_root}/runtime/claude-code/aliases.json"
     cwd = logical_cwd()
     home = env.get("HOME", "")
+    # A relaunch (a restart's, fabric-fresh's) decides for itself; --fresh forbids the resume. The decision reads the record
+    # before the session's own SessionStart rewrites it, and rides orig_args so a re-exec after a pull does not decide again.
+    if not fresh and not env.get(RESTARTING) and os.path.isabs(home):
+        try:
+            last = identity_module.binding_record(identity_module.current_agent()).session
+        except (SystemExit, OSError):
+            last = None     # a binding that cannot be read: nothing to resume; the launch refuses on it below, in its own words
+        added, line = interrupted_resume(args, last, identity_module.agent_state_dir(), home, env.get("CLAUDE_CONFIG_DIR", ""))
+        if line:
+            say(f"launch: {line}.")
+        args += added
+        orig_args += added
     cwd = settle_start_folder(cwd, home, args, orig_args, identity, env.get("CLAUDE_CONFIG_DIR", ""))
     wc = toplevel(cwd)
 
@@ -681,6 +851,11 @@ def launch(argv: list[str]) -> int:
     except (TypeError, ValueError, KeyError):
         die("could not resolve the agent identity.")
     local_override = f"{state_dir}/model-profile.local.json"
+    try:
+        bound = identity_module.binding_record(agent).session
+    except (SystemExit, OSError):
+        bound = None
+    fresh_written_back(state_dir, bound, args, orig_args, print_only, fabric_root, cwd)
 
     # ── refusals ────────────────────────────────────────────────────────
     if not role:
@@ -993,9 +1168,9 @@ def launch(argv: list[str]) -> int:
     # Every refusal is behind us: the session starts, and it, and a restart of
     # it, are no longer the relaunch that restart() asked for.
     env.pop(RESTARTING, None)
-    # AGENT_FABRIC_PULLED guards the one relaunch after a pull (keep_fabric_current). Past that check it has
-    # done its work; left in the session's environment it makes every later launch from the session, and every
-    # test run in it, refuse a checkout that is behind instead of pulling.
+    # AGENT_FABRIC_PULLED guards the relaunches after a pull (at most MAX_PULL_PASSES) (keep_fabric_current). Past that check it has
+    # done its work; left in the session's environment it spends the pull bound of every later launch from the session, and of every
+    # test run in it, which then refuses a checkout that is behind instead of pulling.
     env.pop("AGENT_FABRIC_PULLED", None)
     try:
         status = run_session(cmd)
@@ -1031,9 +1206,15 @@ def main(argv: list[str]) -> int:
             # route out of a bare shell is fabric-resume, then fabric-fresh inside the session it opens.
             then = (f"run fabric-resume, and inside the session it opens run fabric-fresh --job {job}, which brings job {job} fresh"
                     if job else "run fabric-resume, and inside the session it opens run /clear")
-            say("launch: RESTART NOT COMPLETED: the session that finished its job was not brought back fresh; the "
-                f"refusal above stopped its relaunch, and this pane is at the account's shell. Fix what it names, "
-                f"then {then}; fabric-resume alone reopens the finished job's conversation.")
+            kept = keep_fresh_intent(stopped)
+            if kept:
+                say("launch: RESTART NOT COMPLETED: the session that finished its job was not brought back fresh; the "
+                    "refusal above stopped its relaunch, and this pane is at the account's shell. Fix what it names, "
+                    f"then fabric-resume. {kept}")
+            else:
+                say("launch: RESTART NOT COMPLETED: the session that finished its job was not brought back fresh; the "
+                    f"refusal above stopped its relaunch, and this pane is at the account's shell. Fix what it names, "
+                    f"then {then}; fabric-resume alone reopens the finished job's conversation.")
         elif stopped:
             say("launch: RESTART NOT COMPLETED: the session stopped for a restart was not brought back; the refusal "
                 "above stopped its relaunch, and this pane is at the account's shell. Fix what it names, then "

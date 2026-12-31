@@ -155,3 +155,9 @@ add no match those patterns would not make (PR #876 review, F1).
 The trade-off is the owner's: an unkeyed hash confirms a guess and
 lists nothing. A keyed one would put a secret into a CI that runs a
 pull request's code. Built in j1453, from fabric-coordinator's brief.
+
+### Amendment 2026-12-23 — Who wrote each section moves to its own file
+
+Rule 3's per-section writer was a key of the drain report, `section_writers`, and was 72% of the lines a drain added: a reviewer could not read it, so no drain review was coverage of its head (j360). The assembler now writes it to `drain-writers.json` beside the report, and `drain_writers.py` is its one reader and writer, joining the files back into the one map the flag run and the merge have always read (python-dev-04, BlueTeam-OU/agent-fabric#925). A file holds only paths of the repository it is committed in: the operator repository's sections (the report's `operator/<path>`) go to that repository's own file at the root of its field corpus, and a corpus the operator holds for a project (ADR-075) spells its keys as the operator repository's paths. A report written before the split is read as the previous writers, so the first drain after it loses none.
+
+Because the file's grammar is closed, a review gate checks its shape against the head instead of a reader (ADR-065 A 2026-12-23), and the writer is held to that grammar: a section whose author is known without a host or a date observed gets no record and is routed as rule 3 routes a section with none, never a placeholder that would name no one. Every recorded value read on 2026-12-23 already had all three (fabric-coordinator, j446).

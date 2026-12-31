@@ -24,11 +24,30 @@ BANNED_PATTERNS: list = []
 
 
 PROJECT_PATTERNS: dict[str, list] = {}   # project id -> the set its own slices are held to
+HYGIENE_PROJECTS: list[str] = []         # the projects whose lists this run reads, set in main() beside PROJECT_PATTERNS
+CARRIED_PATTERNS: dict[tuple[str, str], list] = {}   # (project, carried_from) -> carried_patterns(), emptied with the list above
+
+
+def carried_patterns(project: str, carried_from: str) -> list:
+    """What a claim re-homed into `project` out of `carried_from` is held to beyond `project`'s own set: `carried_from`'s
+    "own" names follow the claim (layout.load_hygiene_patterns), the same difference the assembler screens a re-home with
+    (assembler/intake.py load_hygiene). Loaded on first use, per pair: most runs meet no re-homed slice. A list that does
+    not load was main()'s finding already, and the slice is then held to what did."""
+    key = (project, carried_from)
+    if key not in CARRIED_PATTERNS:
+        try:
+            own = PROJECT_PATTERNS.get(project) or []
+            CARRIED_PATTERNS[key] = [p for p in layout.load_hygiene_patterns(HYGIENE_PROJECTS, for_project=project,
+                                                                     carried_from=carried_from) if p not in own]
+        except layout.HygieneError:
+            CARRIED_PATTERNS[key] = []
+    return CARRIED_PATTERNS[key]
 
 
 # The engine's hashes of the fleet list's names (lint_rules/hygiene_hashes.py), loaded in main() only where that list is
 # absent: there they stand in for its literal patterns in every text hygiene_findings judges (a slice, a payload, a
-# prompt section), which agent-fabric's own corpus still is after move-plan step D. Where the list is present, its
+# prompt section). agent-fabric's own corpus is among them only where an operator is present without that list: with no
+# operator its tree holds only the pointer (ADR-075) and lint reads no slice of it. Where the list is present, its
 # patterns judge those texts and this stays empty.
 HASHED_NAMES: dict = {}
 
@@ -314,10 +333,18 @@ def parse_frontmatter(text: str) -> dict[str, Any] | None:
             item = raw.strip().lstrip("- ").strip()
             if ":" in item and not item.startswith('"'):
                 sub, _, value = item.partition(":")
-                if isinstance(meta.get(key), list) and meta[key] and isinstance(meta[key][-1], dict):
-                    meta[key][-1][sub.strip()] = value.strip()
+                value = value.strip()
+                if value.startswith('"'):
+                    try:
+                        value = json.loads(value)
+                    except json.JSONDecodeError:
+                        pass
+                # "  - k: v" opens a mapping and "    k: v" continues it: two origins are two records, never one with
+                # the second's fields over the first's (slices.py origin_projects reads every record's project).
+                if raw.startswith("    ") and isinstance(meta.get(key), list) and meta[key] and isinstance(meta[key][-1], dict):
+                    meta[key][-1][sub.strip()] = value
                 else:
-                    meta.setdefault(key, []).append({sub.strip(): value.strip()})
+                    meta.setdefault(key, []).append({sub.strip(): value})
             else:
                 try:
                     item = json.loads(item)

@@ -271,7 +271,7 @@ def test_the_dispatch_header(tmp: str) -> None:
         assert h["base_sha"] == base and h["head_sha"] == head, h
         assert h["pr"] is None and h["review_round"] == 1 and h["evidence_mode"] == "pinned", h
         assert set(h) == {"dispatch_id", "parent_session_id", "job_id", "project", "repository", "pr", "review_id", "review_round",
-                          "purpose", "engine", "evidence_mode", "base_sha", "head_sha", "card_base", "config",
+                          "purpose", "engine", "evidence_mode", "base_sha", "head_sha", "card_base", "config", "engine_commit",
                           "started_at"}, sorted(h)
         # ADR-065 §2 C: the card's commit and the fingerprint the next round compares
         assert h["card_base"] == base and re.fullmatch(r"[0-9a-f]{64}", h["config"]), h
@@ -295,6 +295,21 @@ def test_the_dispatch_header(tmp: str) -> None:
         h = _header(rb.render({k: v for k, v in {**base_request(repo), "diff": diff}.items() if k != "range"}))
         assert h["base_sha"] is None and h["head_sha"] is None and h["evidence_mode"] == "working-tree", h
         assert h["card_base"] is None and h["config"] is None, h
+        # ADR-065 §5 rule 8: engine_commit is engine_state() of the engine root, read at render. A fixture root that
+        # is also the running code is stamped with its HEAD; the same root under the real code is unknown.
+        engine = mkrepo(tmp, "engine-root")
+        saved_root, saved_code = rb.FABRIC_ROOT, rb.roots.code_root
+        try:
+            rb.FABRIC_ROOT = engine
+            rb.roots.code_root = lambda: engine
+            want = rb.engine_state()
+            h = _header(rb.render(base_request(repo)))
+            assert want == g(engine, "rev-parse", "HEAD") and h["engine_commit"] == want, (want, h)
+            rb.roots.code_root = saved_code
+            h = _header(rb.render(base_request(repo)))
+            assert h["engine_commit"] == rb.ENGINE_UNKNOWN == rb.engine_state(), h
+        finally:
+            rb.FABRIC_ROOT, rb.roots.code_root = saved_root, saved_code
     finally:
         rb.earlier_reviews = saved_reviews
         if env0["CLAUDE_CODE_SESSION_ID"] is None:
@@ -1097,6 +1112,14 @@ def test_the_report_lines_ask_for_the_coverage_block(tmp: str) -> None:
     adj = rb.render({**adjudication_request(repo), "previous_findings": report})
     assert "`agent-fabric-coverage v1`" in adj.split("## Coverage\n", 1)[1].split("\n## ", 1)[0] \
         and adj.index("## Coverage") < adj.index("## Report lines"), adj[-400:]
+
+
+def test_the_coverage_section_names_the_machine_checked_writers_file(tmp: str) -> None:
+    """ADR-065 §5 rule 4 (A 2026-12-23): a drain writers file marked not read counts where its shape passes the gate's check,
+    so the brief tells the reviewer it may leave that one file unread, and why the rest of a drain is still read."""
+    out = rb.render(base_request(mkrepo(tmp, "writers")))
+    section = out.split("## Coverage\n", 1)[1].split("\n## ", 1)[0]
+    assert "`drain-writers.json`" in section and '"machine-checked"' in section, section
 
 
 def test_a_prs_adjudication_of_an_earlier_round(tmp: str) -> None:
