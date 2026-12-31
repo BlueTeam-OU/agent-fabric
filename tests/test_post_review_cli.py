@@ -23,6 +23,7 @@ import sys
 import tempfile
 from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 scrub_process_env()
 
@@ -30,9 +31,16 @@ scrub_process_env()
 # caller's ~/.gitconfig: set here, it reaches the calls that pass no env.
 os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-UNDER_TEST = ["bash", os.path.abspath(os.environ["POST_REVIEW"])] if os.environ.get("POST_REVIEW") else [os.path.join(ROOT, "bin", "fabric-pr"), "post-review"]
-if not os.path.isfile(UNDER_TEST[1] if UNDER_TEST[0] == "bash" else UNDER_TEST[0]):
-    sys.exit(f"test: script under test not found at {UNDER_TEST}")
+# The command runs from an engine COPY (tests/engine_copy.py): the engine root whose origin and default branch the
+# review-machinery rule reads is the checkout the code runs from (agent-fabric ADR-045 §5 rule 1), so a case's engine
+# is the copy whose bin/fabric-pr it runs. POST_REVIEW, a script given by hand, runs as it is.
+POST_REVIEW = os.path.abspath(os.environ["POST_REVIEW"]) if os.environ.get("POST_REVIEW") else ""
+if not os.path.isfile(POST_REVIEW or os.path.join(ROOT, "bin", "fabric-pr")):
+    sys.exit(f"test: script under test not found at {POST_REVIEW or os.path.join(ROOT, 'bin', 'fabric-pr')}")
+
+
+def under_test(engine: str) -> list[str]:
+    return ["bash", POST_REVIEW] if POST_REVIEW else [os.path.join(engine, "bin", "fabric-pr"), "post-review"]
 # Both ends of the marker contract are Python modules, run as the commands
 # every caller uses (fabric-pr post-review, fabric-pr review-status).
 EMITTER = os.path.join(ROOT, "tools", "fabric", "github", "post_review.py")
@@ -164,6 +172,17 @@ def main() -> int:
             os.makedirs(d)
         subprocess.run(["git", "-C", clone, "init", "-q"], check=True, timeout=30, stderr=subprocess.DEVNULL, env=git_env())
         genv = git_env()
+        # The engines a case runs from, copies of this checkout: "none" has no origin, so the rule cannot tell which
+        # repository is the engine's and judges (the default, as an engine root that was no checkout before);
+        # "same"'s origin is the repository the mock serves, so the rule judges its PRs; "other"'s is another.
+        engines = {}
+        for name, url in (("none", None), ("same", "git@github.com:gzapi-org/gzapp.git"),
+                          ("other", "https://github.com/BlueTeam-OU/agent-fabric.git")):
+            engines[name] = engine_copy(f"{sandbox}/engine-{name}", only=("bin/", "tools/", "runtime/", "routing/"),
+                                        git=True)
+            if url:
+                subprocess.run(["git", "-C", engines[name], "remote", "add", "origin", url], check=True,
+                               capture_output=True, env=genv, timeout=30)
 
         def git(*args: str) -> str:
             r = subprocess.run(["git", "-C", clone, "-c", "user.name=t", "-c", "user.email=t@t", *args],
@@ -310,13 +329,12 @@ def main() -> int:
             if head and "agent-fabric-dispatch" not in body:
                 args = (*args, "--head", head)
             body = render_briefs(body, recorded_purpose, purposeless) if rendered else body
-            env = {**base, "AGENT_FABRIC_ROOT": case.get("fabric", f"{sandbox}/no-fabric"),
-                   "AGENT_FABRIC_STATE_DIR": STATE_DIR}
+            env = {**base, "AGENT_FABRIC_STATE_DIR": STATE_DIR}
             if case.get("launch_role"):
                 env["AGENT_FABRIC_LAUNCH_ROLE"] = case["launch_role"]
             if case.get("fake_role"):
                 env["FAKE_ROLE"] = case["fake_role"]
-            r = subprocess.run(["timeout", "20", *UNDER_TEST, *args], cwd=clone, env=env, input=body,
+            r = subprocess.run(["timeout", "20", *under_test(case.get("fabric", engines["none"])), *args], cwd=clone, env=env, input=body,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
             # Both streams for the checks of what is said; stdout alone kept for those of where it is said, which the
             # contract fixes (review of 3de34c0d, F4).
@@ -414,14 +432,17 @@ def main() -> int:
         print("post-review: the locale carve-out's merger may post on another session's locale-only PR")
         # A fabric whose identity.py answers the role the case plants: the
         # merger of a locale PR is fabric-coordinator (agent-fabric
-        # AGENTS.md, carve-out).
-        fake = f"{sandbox}/fake-fabric"
+        # AGENTS.md, carve-out). It is the account's checkout, not the engine
+        # the command runs from: where roots.sibling_checkout finds it with no
+        # variable, beside the working copy (<clone>/../agent-fabric), for
+        # this block only.
+        fake = f"{sandbox}/agent-fabric"
         os.makedirs(f"{fake}/runtime")
         with open(f"{fake}/runtime/identity.py", "w", encoding="utf-8") as fh:
             fh.write('import os, sys\nprint(os.environ.get("FAKE_ROLE", "") if "--role" in sys.argv else "someone")\n')
         loc = "identities/roles/language-culture/locale/ge/team.md"
         # Launched as the merger, as well as bound.
-        case.update(fabric=fake, fake_role="fabric-coordinator", launch_role="fabric-coordinator")
+        case.update(fake_role="fabric-coordinator", launch_role="fabric-coordinator")
         set_pr(f"{other}/i18n/ge-team", loc)
         rc, out = invoke("findings", "552")
         check("the merger posts on a locale-only PR", rc == 0, out)
@@ -457,6 +478,7 @@ def main() -> int:
         case.update(launch_role="fabric-coordinator", fake_role="devex-tooling")
         check("another role refuses, even on a locale-only PR", *refused(loc))
         case.clear()
+        shutil.rmtree(fake)
 
         print("post-review: a branch naming no session is allowed, with a warning")
         for b in ("agent/global-event-identity", "dependabot/pub/apps/x/y", "add-claude-github-actions-178"):
@@ -1004,11 +1026,10 @@ def main() -> int:
         print("post-review: a v2 review's base is the PR's merge-base or its last checkpoint's head")
         def real_config(card: str) -> str:
             """The fingerprint post-review itself computes in the case's environment, for a checkpoint it must accept."""
-            env = {**base, "AGENT_FABRIC_ROOT": f"{sandbox}/no-fabric"}
             r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import review_brief; "
                                 "print(review_brief.config_fingerprint(sys.argv[2], sys.argv[3]))",
-                                os.path.join(ROOT, "tools", "fabric"), clone, card],
-                               env=env, capture_output=True, text=True, timeout=60)
+                                os.path.join(engines["none"], "tools", "fabric"), clone, card],
+                               env=base, capture_output=True, text=True, timeout=60)
             if r.returncode or len(r.stdout.strip()) != 64:
                 raise RuntimeError(r.stderr)
             return r.stdout.strip()
@@ -1208,14 +1229,7 @@ def main() -> int:
         plain_files = json.dumps([[{"filename": "a.py"}, {"filename": "sub/c.py"}]]) + "\n"
         key = "engine_commit"
         # The rule judges only the engine's own repository, the one its root's origin names: an engine root whose
-        # origin is the repository the mock serves, so these cases judge, and one whose origin is another.
-        engines = {}
-        for name, url in (("same", "git@github.com:gzapi-org/gzapp.git"),
-                          ("other", "https://github.com/BlueTeam-OU/agent-fabric.git")):
-            engines[name] = f"{sandbox}/engine-{name}"
-            subprocess.run(["git", "init", "-q", engines[name]], check=True, capture_output=True, env=genv, timeout=30)
-            subprocess.run(["git", "-C", engines[name], "remote", "add", "origin", url], check=True, capture_output=True,
-                           env=genv, timeout=30)
+        # origin is the repository the mock serves, so these cases judge, and one whose origin is another (`engines`).
         case["fabric"] = engines["same"]
         for label, files, engine, refused, says in (
             ("a machinery PR, its engine a clean commit on origin/main: posts", machinery, c0, False, ""),
