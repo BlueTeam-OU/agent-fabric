@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 from typing import Any
 
 from .base import _git, _tracked, lint_environ, roots
@@ -175,6 +176,7 @@ def host_registry_findings(root: str) -> list[str]:
             findings.append(f"{where}: hosts {seen[dest]} and {hid} share the ssh destination {dest!r}; one destination is one host")
         seen[dest] = hid
     findings += one_operator_findings(where, reg)
+    findings += coordinator_findings(where, reg)
     # Two hosts pinned at one sshd address would put two hosts' keys on one
     # known_hosts pattern, and ssh would accept either for both (ADR-048).
     at: dict[str, str] = {}
@@ -190,18 +192,34 @@ def host_registry_findings(root: str) -> list[str]:
     # IPv4Network(strict=True) refuses, so lint holds the same reading. A /0 admits every source: it is spelled "any",
     # where the owner's word for it is recorded (ADR-064 rule 1), never as an address that looks narrower than it is.
     # The key is the carrier roster module's, as persist_host_settings reads it: a generic file names no managed project.
-    from gzcoord.carrier.roster import ADMIT_KEY  # noqa: PLC0415 — only this check needs the carrier package
+    # By path, the module alone: importing it runs the carrier package's __init__, which is not fenced, so lint would
+    # execute a contributor's code (#941 review §2 item 1); roster.py itself is on CONTRIBUTOR_NEVER.
+    import importlib.util  # noqa: PLC0415 — only this check needs the carrier's roster
+    spec = importlib.util.spec_from_file_location(
+        "fabric_lint_carrier_roster",
+        os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "gzcoord", "carrier", "roster.py"))
+    roster = sys.modules.get(spec.name)
+    if roster is None:
+        roster = importlib.util.module_from_spec(spec)
+        # Registered before it runs: its dataclasses look their module up there.
+        sys.modules[spec.name] = roster
+        try:
+            spec.loader.exec_module(roster)
+        except BaseException:
+            del sys.modules[spec.name]
+            raise
+    admit_key = roster.ADMIT_KEY
     for hid, e in sorted(hosts.items()):
-        admit = e.get(ADMIT_KEY)
+        admit = e.get(admit_key)
         if not isinstance(admit, str) or admit == "any":
             continue
         try:
             net = ipaddress.IPv4Network(admit, strict=True)
         except ValueError as exc:
-            findings.append(f"{where}: host {hid}'s {ADMIT_KEY} {admit!r} is not an IPv4 address or a CIDR without host bits ({exc})")
+            findings.append(f"{where}: host {hid}'s {admit_key} {admit!r} is not an IPv4 address or a CIDR without host bits ({exc})")
             continue
         if net.prefixlen == 0:
-            findings.append(f"{where}: host {hid}'s {ADMIT_KEY} {admit!r} admits every source; write \"any\" (ADR-064 rule 1)")
+            findings.append(f"{where}: host {hid}'s {admit_key} {admit!r} admits every source; write \"any\" (ADR-064 rule 1)")
     placement = reg.get("placement") or {}
     for login, hid in sorted(placement.items()):
         if hid not in hosts:
@@ -310,9 +328,29 @@ def operator_shim_findings(root: str) -> list[str]:
 # goes in the commit that names that agent: an entry for a registered host that no longer needs it (down to one agent,
 # or already compliant) is a finding, so none outlives its need there. Nothing here stops an entry being added; that
 # is a reviewed commit to this file like any other.
-OPERATOR_TRANSITION: dict[str, str] = {
-    "develop-qzapp": "user",   # the coordinator's own login; operator-develop-qzapp is a later job
-}
+# Empty since develop-qzapp's operator became operator-develop-qzapp (j1218); fabric-h2's had already (#757).
+OPERATOR_TRANSITION: dict[str, str] = {}
+
+
+def coordinator_findings(where: str, reg: dict) -> list[str]:
+    """The `coordinator` entry (ADR-009 rule 10): the schema holds the address's and the key's shape; here the address's host
+    is a registered host, and an address that is also a host's operator carries that host's key, because one sender
+    verifies against one key (agentd.operator_keys)."""
+    entry = reg.get("coordinator")
+    if not isinstance(entry, dict):
+        return []
+    hosts = reg.get("hosts") or {}
+    address = entry.get("address")
+    if not isinstance(address, str) or "/" not in address:
+        return []
+    host, login = address.split("/", 1)
+    if host not in hosts:
+        return [f"{where}: coordinator {address!r} names host {host!r}, which is not registered"]
+    own = hosts[host]
+    operator = own.get("operator", "user")
+    if operator == login and own.get("operator_key") not in (None, entry.get("key")):
+        return [f"{where}: coordinator {address!r} is also host {host}'s operator with another operator_key; one address verifies against one key"]
+    return []
 
 
 def one_operator_findings(where: str, reg: dict, transition: dict[str, str] | None = None) -> list[str]:

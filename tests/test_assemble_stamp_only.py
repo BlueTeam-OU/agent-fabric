@@ -26,7 +26,8 @@ def corpus(out: str) -> dict[str, bytes]:
     found: dict[str, bytes] = {}
     for dirpath, _d, names in os.walk(out):
         for n in names:
-            if n != "last-drain-report.json":
+            # The writers file is a drain record beside the report (it changes with every claim's writer), never a listed slice.
+            if n not in ("last-drain-report.json", "drain-writers.json"):
                 p = os.path.join(dirpath, n)
                 with open(p, "rb") as fh:
                     found[p] = fh.read()

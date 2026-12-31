@@ -141,6 +141,23 @@ def workspace_settings_not_an_object(T: str) -> None:
         {"statusLine": {}, "hooks": {"SessionStart": []}}, "/r", {"hooks": []})))
     check("merge: null is an empty file", bootstrap.merge_workspace_settings(
         {"statusLine": 1, "hooks": {}}, "/r", None) == {"statusLine": 1, "hooks": {}})
+    # An event the template stopped registering (SubagentStart, j1615) loses the fabric's entry; the account's own
+    # entry on it is kept, and an event left with nothing is dropped.
+    ours = {"hooks": [{"type": "command", "command": 'bash "/r/runtime/claude-code/hooks/session-start.sh"'}]}
+    mine = {"hooks": [{"type": "command", "command": "mine.sh"}]}
+    merged = bootstrap.merge_workspace_settings({"statusLine": 1, "hooks": {}}, "/r",
+                                                {"hooks": {"SubagentStart": [ours], "Stop": [mine, ours]}})
+    check("merge: a retired event's fabric entry is dropped, an event the template never had is left as read",
+          merged["hooks"] == {"Stop": [mine, ours]}, merged["hooks"])
+    # The account's own hooks survive: one on an event the template never had that names ~/.local/bin/gzcoord-inbox
+    # (an OWNED substring), and one sharing a retired event's group with the fabric's (review of #927, F1).
+    inbox = {"hooks": [{"type": "command", "command": "/home/u/.local/bin/gzcoord-inbox --peek >> /home/u/stop.log"}]}
+    shared = {"hooks": [{"type": "command", "command": "mine-start.sh"}] + ours["hooks"]}
+    merged = bootstrap.merge_workspace_settings({"statusLine": 1, "hooks": {}}, "/r",
+                                                {"hooks": {"Stop": [inbox], "SubagentStart": [inbox, shared]}})
+    check("merge: the account's own hooks are kept, hook by hook, beside a dropped fabric one",
+          merged["hooks"] == {"Stop": [inbox], "SubagentStart": [inbox, {"hooks": [{"type": "command", "command": "mine-start.sh"}]}]},
+          merged["hooks"])
     s = Scratch(T, "settings-list")
     try:
         projects, root = fabric(s)

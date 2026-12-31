@@ -228,6 +228,49 @@ def main() -> int:
         r = run("--print")
         check("a session with its transcript: resumed where it ran", r.returncode == 0
               and r.stdout.strip() == f"resuming session {SID} in {session_dir}: --resume {SID}", r.stdout + r.stderr)
+        marker = os.path.join(bdir, "restart.json")
+
+        def keep(doc: dict | None) -> None:
+            if doc is None:
+                if os.path.exists(marker):
+                    os.remove(marker)
+                return
+            with open(marker, "w") as f:
+                json.dump(doc, f)
+        kept = {"requested_at": "2026-12-09T20:15:00Z", "piece": "a fresh session", "status": "done", "fresh": True,
+                "job": "j397", "note": "PR merged", "session": SID}
+        keep(kept)
+        r = run("--print")
+        check("a fresh start kept for the bound session: started fresh for the job, never --resume, and said",
+              r.returncode == 0 and "--resume" not in r.stdout and f"starting job j397 fresh in {wc}, not resuming it" in r.stdout
+              and r.stdout.startswith(f"session {SID} finished its job"), r.stdout + r.stderr)
+        r = run()
+        launched = open(ran).read()
+        check("…the launcher it execs, in that directory, gets neither --resume nor --fresh (it reads the marker)",
+              r.returncode == 0 and launched.startswith(f"{wc}|") and "--resume" not in launched and "--fresh" not in launched,
+              launched + r.stderr)
+        for label, doc in (("another session's", {**kept, "session": "aaaabbbb-1111-4222-8333-444455556666"}),
+                           ("fabric-fresh's own, naming no session", {k: v for k, v in kept.items() if k != "session"}),
+                           ("one that is not fresh", {**kept, "fresh": False}),
+                           ("one that says fresh as a string", {**kept, "fresh": "true"})):
+            keep(doc)
+            r = run("--print")
+            check(f"positive control: {label} marker is today's behaviour, the session resumed",
+                  r.returncode == 0 and f"--resume {SID}" in r.stdout and "finished its job" not in r.stdout, r.stdout + r.stderr)
+        for label, doc in (("a job that is not a job id", {**kept, "job": "--help"}), ("an escape byte in the job", {**kept, "job": "j1\x1b[2J"}),
+                           ("a C1 byte in the note", {**kept, "note": "x\u009b"})):
+            keep(doc)
+            r = run("--print")
+            check(f"{label}: started fresh, not resumed, the marker's text never printed",
+                  r.returncode == 0 and "--resume" not in r.stdout and "starting a fresh session fresh" in r.stdout
+                  and "--help" not in r.stdout and "\x1b" not in r.stdout, r.stdout + r.stderr)
+        keep({**kept, "job": "j397:", "note": "a\nb"})
+        r = run("--print")
+        check("a job and note the launcher normalises (':' dropped, whitespace collapsed) are announced as it will pass them on",
+              r.returncode == 0 and "starting job j397 fresh" in r.stdout, r.stdout + r.stderr)
+        keep(None)
+        r = run("--print")
+        check("…and with no marker, today's behaviour", r.returncode == 0 and f"--resume {SID}" in r.stdout, r.stdout + r.stderr)
         withprof = os.path.join(tmp, "profiles-role.json")
         with open(withprof, "w") as f:
             json.dump({"version": 1, "defaults": {}, "roles": {"python-dev": {"launch_provider": "openrouter"}}}, f)
@@ -514,8 +557,9 @@ def main() -> int:
         check("a folder outside ~/projects and in no git copy does not count: resumed from the working copy, said",
               suffix == ["--resume", SID] and start == wc_dir and f"{plain}, is neither" in said, (suffix, start, said))
         suffix, start, said = plan_for([os.path.join(tmp, "gone-folder")])
-        check("positive control: a folder that is gone starts fresh in the working copy, as before",
-              suffix == [] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
+        check("positive control: a folder that is gone starts fresh in the working copy, as before, and says --fresh so that the "
+              "launcher does not resume the session it has just said it leaves (PR 950 F1)",
+              suffix == ["--fresh"] and start == wc_dir and "gone, or not this account's" in said, (suffix, start, said))
         gone_a, gone_b = os.path.join(projects, "gone-a"), os.path.join(projects, "gone-b")
         suffix, start, said = plan_for([gitcopy, gone_b, gone_a])
         check("two gone folders before the one picked are both named, not only the newest",

@@ -434,7 +434,7 @@ def main() -> int:
         # A gate whose script is not found asks; it never passes in silence. The pipe-status entry was
         # `[ -f "$f" ] && bash "$f"; true` and exited 0 with nothing on a host whose managed file did not run it
         # (gzapi.brand#19 F1, j182). Every PreToolUse entry runs with no fabric root, no HOME and no managed file,
-        # so no script is found. plan-hold is no gate: it marks the inbox held and refuses nothing, and an ask
+        # so no script is found. plan-hold is no gate: it marks the inbox held and refuses no tool call (only a doorbell turn in a plan), and an ask
         # on every tool call where it is missing would hold the session, not the inbox.
         no_gate = ("plan-hold",)
         for rel in ("runtime/claude-code/workspace/settings.json", ".claude/settings.json"):

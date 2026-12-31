@@ -63,7 +63,7 @@ history of a project's repository is not rewritten; only its tip moves.
   its repository.
 - **Every client's corpus in a private repository of the client.** Not
   taken: a customer has no operator repository and runs no engine; its
-  knowledge stays in its own repositories, as ADR-045 §5 rule 6 already
+  corpus stays in its own repositories, as ADR-045 §5 rule 6 already
   says.
 - **The registry alone, without a pointer in the tree.** Rejected: the
   registry is private and unreadable in a public repository's CI or on
@@ -117,6 +117,48 @@ describes, which ADR-045 already accepts for the domain corpus.
 6. A project's remit, taxonomy and hygiene files stay in its tree: they
    are authored control-plane text, reviewed in a pull request, not
    drained memory.
+7. A slice's history is its history in both homes. The drain's undo
+   guard, which does not write again a text a section held in an earlier
+   commit, reads a slice of an operator-form project in the operator
+   repository and also, at its logical name, in the history of the
+   project's own checkout, where it was committed until the pointer
+   replaced the directory: the operator's copy begins at the copy
+   commit, and a curation made before it is otherwise unseen and undone
+   by the next harvest of its author's memory. The checkout is the one
+   the drain names for the project; with none named, or one that holds
+   no pointer for the project (its history may stop before the move) or
+   is shallow, the drain writes nothing for that project and says why,
+   since a history not read is never an empty one.
+   (A 2026-12-30) The guard compares by the sentence as well as by the
+   whole text, in both homes. Before a claim without `merge_target` is
+   written over a section, its units are compared: the sentences of a
+   paragraph or of a list item, with whitespace collapsed, so that a
+   re-wrap moves no unit; a table row and a line of a code block each
+   one unit. A table row is one only at the start of a block or inside a
+   table already open, and a list marker opens a unit only at the start
+   of a block, after a lead-in or a finished sentence, or as a marker of
+   a kind the open list already uses (its bullet, or a number with its
+   delimiter), and a fenced code line keeps its marker. A unit
+   under 24 characters, a bold label alone and the References, Anchors
+   and Observed footers never count. A unit of the claim that is absent
+   from every section the claim would replace as it stands now, and
+   present in an earlier committed text of one of them (twins and budget
+   parts included), is a reinstated unit. The sections it would replace
+   are those of its heading with their `(n)` siblings; for a retitle,
+   and only when the claim's agent is the sole author of the topic's own
+   file, the sections the collision pass would retire: those sharing a
+   cue, or, in a file no earlier correction was applied into, the one
+   memory's section the drain rewrites. A claim with a reinstated unit
+   is not written: the report holds it as a superseded harvest naming up
+   to three such units, records its memory as obsolete, and tells the
+   author to update the memory from the section as it stands, or to name
+   the section in `merge_target` to mean the older text. What it does
+   not cover: a text re-applied from a sibling slice's history (only the
+   sections the claim would replace are read), and inside an open list
+   a re-wrap that puts a marker of the list's own kind at a line start,
+   which nothing tells from the next item, or a sublist of another kind
+   under an unpunctuated parent item, which is read as a line break
+   inside the parent and merges into it.
 
 ## 6. Consequences
 
@@ -178,3 +220,5 @@ The body above reads current; each change's full note is in [history/ADR-075-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-21 | Every project of the operator's own client, not only a public one | title, Scope, §1, §2, §3, §4, §6, §7, §8 and §5 rule 2: the operator form for every project of the operator's own client, the operator repository excepted; lint warns on one still on the default; a customer's projects never; a drain's project halves are commits on the operator's one drain pull request |
+| 2026-12-25 | The undo guard reads a moved slice's history in the project's checkout too | §5 rule 7: an operator-form project's slice has its earlier texts in the checkout's history before the pointer as well as in the operator's; the drain names a checkout holding the pointer, not shallow, or writes nothing for that project |
+| 2026-12-30 | The undo guard compares by the sentence, not only the whole text | §5 rule 7: a claim that brings back any sentence (a list item's included), table row or code line a section held earlier and no longer holds is not written, but held, with its memory recorded obsolete; `merge_target` stays the escape; a sibling slice's history and a re-wrap that puts the open list's own marker at a line start or a sublist of another kind under an unpunctuated parent are named as not covered |

@@ -383,8 +383,16 @@ class Entry(FlagRun):
                 shutil.copy(os.path.join(HERE, rel), dest)
         project_dir = os.path.join(wc, ".agent-fabric", "memory")
         os.makedirs(project_dir, exist_ok=True)
+        # As a drain since j360 leaves them: the report without `section_writers`, the writers in their files (the tree is its own operator).
+        sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
+        import drain_writers
+        own, operator = drain_writers.split(self.report["section_writers"])
         with open(os.path.join(project_dir, "last-drain-report.json"), "w", encoding="utf-8") as fh:
-            json.dump(self.report, fh)
+            json.dump({k: v for k, v in self.report.items() if k != "section_writers"}, fh)
+        os.makedirs(os.path.join(wc, "memory"), exist_ok=True)
+        for path, doc in ((os.path.join(project_dir, "drain-writers.json"), own), (os.path.join(wc, "memory", "drain-writers.json"), operator)):
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
         state = os.path.join(self.work, "state")
         os.makedirs(os.path.join(state, "agent-fabric", "agents", pwd.getpwuid(os.geteuid()).pw_name), exist_ok=True)
         with open(os.path.join(state, "agent-fabric", "agents", pwd.getpwuid(os.geteuid()).pw_name, "binding.json"), "w", encoding="utf-8") as fh:
@@ -412,6 +420,18 @@ class Entry(FlagRun):
         self.assertIn("(hints: 0, none: 1)", live.stdout)
         self.assertIn("the harness CLI (claude) is not installed", live.stderr, "the real CLI is absent from this PATH: no hint and one line")
         self.assertEqual(len(live.stderr.strip().splitlines()), 1)
+
+    def test_the_entry_reads_the_writers_from_their_files_the_operators_apart(self):
+        """j360: the writers are in drain-writers.json beside the report and, for the operator's slices, in the operator's own file. The
+        control is the default run: with no writer recorded the flag goes to a running holder, as in the first test of the entry."""
+        self.fleet_files(presence=[presence("python-dev-01", "python-dev", True), {"account": "python-dev-02", "host": HOST, "status": "failed"},
+                                   presence("rust-dev-01", "rust-dev", False)])
+        self.report["section_writers"] = {"operator/memory/domains/d/domain/a.md#moved": {"agent": "python-dev-02"}}
+        r = self.run_cli()
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r)
+        self.assertIn("held: agent-fabric:domains/d/domain/a.md#moved", r.stdout, "the writer recorded in the operator's file holds the flag")
+        self.report["section_writers"] = {}
+        self.assertNotIn("held:", self.run_cli().stdout, "control: with no writer the same fleet holds nothing")
 
     def test_send_from_a_session_bound_to_no_role_is_refused_before_anything_goes(self):
         r = self.run_cli("--send", bound=False)
@@ -469,7 +489,8 @@ class Drain(FlagRun):
         doc = json.loads(read(report))
         self.assertEqual(doc["memory_flags"]["routed"], 0)
         self.assertTrue(doc["memory_flags"]["dry_run"])
-        self.assertIn("section_writers", doc, "the drain's own report is kept whole")
+        self.assertNotIn("section_writers", doc, "the writers are the drain's own file, not a key of the report")
+        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(report), "drain-writers.json")))
         self.assertEqual(os.listdir(os.path.join(self.work, "sent")), [])
 
     def test_a_drain_that_failed_routes_nothing(self):

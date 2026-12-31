@@ -272,7 +272,7 @@ class Tables(unittest.TestCase):
         self.assertRegex(t, re.compile(r"^c\s+ok\s+q@y.z\s+100%\s+500\s+3\s+4.0M\s+-\s+5k", re.M), "no hit (None): a dash")
         self.assertRegex(t, re.compile(r"^a\s+ok\s+x@y.z\s+75%\s+3.0M\s+3\s+4.0M\s+90%\s+5k\s+100k\s+2\s+claude-opus-5 3.0M$", re.M))
         self.assertRegex(t, re.compile(r"^b\s+ok\s+x@y.z\s+25%\s+1.0M\s+3\s+4.0M\s+100%\s+5k", re.M), "a whole percent, rounded")
-        self.assertRegex(t, re.compile(r"= x@y.z\s+100%\s+4.0M\s+6$", re.M), "an account with two logins gets a sum line")
+        self.assertRegex(t, re.compile(r"= x@y.z\s+100%\s+4.0M\s+6\s+3 of 3 answered$", re.M), "an account with two logins gets a sum line")
         self.assertRegex(t, re.compile(r"^c\s+ok\s+q@y.z\s+100%\s+500\b", re.M), "the only login on its account holds all of it")
         self.assertNotIn("= q@y.z", t, "no sum line for one login")
         self.assertRegex(t, re.compile(r"^d\s+ok\s+x@y.z\s+tokens no-records$", re.M))
@@ -289,6 +289,141 @@ class Tables(unittest.TestCase):
             rs = ctl.rows(placed("a"), [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
             out = ctl.table("tokens", rs)
             self.assertRegex(out, re.compile(r"^a\s+ok\s+x@y.z\s+100%\s+10\s+3\s+4\s+-\s+5\b", re.M), repr(bad))
+
+    def test_tokens_by_day_and_by_account_say_n_of_m_answered_and_an_older_agentd_reads_unknown_never_zero(self):
+        expected = placed("a", "b", "c", "e")
+
+        def cell(n, eq=100):
+            return {"requests": n, "input": 1, "cache_write": 2, "cache_read": 3, "output": 4, "equiv": eq, "cache_hit": 0.5}
+
+        def tok(series, hours=("2026-09-18T09",)):
+            return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
+                    "claude": cell(9), "broker": cell(0, 0), "days_series": series, "concurrency": {"hours": list(hours), "peak_per_minute": 4},
+                    "account_log": {"status": "ok", "entries": 2, "since": "2026-09-17T00:00:00.000Z"},
+                    "codex": {"status": "no-records", "days": 7}}
+        old = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {},
+               "claude": cell(9), "broker": cell(0, 0)}
+
+        def treply(login, t):
+            return reply(login, "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})
+        day = lambda d, acct, n, eq: {"day": d, "account": acct, "claude": cell(n, eq), "broker": cell(0, 0)}
+        rs = ctl.rows(expected, [treply("a", tok([day("2026-09-16", None, 0, 0), day("2026-09-17", "sign-in:aaa", 2, 300), day("2026-09-18", "sign-in:bbb", 3, 100)])),
+                                 treply("b", tok([day("2026-09-18", "unknown", 5, 100)], hours=("2026-09-18T09", "2026-09-18T10"))), treply("c", old), treply("e", {"status": "failed", "error": "x"})])
+        ctl.mark_unknown_tokens(rs)
+        self.assertEqual((rs[2]["tokens"]["days_series"], rs[2]["tokens"]["concurrency"], rs[2]["tokens"]["account_log"], rs[2]["tokens"]["codex"]), ("unknown",) * 4,
+                         "an agentd without the field reads unknown in --json, each new field of the op")
+        self.assertEqual(rs[2]["tokens"]["claude"]["requests"], 9, "what it did answer is kept")
+        self.assertNotIn("unknown", json.dumps(rs[0]["tokens"]))
+        d = ctl.table("tokens", rs, "day")
+        self.assertRegex(d, re.compile(r"^2026-09-17\s+a\s+sign-in:aaa\s+2\b", re.M))
+        self.assertRegex(d, re.compile(r"^2026-09-18\s+= all\s+8\b.*\b200\b", re.M), "a day with two logins is summed")
+        self.assertRegex(d, re.compile(r"^b\s+2\s+4$", re.M), "hours worked and the peak in a minute")
+        self.assertRegex(d, re.compile(r"most logins working in one hour: 2 \(2026-09-18T09; of 2 of 4 answered\)"))
+        self.assertRegex(d, re.compile(r"^c\s+unknown \(its control agent predates", re.M))
+        a = ctl.table("tokens", rs, "account")
+        self.assertEqual(len(a.splitlines()), 1 + 3 + 1 + 2 + 1, "a quiet day's account-less entry is no account row: header, three accounts, the fleet line, the two silent logins, the codex footer (neither answered the section)")
+        self.assertRegex(a, re.compile(r"^sign-in:aaa\s+a\s+2\b.*\b300\b.*\b60%\s+2 of 4 answered", re.M | re.S))
+        self.assertRegex(a, re.compile(r"^unknown\s+b\s+5\b", re.M), "a day the log does not cover is its own row, never the current account")
+        self.assertRegex(a, re.compile(r"^fleet: 500 claude equiv, 2 of 4 answered$", re.M))
+        self.assertRegex(a, re.compile(r"^c\s+unknown \(its control agent", re.M))
+        t = ctl.table("tokens", rs)
+        self.assertRegex(t, re.compile(r"^fleet\s+.*\b3 of 4 answered$", re.M), "the default table's total line: c answered its totals, e's section failed")
+        self.assertRegex(t, re.compile(r"= x@y.z\s+100%.*3 of 4 answered$", re.M))
+        with self.assertRaises(ctl.CtlError):
+            ctl.parse_args(["all", "tokens", "--by", "week"])
+        with self.assertRaises(ctl.CtlError):
+            ctl.parse_args(["all", "status", "--by", "day"])
+        self.assertEqual(ctl.parse_args(["a", "tokens", "--by=day"])["by"], "day")
+
+    def test_tokens_by_cache_sums_the_split_per_login_and_per_account_and_a_missing_count_is_a_dash(self):
+        expected = placed("a", "b", "c")
+
+        def claude(n, rd, wr, w5, w1, un, cold, ceq, inp=0):
+            return {"requests": n, "input": inp, "cache_write": wr, "cache_read": rd, "output": 1, "equiv": 1, "cache_hit": None,
+                    "cache_write_5m": w5, "cache_write_1h": w1, "cache_write_unsplit": un, "cold_requests": cold, "cold_equiv": ceq}
+
+        def tok(series):
+            return {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": claude(1, 0, 0, 0, 0, 0, 0, 0),
+                    "broker": claude(0, 0, 0, 0, 0, 0, 0, 0), "days_series": series, "concurrency": {"hours": [], "peak_per_minute": 0}}
+
+        def day(d, acct, c):
+            return {"day": d, "account": acct, "claude": c, "broker": claude(0, 0, 0, 0, 0, 0, 0, 0)}
+
+        def treply(login, t):
+            return reply(login, "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})
+        split = day("2026-09-17", "sign-in:aaa", claude(4, 900, 100, 60, 30, 10, 1, 125))
+        later = day("2026-09-18", "sign-in:aaa", claude(2, 300, 100, 40, 40, 20, 1, 125, inp=100))
+        no_split = claude(1, 0, 7, 0, 0, 0, 0, 0)
+        for k in ("cache_write_5m", "cache_write_1h", "cache_write_unsplit", "cold_requests", "cold_equiv"):
+            del no_split[k]
+        rs = ctl.rows(expected, [treply("a", tok([split, later])), treply("b", tok([day("2026-09-18", "sign-in:aaa", claude(3, 1, 1, 0, 0, 1, 3, 10))])),
+                                 treply("c", tok([day("2026-09-18", "unknown", no_split), day("2026-09-19", "unknown", claude(1, 0, 7, 7, 0, 0, 1, 9))]))])
+        out = ctl.table("tokens", rs, "cache")
+        # a: 1200 read of 1400 (1200 + 200 written + 100 input = 1500) = 80%; the split adds to the write: 100 + 70 + 30 = 200
+        self.assertRegex(out, re.compile(r"^a\s+6\s+80%\s+200\s+100\s+70\s+30\s+2\s+250$", re.M), out)
+        self.assertRegex(out, re.compile(r"^b\s+3\s+50%\s+1\s+0\s+0\s+1\s+3\s+10$", re.M), "an unsplit record counts to unsplit, and a request with no read is cold")
+        self.assertRegex(out, re.compile(r"^c\s+2\s+0%\s+14\s+-\s+-\s+-\s+-\s+-$", re.M), "a count one day did not carry is a dash for the sum, never a zero")
+        self.assertRegex(out, re.compile(r"^sign-in:aaa\s+9\s+.*\s+a,b$", re.M), "the account sums its logins")
+        self.assertRegex(out, re.compile(r"^unknown\s+2\s+0%\s+14\s+-", re.M))
+        self.assertIn("logins: 3 of 3 answered", out)
+        old = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": claude(1, 0, 0, 0, 0, 0, 0, 0), "broker": claude(0, 0, 0, 0, 0, 0, 0, 0)}
+        rs = ctl.rows(placed("a", "c"), [treply("a", tok([split])), treply("c", old)])
+        ctl.mark_unknown_tokens(rs)
+        self.assertRegex(ctl.table("tokens", rs, "cache"), re.compile(r"^c\s+unknown \(its control agent predates", re.M))
+        self.assertEqual(ctl.parse_args(["a", "tokens", "--by=cache"])["by"], "cache")
+
+    def test_tokens_by_tables_survive_huge_numbers_and_never_send_reply_text_to_the_terminal(self):
+        expected = placed("a")
+
+        def cell(eq, hit):
+            return {"requests": 1, "input": 1, "cache_write": 1, "cache_read": 1, "output": 1, "equiv": eq, "cache_hit": hit}
+        for eq, hit in ((1e307, 1e307), (1.7e308, 0.5)):
+            t = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, hit), "broker": cell(0, 0),
+                 "days_series": [{"day": "2026-09-12", "account": "sign-in:x\x1b[31m", "partial_from": "2026-09-12T06:00:00.000Z", "claude": cell(eq, hit), "broker": cell(0, 0)},
+                                 {"day": "2026-09-13", "account": "sign-in:y", "claude": cell(eq, hit), "broker": cell(0, 0)}],
+                 "concurrency": {"hours": ["h\x1b[2J"], "peak_per_minute": 1}}
+            rs = ctl.rows(expected, [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
+            self.assertNotIn("\x1b", ctl.table("tokens", rs), "the default table too: a huge hit rate is a dash, not a crash")
+            for by in ("day", "account"):
+                out = ctl.table("tokens", rs, by)
+                self.assertNotIn("\x1b", out, (eq, by))
+            d = ctl.table("tokens", rs, "day")
+            self.assertRegex(d, re.compile(r"^2026-09-12\*\s", re.M), "the partial first day is starred")
+            self.assertIn("* the window starts inside that UTC day", d)
+            self.assertRegex(d, re.compile(r"^days: 1 of 1 answered", re.M), "the day table always says how many answered")
+        # The default table: every cell that is text an account sent is escaped too (the login's requests, the days header, the top model, the email, the status).
+        evil = "\x1b]0;owned\x07"
+        for field in ("claude.requests", "broker.requests", "days", "model", "email", "status", "tail email"):
+            t = {"status": evil if field == "status" else "no-records" if field == "tail email" else "ok", "days": evil if field == "days" else 7, "files": 1, "requests": {"session": 1, "subagent": 0},
+                 "models": {evil if field == "model" else "claude-opus-5": cell(1, 0.5)}, "claude": dict(cell(1, 0.5), requests=evil if field == "claude.requests" else 1),
+                 "broker": dict(cell(0, 0), requests=evil if field == "broker.requests" else 0)}
+            who = {"email": evil if field in ("email", "tail email") else "x@y.z"}
+            rs = ctl.rows(placed("a", "b"), [reply("a", "tokens", {"identity": {"claude_account": who}, "tokens": t}), reply("b", "tokens", {"identity": {"claude_account": who}, "tokens": dict(t, status="ok", days=7)})])
+            out = ctl.table("tokens", rs)
+            self.assertNotIn("\x1b", out, field)
+            self.assertIn("\\x1b]0;owned\\x07", out, f"{field}: shown escaped, so the case reached the cell")
+        # A tokens section whose status is text an account sent, and one that answered too large: said, escaped, and not counted as answered.
+        evil = "\x1b]0;owned\x07"
+        silent = [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": {"status": evil}}),
+                  reply("b", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}},
+                                        "tokens": {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, 0.5), "broker": cell(0, 0),
+                                                   "days_series": "too-large", "concurrency": "too-large"}})]
+        for by in ("day", "account"):
+            out = ctl.table("tokens", ctl.rows(placed("a", "b"), silent), by)
+            self.assertNotIn("\x1b", out, by)
+            self.assertIn("tokens \\x1b]0;owned\\x07", out, f"{by}: the status shown escaped, so the case reached the line")
+            self.assertRegex(out, re.compile(r"^b\s+too large to answer", re.M), by)
+            self.assertIn("0 of 2 answered", out, f"{by}: a series that was too large is no answer")
+        # A count or the peak that is text an account sent: escaped like the account and the hours beside it, in this table as in the default one.
+        for field in ("count", "peak"):
+            evil = "\x1b]0;owned\x07"
+            t = {"status": "ok", "days": 7, "files": 1, "requests": {"session": 1, "subagent": 0}, "models": {}, "claude": cell(1, 0.5), "broker": cell(0, 0),
+                 "days_series": [{"day": "2026-09-13", "account": "sign-in:y", "claude": dict(cell(1, 0.5), requests=evil) if field == "count" else cell(1, 0.5), "broker": cell(0, 0)}],
+                 "concurrency": {"hours": ["h"], "peak_per_minute": evil if field == "peak" else 1}}
+            rs = ctl.rows(expected, [reply("a", "tokens", {"identity": {"claude_account": {"email": "x@y.z"}}, "tokens": t})])
+            out = ctl.table("tokens", rs, "day")
+            self.assertNotIn("\x1b", out, field)
+            self.assertIn("\\x1b]0;owned\\x07", out, f"{field}: shown escaped, so the case reached the cell (the control of the test above)")
 
 
 def tar_with(manifest: dict, filler: int = 1200) -> bytes:
@@ -1358,6 +1493,58 @@ class States(unittest.TestCase):
         self.assertIn("limit=500", seen[6], f"after the warning the next call is the snapshot, not a wait: {seen}")
         self.assertNotIn("since_id", seen[6])
 
+    def _op_states(self, answers, *, follow=True, as_json=True, clock_ms=None):
+        """states() on the op path: `answers` is one ask() reply per cycle (the first is the snapshot); the clock steps with them."""
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        step = iter(range(len(answers)))
+        replies = iter(answers)
+        clock = [t0]
+        out: list = []
+
+        def ask(_addrs):
+            try:
+                return next(replies)
+            except StopIteration:
+                raise StopStates() from None
+
+        def sleep(_s):
+            clock[0] = (clock_ms or (lambda i: t0))(next(step))
+        ctl_args = {"json": as_json, "follow": follow}
+        try:
+            ctl.states(ctl_args, [{"address": "h/a"}], call=None, cfg=CFG, out=out.append, err=lambda _m: None, now=lambda: clock[0], sleep=sleep, ask=ask)
+        except StopStates:
+            pass
+        return out
+
+    @staticmethod
+    def _rec(ts, state="working"):
+        return {"record": {"v": 1, "kind": "state", "from": "h/a", "ts": ts, "sessions": [{"session": "s", "state": state, "since": "t"}]}}
+
+    def test_states_op_a_failed_ask_keeps_the_last_record_and_prints_no_unknown_row(self):
+        fresh = self._rec("2026-12-26T12:00:00Z")
+        miss = {"error": "was not asked: no answer from the child in 0 s"}
+        out = self._op_states([{"h/a": fresh}, {"h/a": miss}, {"h/a": fresh}])
+        self.assertEqual([json.loads(m)["state"] for m in out], ["working"], f"one row, no flap: {out}")
+
+    def test_states_op_asks_that_keep_failing_go_unknown_by_the_record_age_and_one_never_answered_keeps_the_error(self):
+        miss = {"error": "was not asked: no answer from the child in 0 s"}
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        out = self._op_states([{"h/a": self._rec("2026-12-26T12:00:00Z")}, {"h/a": miss}, {"h/a": miss}],
+                              clock_ms=lambda i: t0 + (ctl.STATES_STALE_MS + 1000 if i else 0))
+        rows = [json.loads(m) for m in out]
+        self.assertEqual([r["state"] for r in rows], ["working", "unknown"], out)
+        self.assertEqual(rows[1]["why"], "no record for two heartbeats")
+        never = [json.loads(m) for m in self._op_states([{"h/a": miss}, {"h/a": miss}])]
+        self.assertEqual([(r["state"], r["why"]) for r in never], [("unknown", miss["error"])], "no record at all: the ask's error, as before")
+
+    def test_states_follow_json_prints_a_heartbeat_that_only_advanced_ts_and_text_does_not(self):
+        t0 = ms_of("2026-12-26T12:00:00Z")
+        answers = [{"h/a": self._rec("2026-12-26T12:00:00Z")}, {"h/a": self._rec("2026-12-26T12:10:00Z")}]
+        as_json = self._op_states(answers, clock_ms=lambda i: t0 + 1000)
+        self.assertEqual([json.loads(m)["ts"] for m in as_json], ["2026-12-26T12:00:00Z", "2026-12-26T12:10:00Z"])
+        as_text = self._op_states(answers, as_json=False, clock_ms=lambda i: t0 + 1000)
+        self.assertEqual(len(as_text), 1, as_text)
+
     def test_states_through_main_marks_an_old_record_unknown(self):
         # The clock main passes counts seconds; states compares milliseconds. Every other states test hands its own clock in.
         r = Relay()
@@ -1419,7 +1606,7 @@ class States(unittest.TestCase):
             return {"messages": []}
         paths: list = []
         script = [lambda: {"messages": [st("1", "working")]},          # snapshot
-                  lambda: {"messages": [st("2", "working")]},          # a heartbeat: nothing new
+                  lambda: {"messages": [st("2", "working")]},          # the same record again (same ts): nothing new; a later ts prints in --json (test_states_follow_json_prints_a_heartbeat...)
                   silence,                                     # silence past the deadline
                   {"warning": "since_id_not_found"},           # the cursor is lost
                   lambda: {"messages": [st("5", "blocked")]},          # the re-anchor holds the news (its ts is read when it arrives)
@@ -1431,7 +1618,7 @@ class States(unittest.TestCase):
         with self.assertRaises(StopStates):
             ctl.states({"json": True, "follow": True}, [{"address": "h/a"}], call=scripted(script, paths), cfg=CFG,
                        out=lambda m: out.append(json.loads(m)["state"]), err=err.append, now=lambda: t[0], sleep=lambda _s: None)
-        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the heartbeat or the odd replies")
+        self.assertEqual(out, ["working", "unknown", "blocked"], "the snapshot, the staleness, the re-anchored record; no line for the repeated record or the odd replies")
         self.assertEqual(err, [])
         self.assertTrue(all("channel=fabric%3Astate%3Acontrol" in p for p in paths), f"the state channel only: {paths}")
         self.assertTrue(any("since_id=6" in p for p in paths), "an odd reply with an id still moves the cursor")
@@ -1592,7 +1779,7 @@ class Help(unittest.TestCase):
              "interweave-evidence": ["--since", "2026-10-26T00:00:00Z", "--until", "2026-10-27T00:00:00Z"]}
     VALUES = {"--timeout": "5", "--days": "3", "--version": "1.2.3", "--expect": "0123456789ab", "--out": "d", "--topic": "t", "--project": "p",
               "--priority": "normal", "--role": "python-dev", "--since": "2026-10-26T00:00:00Z", "--until": "2026-10-27T00:00:00Z",
-              "--section": "arrivals", "--reason": "stop", "--mode": "carrier-record", "--decision": "01a18d02-edd3-7bef-8fe9-965718c256b5"}
+              "--section": "arrivals", "--by": "day", "--reason": "stop", "--mode": "carrier-record", "--decision": "01a18d02-edd3-7bef-8fe9-965718c256b5"}
 
     def takes(self, verb: str, flag: str) -> bool:
         argv = ["alice", verb, *self.NEEDS.get(verb, [])]

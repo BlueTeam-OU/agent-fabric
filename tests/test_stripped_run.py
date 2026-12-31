@@ -31,6 +31,12 @@ head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=Tr
 assert head, "no HEAD"
 """
 
+READS_ORIGIN = """import subprocess
+head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=60).stdout.strip()
+tip = subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/remotes/origin/main"], capture_output=True, text=True, timeout=60)
+assert tip.returncode == 0 and tip.stdout.strip() == head, ("the copy has no origin/main at its commit", tip.stdout, tip.stderr)
+"""
+
 READS_LIVE = """import json, os
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(root, "projects", "registry.json")) as fh:
@@ -121,9 +127,10 @@ def main() -> int:
         write(tree, "tests/test_reads_history.py", READS_HISTORY.format(sha=first))
         # Untracked, not ignored: uncommitted work is what is run.
         # The pin names come from run_environment itself: a pin it gains later is not a session variable, with no second edit here.
-        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(suite_run.run_environment({}, "x")))))
+        write(tree, "tests/test_reads_fixture.py", READS_FIXTURE.replace("__PINS__", repr(set(stripped_run.file_env({}, "x")))))
         write(tree, "tests/test_hangs.py", HANGS.format(marks=marks))
         write(tree, "tests/test_ignored.py", "print('ok')\n")
+        write(tree, "tests/test_skips.py", "print('  SKIP the case: operator data not read: x')\nprint('SKIPPED nothing, not a skip line')\n")
 
         r = subprocess.run([sys.executable, "-B", "tests/test_reads_live.py"], cwd=tree, capture_output=True, text=True, timeout=60)
         check("control: tests/test_reads_live.py passes on the tree itself", r.returncode == 0, r.stderr[-300:])
@@ -140,6 +147,12 @@ def main() -> int:
         stripped_run.run(tree, ["tests/test_reads_history.py"], out=history.append)
         check("the copy keeps the tree's history: an old commit is readable from it",
               history == ["tests/test_reads_history.py: ok"], history)
+        # A real clone has origin's default branch; the review engine's ancestry check reads it (ADR-065 rule 8).
+        write(tree, "tests/test_reads_origin.py", READS_ORIGIN)
+        origin: list[str] = []
+        stripped_run.run(tree, ["tests/test_reads_origin.py"], out=origin.append)
+        check("the copy carries origin's default branch at its own commit, as a clone does",
+              origin == ["tests/test_reads_origin.py: ok"], origin)
         # The per-file environment carries run.py's pins whatever the caller exports; a file that reads them is the proof.
         write(tree, "tests/test_reads_env.py", READS_ENV)
         os.environ["FABRIC_CONTROL_CARRIER"] = "interweave"
@@ -153,6 +166,13 @@ def main() -> int:
         want = suite_run.run_environment(stripped_run.ci_env(dict(os.environ)), "/scratch")
         check("...and equals run_environment of the CI-stripped environment, no key more or less",
               fenv["FABRIC_CONTROL_CARRIER"] == "relay" and fenv == want, fenv)
+        skipped: list[str] = []
+        stripped_run.run(tree, ["tests/test_skips.py"], out=skipped.append)
+        check("a file that exits 0 after a skipped case is ok and says the skip with its reason, only the SKIP line",
+              skipped == ["tests/test_skips.py: ok", "    SKIP the case: operator data not read: x"], skipped)
+        hostile = {**os.environ, "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "0"}
+        check("a file's environment says the operator's checks run elsewhere, whatever the caller exported",
+              stripped_run.file_env(hostile, "/scratch")["AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"] == "1")
         check("a test that reads the live registry fails on the stripped copy", "tests/test_reads_live.py: FAILED (exit 1)" in lines, lines)
         check("...said with its failing line", any("AssertionError" in ln or "FileNotFoundError" in ln for ln in lines), lines)
         r = subprocess.run([sys.executable, "-B", "tests/test_reads_operator.py"], cwd=tree, capture_output=True, text=True, timeout=60)
@@ -345,6 +365,15 @@ def main() -> int:
             os.remove(mark)
         os.rmdir(marks)
         os.rmdir(sig_tmp)
+        # j1636 item 3: test_assemble's summary counts the case live() skipped as skipped, never as passed (the ci_env marker, no tree).
+        env_skip = {"PATH": os.environ.get("PATH", ""), "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE": "1",
+                    "AGENT_FABRIC_OPERATOR": os.path.join(private, "no-operator"), "TMPDIR": private}
+        r = subprocess.run([sys.executable, "-B", os.path.join(HERE, "test_assemble.py")], cwd=private, env=env_skip,
+                           capture_output=True, text=True, timeout=600)
+        last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+        check("test_assemble.py counts the skipped banner case as skipped, not passed",
+              r.returncode == 0 and last.endswith(", 1 skipped") and "  SKIP test_committed_indexes_carry_the_banner" in r.stdout,
+              (r.returncode, last, r.stderr[-200:]))
         left = os.listdir(private)
         check("the run leaves nothing behind, a file a test left in its TMPDIR included", left == [], left)
     finally:

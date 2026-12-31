@@ -510,3 +510,77 @@ Written by fabric-coordinator as job j1556.
 ### Amendment 2026-12-19 — the keep for a mapped file is stated for every run
 
 Rule 13 said a target is kept for a file under it open or running from it. Since #908 `live_files` reads `/proc/<pid>/maps`, so a library a process has mapped keeps the target too, in plain tidy and in `switch` as well as `--idle`; ADR-037's amendment of 2026-12-18 records it for `--idle` only. Rule 13 now says "open, mapped or running from it" at both places it lists the files. An earlier commit made the edit under `ADR-Editorial:`; it widens what the rule keeps, so it is recorded here (#909 round 1 F5).
+
+### Amendment 2026-12-20 — A host's own operator holds a narrow role
+
+§5 rule 14. A host's own operator, `operator-<host id>`, holds a narrow
+`operator` role: it runs the host (sudo, provisioning, managed
+settings, the fabric checkout) and changes no role's definition. It
+is not a fabric-coordinator holding. The coordinator signs fleet
+actions beside it, from the registry's `coordinator` entry (ADR-009
+§5 rule 10, A 2026-12-20). develop-qzapp's `user`, the coordinator,
+gives way to operator-develop-qzapp in the four steps that amendment
+sets. Lint's transition entry for develop-qzapp goes in the last step,
+with the registry change that names the new operator.
+
+Why: the owner, 2026-12-20, asked which role operator-develop-qzapp
+holds: "A new narrow role", not fabric-coordinator's third holder as
+operator-fabric-h2 is its second. A coordinator holding that also runs
+the host would be the "another agent's second job" rule 14 rules out,
+seen from the other side.
+
+Not decided here: operator-fabric-h2's role, which stays
+fabric-coordinator's second holder until the owner says otherwise.
+
+Written by fabric-coordinator as job j1218.
+
+### Amendment 2026-12-22 — The narrow role is host-operator; the coordinator keeps its own sudo on a host it reaches locally
+
+§5 rule 14. The narrow role the amendment of 2026-12-20 named
+`operator` has the slug `host-operator`. `operator` already names the
+registry's field, the operator repository and its `operator/` path,
+and one word for four things would leave a grep, a lint rule or a
+sentence unable to say which one it means. The logins keep the name
+`operator-<host id>`.
+
+Every host's operator holds the role. operator-fabric-h2, today
+fabric-coordinator's second holder, moves to it in a later job, after
+operator-develop-qzapp. fabric-coordinator then has one holder again.
+
+On a host the coordinator is placed on, the coordinator keeps its own
+sudo. hostexec runs the worker locally, as the caller, on the host it
+runs on (§2, A 2026-12-05), and the coordinator stands on
+develop-qzapp. Making
+operator-develop-qzapp the operator therefore moves no command to it.
+The coordinator's sudo is the Qubes AppVM's default user's, not
+something the fabric granted it. The operator holds its own sudo, the
+host's `operator_key` and the fabric checkout, and the coordinator
+sends it the host's work by REQUEST. Taking the coordinator's sudo
+away was rejected for now: every local hostexec run, `new_agent.py`
+and `fabric-ctl` included, would then have to reach the operator over
+loopback ssh.
+
+Why: the owner, 2026-12-22, asked by the j1218 session. On the
+coordinator's sudo: "Keep both". On the slug: "host-operator". On
+operator-fabric-h2: "Yes, same role".
+
+Written by fabric-coordinator as job j1218.
+
+### Amendment 2026-12-30 — The cpu forwarder's fallback runs the account's cargo
+
+§5 rule 9. Amendment 2026-12-09 accepted four ways a rustup account's cargo still bypassed the shim. The
+last was the forwarder present but its payload not (`/usr/local/bin/fabric-python` or the hashed
+`cpu_shim.py` copy missing): the forwarder's fallback exec'd `/usr/bin/cargo` and ignored
+`AGENT_FABRIC_CPU_TOOLS`, so the build ran on Fedora's cargo, without the account's rustup toolchains and
+targets, not merely unleased.
+
+BlueTeam-OU/agent-fabric#964 (j270, built by python-dev-02 on REQUEST 01a2c7d2, merged 2026-12-30 as
+`ee1cbe9fd`) makes the fallback run `${AGENT_FABRIC_CPU_TOOLS:-/usr/bin}/<tool>`, with an empty value read
+as unset as `cpu_shim.py` reads it, and its stderr line names the tool it runs
+(`install_cpu_shims.py`). `tests/test_cpu_lease.py` pins the three cases: set, the directory's tool runs;
+empty or unset, `/usr/bin`'s.
+
+That bullet is struck. The build still runs without a slot when the payload is missing: the lease is a load
+measure, never a reason for a build to fail. The other three bypasses of 2026-12-09 stand.
+
+Written by fabric-coordinator as job j1716.

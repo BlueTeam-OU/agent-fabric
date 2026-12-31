@@ -104,6 +104,37 @@ def main() -> int:
               ss.record(ev("UserPromptSubmit"), d, 12, (5151, 888), PROC) is True and "s3" not in json.load(open(f))["sessions"],
               json.load(open(f)))
         check("…and its git-rules note goes with it", not os.path.exists(os.path.join(d, "git-rules-s3.json")))
+        # What each exit kind sent, read back on Claude Code 2.1.332 (2026-12-27, docs/live-checks/): /exit says
+        # "prompt_input_exit"; a SIGTERM and a closed terminal say "other"; a SIGKILL sends nothing.
+        def ends(sid: str, pid: int, reason: object, t: int) -> dict:
+            proc(pid, "claude", 1, 4000 + pid)
+            ss.record({"session_id": sid, "hook_event_name": "SessionStart"}, d, t, (pid, 4000 + pid), PROC)
+            end = {"session_id": sid, "hook_event_name": "SessionEnd", "transcript_path": f"/x/{sid}.jsonl"}
+            if reason is not None:
+                end["reason"] = reason
+            ss.record(end, d, t + 1, (pid, 4000 + pid), PROC)
+            return json.load(open(f))["sessions"].get(sid)
+        check("/exit (reason prompt_input_exit) removes the entry", ends("e1", 9101, "prompt_input_exit", 30) is None)
+        kept = ends("e2", 9102, "other", 32)
+        check("a SIGTERM's SessionEnd (reason other) keeps the entry, with the reason and the process it was",
+              kept is not None and kept["ended"] == "other" and kept["pid"] == 9102 and kept["start"] == 4000 + 9102, kept)
+        shutil.rmtree(f"{PROC}/9102")
+        check("…the process then gone, as a SIGKILLed session's is", ss.alive(kept["pid"], kept["start"], PROC) is False)
+        for reason in ("clear", "logout", "resume", "bypass_permissions_disabled"):
+            check(f"the reason {reason} is the harness or the person ending it: removed", ends(f"e-{reason}", 9103, reason, 34) is None)
+        check("a reason the harness has not named yet keeps the entry (a session wrongly kept is resumed once)",
+              (ends("e3", 9104, "a-new-reason", 36) or {}).get("ended") == "a-new-reason")
+        check("a SessionEnd with no reason removes it, as before", ends("e4", 9105, None, 38) is None)
+        check("a reason that is not text removes it", ends("e5", 9106, 7, 40) is None)
+        check("a long reason is cut, never stored whole", len((ends("e6", 9107, "x" * 500, 42) or {}).get("ended", "")) == 64)
+        ss.record({"session_id": "e7", "hook_event_name": "SessionStart"}, d, 43, (None, None), PROC)
+        ss.record({"session_id": "e7", "hook_event_name": "SessionEnd", "reason": "other"}, d, 44, (None, None), PROC)
+        check("an unclean SessionEnd of an entry with no pid leaves none (alive() would keep it for ever)",
+              "e7" not in json.load(open(f))["sessions"], json.load(open(f)))
+        proc(9199, "claude", 1, 4999)
+        ss.record({"session_id": "e3", "hook_event_name": "SessionStart"}, d, 44, (9199, 4999), PROC)
+        check("a session resumed under its id loses the mark: it is running again",
+              "ended" not in json.load(open(f))["sessions"]["e3"])
         since = json.load(open(f))["sessions"]["s1"]["since"]
         proc(7171, "claude", 1, 1)
         ss.record({"session_id": "s5", "hook_event_name": "SessionStart"}, d, 20, (7171, 1), PROC)

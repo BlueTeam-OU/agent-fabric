@@ -659,8 +659,8 @@ def main() -> int:
             out = out_of("--provider", "anthropic", "--channels", "server:x", "--version")
             check("a caller's own --channels is stamped as the channel and its source, never as the plugin's",
                   "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL=caller" in out and "CLAUDE-ENV:AGENT_FABRIC_LAUNCH_CHANNEL_SOURCE=caller" in out, out)
-            # The marker is the loop guard of the one relaunch after a pull; a session that carries it refuses
-            # every later launch that finds the checkout behind, instead of pulling.
+            # The marker is the loop guard of the relaunches after a pull; a session that carries it would pull again
+            # (up to the bound) on a later launch that finds the checkout behind, so the child must not carry it.
             out = out_of("--provider", "anthropic", "--version", AGENT_FABRIC_PULLED="1")
             check("the pulled marker ends at the launch that read it: the child does not carry it",
                   has(r"^CLAUDE-ENV:AGENT_FABRIC_PULLED=$", out) and "CLAUDE-EXECCED" in out, grep("PULLED", out))
@@ -1437,6 +1437,7 @@ print("a" * 40, "b" * 40)
                 f'm=\'{fresh_marker}\'; printf \'%s\\n\' "${{m/@NOW@/$(date -u +%Y-%m-%dT%H:%M:%SZ)}}" > "{agent_dir}/restart.json"\n'
                 'echo "RUN1:$*"; exit 143\n', 0o755)
             rm(runs, alog)
+            binding(project="gzapp")   # no session recorded: the fresh start cannot be kept, the older route is said
             rc, out = runa("--provider", "openrouter")
             check("a fresh relaunch refused is said as not completed, naming the job and the fresh start, the route through fabric-resume",
                   rc == 1 and "no long-lived Claude sign-in" in out and "CLAUDE-EXECCED" not in out
@@ -1444,6 +1445,70 @@ print("a" * 40, "b" * 40)
                   and "run fabric-resume, and inside the session it opens run fabric-fresh --job j417, which brings job j417 fresh" in out
                   and "start a new session here" not in out and "fabric-resume alone reopens the finished job's conversation" in out,
                   f"rc={rc}\n{out}")
+            # The same refusal on a session the binding names keeps the fresh intent in restart.json (2026-12-09: the
+            # refusal lost it, and fabric-resume reopened the finished job's conversation).
+            finished = "0f0e0d0c-aaaa-4bbb-8ccc-ddddeeeeffff"
+            binding(project="gzapp", session=finished)
+            rm(runs, alog, f"{agent_dir}/restart.json")
+            rc, out = runa("--provider", "openrouter")
+            kept = json.loads(read(f"{agent_dir}/restart.json") or "{}")
+            check("a fresh relaunch refused keeps the fresh start: restart.json holds fresh, the job, the note and the session",
+                  rc == 1 and kept.get("fresh") is True and kept.get("job") == "j417" and kept.get("note") == "PR merged"
+                  and kept.get("session") == finished and "fabric-resume alone reopens" not in out
+                  and "the fresh start is kept in restart.json" in out.replace("The fresh", "the fresh"), f"rc={rc} {kept}\n{out}")
+            # The plain start that follows once the refusal is mended: not --resume, the job's fresh start, the marker consumed.
+            put(sec, "export CLAUDE_CODE_OAUTH_TOKEN='sk-ant-oat01-SUITE-FIXTURE'\n")
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                'echo "RUN2:$*"; exit 0\n', 0o755)
+            rm(runs, alog)
+            rc, out = runa("--provider", "openrouter")
+            check("the plain start after it starts the job fresh, not --resume, and takes the marker",
+                  rc == 0 and "CLAUDE-EXECCED:" in out and "--resume" not in out.split("CLAUDE-EXECCED:", 1)[1].split("\n")[0]
+                  and "starting job j417 fresh, not resuming it" in out and "finished its job and started this one fresh: PR merged" in out
+                  and not os.path.exists(f"{agent_dir}/restart.json"),
+                  f"rc={rc}\n{out}")
+            write_kept = lambda doc: put(f"{agent_dir}/restart.json", json.dumps(doc) + "\n")
+            # requested_at ahead of the launch: what read_restart would obey as fabric-fresh's own decision, if it ever saw the marker
+            # (a second launcher alive when it was written: round 3, F8).
+            write_kept({**kept, "session": "aaaabbbb-1111-4222-8333-444455556666", "requested_at": "2099-01-01T00:00:00Z"})
+            rc, out = runa("--provider", "openrouter")
+            check("a kept marker for another session is stale: today's behaviour (the session's end removes a marker it did not obey)",
+                  rc == 0 and "RUN2:" in out and "fresh, not resuming" not in out and "started this one fresh" not in out
+                  and not os.path.exists(f"{agent_dir}/restart.json"), f"rc={rc}\n{out}")
+            write_kept(kept)
+            rc, out = runa("--provider", "openrouter", "--resume", "someid-1234")
+            check("an explicit --resume overrides the kept marker: resumed as asked, no fresh start",
+                  rc == 0 and "--resume someid-1234" in out and "fresh, not resuming" not in out
+                  and "started this one fresh" not in out, f"rc={rc}\n{out}")
+            # What leaves the kept marker alone (a launch that asks for something else, or a marker that is not the launcher's).
+            for label, args_, doc in (
+                    ("--print", ("--print",), kept),
+                    ("--help", ("--help",), kept),
+                    ("--version", ("--provider", "openrouter", "--version"), kept),
+                    ("a launch with its own prompt", ("--provider", "openrouter", "-p", "say hi"), kept),
+                    ("fresh as a string", ("--provider", "openrouter"), {**kept, "fresh": "true"}),
+                    ("a marker naming no session", ("--provider", "openrouter"), {k: v for k, v in kept.items() if k != "session"}),
+                    ("a job id that is not one", ("--provider", "openrouter"), {**kept, "job": "--help"}),
+                    ("a NUL byte in the note", ("--provider", "openrouter"), {**kept, "note": "a\u0000b"})):
+                write_kept(doc)
+                rc, out = runa(*args_)
+                check(f"{label}: the kept fresh start is not taken",
+                      "fresh, not resuming" not in out and "started this one fresh" not in out and "Traceback" not in out,
+                      f"rc={rc}\n{out}")
+                if doc.get("fresh") is True and doc.get("session") == finished:
+                    # A launch that runs no session of its own leaves the binding where it was, and restart() must not delete a
+                    # marker that still names the bound session (round 1 of #967: fabric-resume then reopened the finished job).
+                    check(f"…and the marker is still on disk after it ({label})", os.path.exists(f"{agent_dir}/restart.json"),
+                          f"rc={rc}\n{out}")
+            for label, doc in (("a C1 control character in the note", {**kept, "note": "a\u009b31mb"}),):
+                write_kept(doc)
+                rc, out = runa("--provider", "openrouter")
+                check(f"{label}: not taken", "fresh, not resuming" not in out and "started this one fresh" not in out, f"rc={rc}\n{out}")
+            rm(f"{agent_dir}/restart.json")
+            binding(project="gzapp")
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                f'n="$(cat "{runs}" 2>/dev/null || echo 0)"; echo $((n+1)) > "{runs}"\n'
+                'echo "RUN1:$*"; exit 143\n', 0o755)
             put(sec, "export CLAUDE_CODE_OAUTH_TOKEN='sk-ant-oat01-SUITE-FIXTURE'\n")
             prof = json.loads(read(f"{fabric}/routing/profiles.json"))
             prof["agents"].pop(LOGIN, None)
@@ -1728,6 +1793,103 @@ print("a" * 40, "b" * 40)
                   and has(r"^WHERE:.*--resume sess-123", out) and f"launch: resuming in {ran}" in out, out)
             write_fake_ori()
 
+            print("launch: a plain launch resumes the account's last session when it ended without a clean exit (j1680)")
+            # session-state.json is the hook's (hooks/session-state.py); a dead pid is one past pid_max, as nothing can hold it.
+            states = f"{agent_dir}/session-state.json"
+            gone_pid = 2 ** 22 + 1
+
+            def ended(entry: dict | None) -> None:
+                """The hook's record of the binding's session: an entry (or none: a clean exit removed it)."""
+                put(states, json.dumps({"sessions": {} if entry is None else {"sess-123": entry}}))
+                rm(f"{agent_dir}/restart.json")
+
+            dead = {"state": "idle", "since": "2026-12-27T00:00:00Z", "pid": gone_pid, "start": 1}
+            os.makedirs(wc_dir, exist_ok=True)   # the section above removed it
+            where_session()
+            binding(project="gzapp", session="sess-123", working_copy=wc_dir)
+            transcript("sess-123", ran)
+            ended(dead)
+            got, out = where("--provider", "openrouter")
+            check("an entry whose process is gone (a kill, a crash, a reboot): resumed, in its own folder",
+                  got == real(ran) and has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            check("…said, with what was read and the way out", "launch: session sess-123 ended without a clean exit" in out
+                  and "resuming it (--fresh starts a new session)" in out, out)
+            ended({**dead, "ended": "other"})
+            got, out = where("--provider", "openrouter")
+            check("a SIGTERM's entry, kept by SessionEnd with its reason: resumed, and the reason said",
+                  got == real(ran) and has(r"^WHERE:.*--resume sess-123 -- ", out) and "its SessionEnd said 'other'" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("a clean exit (no entry): fresh, in ~/projects, saying nothing of a resume",
+                  got == real(f"{home}/projects") and "--resume" not in out and "ended without a clean exit" not in out, out)
+            ended(dead)
+            put(f"{agent_dir}/restart.json", json.dumps({"requested_at": "2020-01-01T00:00:00Z", "fresh": True, "job": "j1"}))
+            got, out = where("--provider", "openrouter")
+            check("fabric-fresh's marker left by a launcher that died: fresh", "--resume" not in out and "ended without a clean exit" not in out, out)
+            ended(dead)
+            got, out = where("--provider", "openrouter", "--fresh")
+            check("--fresh over an interrupted session: fresh, and the flag is the launcher's, never claude's",
+                  "--resume" not in out and "--fresh" not in out, out)
+            got, out = where("--fresh", "--provider=openrouter")
+            check("…in any position", "--resume" not in out and "--fresh" not in out, out)
+            ended(dead)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="", AGENT_FABRIC_RESTARTING="fresh:j1")
+            check("a restart's own relaunch (fabric-fresh's, RESTARTING set) decides for itself: not resumed",
+                  "--resume" not in out and "ended without a clean exit" not in out, out)
+            rc, out = run("--provider", "openrouter", cwd=home, CLAUDE_CONFIG_DIR="")
+            check("…control: the same launch without RESTARTING resumes", "--resume sess-123" in out, out)
+            sleeper = subprocess.Popen(["sleep", "300"])
+            try:
+                with open(f"/proc/{sleeper.pid}/stat") as fh:
+                    raw = fh.read()
+                ended({**dead, "pid": sleeper.pid, "start": int(raw[raw.rindex(")") + 2:].split()[19])})
+                got, out = where("--provider", "openrouter")
+                check("a session still running (control for the dead pid): not resumed", "--resume" not in out, out)
+                ended({**dead, "pid": sleeper.pid, "start": 1})
+                got, out = where("--provider", "openrouter")
+                check("…its pid reused by another process (another start time): the session is gone, resumed",
+                      has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+            ended(dead)
+            put(states, "{not json")
+            got, out = where("--provider", "openrouter")
+            check("a session-state file that cannot be read: unknown is not interrupted, fresh, and the launch says why",
+                  "--resume" not in out and "session-state.json cannot be read" in out and "so how session sess-123 ended is unknown; starting fresh" in out, out)
+            ended(None)
+            got, out = where("--provider", "openrouter")
+            check("…a clean exit says nothing of it (control: the line is for the unknown)", "is unknown" not in out and "--resume" not in out, out)
+            ended(dead)
+            for own in (("--model", "x"), ("-p", "hello"), ("hello",), ("--resume", "other-id"), ("--help",)):
+                got, out = where("--provider", "openrouter", *own)
+                check(f"a launch that is no plain one ({' '.join(own)}) never gains a session of its own choosing"
+                      if own[0] != "--model" else "a plain launch with only an option is still plain: resumed",
+                      (has(r"^WHERE:.*--resume sess-123 -- ", out) if own[0] == "--model"
+                       else "sess-123" not in out and "ended without a clean exit" not in out), out)
+            transcript("sess-123", f"{sandbox}/this-folder-is-gone")
+            got, out = where("--provider", "openrouter")
+            check("a transcript whose folders are all gone: the resume's existing fallback, the binding's working copy",
+                  got == real(wc_dir) and has(r"^WHERE:.*--resume sess-123 -- ", out) and "the binding's working copy" in out, out)
+            rm(f"{home}/.claude/projects/-enc-sess-123")
+            got, out = where("--provider", "openrouter")
+            check("no transcript left to resume: fresh, said, and no --resume claude would refuse",
+                  "--resume" not in out and "no transcript of it is left to resume, so starting fresh" in out, out)
+            # The launcher decides before the session starts: the hook that session runs rewrites the very record read.
+            transcript("sess-123", ran)
+            ended(dead)
+            put(f"{bin_}/ori", f"#!/usr/bin/env bash\nif [[ \"${{1:-}}\" == auth ]]; then echo '{AUTH_OK}'; exit 0; fi\n"
+                'echo "WHERE:$(pwd -P):$*"\n'
+                f"printf '%s' '{{\"sessions\": {{\"new-sess-1\": {{\"state\": \"idle\", \"pid\": 1, \"start\": 1}}}}}}' > \"{states}\"\n"
+                f"sed -i 's/sess-123/new-sess-1/' \"{agent_dir}/binding.json\"\n", 0o755)
+            got, out = where("--provider", "openrouter")
+            check("the session's own SessionStart (it rewrites the record) comes after the decision: resumed",
+                  has(r"^WHERE:.*--resume sess-123 -- ", out), out)
+            got, out = where("--provider", "openrouter")
+            check("…and the launch after it reads the new session's record, not the old one's: fresh",
+                  "sess-123" not in out, out)
+            write_fake_ori()
+
         if _want(7):
             print("launch: a fabric checkout behind origin/main is pulled and the launcher re-executes on it")
             # The fixture fabric becomes a git checkout with a bare origin one
@@ -1779,10 +1941,11 @@ print("a" * 40, "b" * 40)
             check("AGENT_FABRIC_ALLOW_STALE=1: launches without pulling, loudly",
                   rc == 0 and "WARNING — agent-fabric is 1 commit(s) behind" in out
                   and git("rev-parse", "HEAD", cwd=fabric) != git("rev-parse", "HEAD", cwd=other), out)
-            # A relaunch that is still behind does not loop.
-            rc, out = run("--print", AGENT_FABRIC_PULLED="1")
-            check("a second relaunch is refused: no loop",
-                  rc == 1 and "still 1 commit(s) behind origin/main after a pull; not relaunching again" in out, out)
+            # A relaunch that is still behind after the bound of pulls does not loop; one pull made (the bare "1" an older launcher
+            # sets) is not the bound, since the target may have moved past it (2026-12-09).
+            rc, out = run("--print", AGENT_FABRIC_PULLED="3:" + git("rev-parse", "HEAD", cwd=fabric))
+            check("a relaunch past the bound of pulls is refused: no loop",
+                  rc == 1 and "still 1 commit(s) behind origin/main after 3 pull(s)" in out and "not relaunching again" in out, out)
             git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
             git("remote", "set-url", "origin", "/nonexistent/origin.git", cwd=fabric)
             rc, out = run("--print")

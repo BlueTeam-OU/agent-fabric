@@ -773,6 +773,23 @@ class Answer(Scratch):
         self.assertEqual(agentd.answer({"id": "q6", "op": "tokens", "days": -2}, ctx)["data"]["tokens"]["days"], 7)
         self.assertEqual(agentd.answer({"id": "q7", "op": "tokens", "days": 9999}, ctx)["data"]["tokens"]["days"], 90)
 
+    def test_a_tokens_request_names_the_tier_thresholds_in_its_args_and_a_malformed_one_splits_nothing(self):
+        h = self.scratch("agentd-tiers-")
+        proj = os.path.join(h, ".claude", "projects", "-p")
+        os.makedirs(proj)
+        stamp = iso(time.time() * 1000 - 3600000)
+        with open(os.path.join(proj, "s.jsonl"), "w") as fh:
+            fh.write(json.dumps({"type": "assistant", "timestamp": stamp, "requestId": "r1",
+                                 "message": {"id": "m1", "model": "claude-haiku-5-5", "usage": {"input_tokens": 7, "output_tokens": 1}}}) + "\n")
+        ctx = {"me": {"address": "h/db-admin"}, "started": now_iso(), "home": h, "state": self.scratch("agentd-state-")}
+
+        def models(request):
+            tk = agentd.answer({"id": "q", "op": "tokens", **request}, ctx)["data"]["tokens"]
+            return next(e for e in tk["days_series"] if e["claude"]["requests"])["claude"]["models"]["claude-haiku-5-5"]
+        self.assertEqual([b["requests"] for b in models({"args": {"tiers": {"claude-haiku-5-5": [100000]}}})["tiers"]], [1, 0])
+        for bad in ({}, {"args": None}, {"args": []}, {"args": {"tiers": []}}, {"args": {"tiers": {"claude-haiku-5-5": [0]}}}, {"args": {"tiers": "x"}}):
+            self.assertNotIn("tiers", models(bad), bad)
+
     def test_port_a_reply_is_one_record_in_the_wires_key_order_with_the_daemons_own_meta(self):
         ctx = {"me": {"address": "h/a"}, "started": iso(time.time() * 1000 - 5000)}
         r = agentd.answer({"id": "q", "op": "ping"}, ctx)
@@ -1440,6 +1457,21 @@ class PartsBound(unittest.TestCase):
         self.assertEqual(agentd.parts_bound_s(self.req(self.NOW - 500_000, 30), self.NOW), agentd.control_link.SEND_WAIT_S)
         for bad in ({}, {"ts": "yesterday", "ttl_s": 30}, {"ts": "2026-12-14T00:00:00.000Z"}, {"ts": "2026-12-14T00:00:00.000Z", "ttl_s": [30]}):
             self.assertEqual(agentd.parts_bound_s(bad, self.NOW), agentd.PARTS_BOUND_S, bad)
+
+    def test_the_daemons_identity_read_leaves_the_account_log_in_its_state_directory(self):
+        # The log's only writer is the identity section, and only when the daemon's context names its state directory
+        # (a caller's home is not the login's): the daemon must name it, so a login that never asks `tokens` is still logged.
+        home, state = (tempfile.mkdtemp(prefix="agentd-") for _ in range(2))
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, state, True)
+        with open(os.path.join(home, ".claude.json"), "w") as fh:
+            fh.write(json.dumps({"oauthAccount": {"emailAddress": "a@example.org"}}))
+        env = {"HOME": home, "XDG_STATE_HOME": state, "AGENT_FABRIC_STATE_DIR": state}   # the runner sets the latter, which outranks the former
+        with mock.patch.dict(os.environ, env), mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(agentd.main(["--self"]), 0)
+        logs = [os.path.join(d, f) for d, _, fs in os.walk(state) for f in fs if f == "claude-account-log.jsonl"]
+        self.assertEqual(len(logs), 1)
+        self.assertIn("sign-in:" + hashlib.sha256(b"a@example.org").hexdigest()[:12], open(logs[0]).read())
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

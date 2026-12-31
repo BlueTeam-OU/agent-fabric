@@ -136,6 +136,10 @@ PeerId (`InvalidArgument`). So the sender rings it.
   acts on a MESSAGE-ID once, whichever told it first.
 - A doorbell that reaches a carrier's `gzcoord` endpoint is unreadable: no
   receipt, no journal entry.
+- A session in plan mode turns a doorbell away itself, at its
+  `UserPromptSubmit` hook (agent-fabric ADR-022 rule 5, A 2026-12-31); the
+  sender rings as above and cannot tell. The message waits in the journal
+  for the inbox watch, which delivers it when the hold ends.
 
 ## 5. Receiver behaviour (ADR-064 rules 9, 10, 11)
 

@@ -146,8 +146,9 @@ operator tree. Each one needs a design before it moves:
    `AGENT_FABRIC_OPERATOR_GIT` at `AGENT_FABRIC_OPERATOR_REF`, or else the account's clone,
    and refuses with exit 4 when it cannot; every other refusal is exit 2. CI's authority
    step checks out the operator's `main` alone at depth 1, names it to the two guards and the signing check only,
-   archives only the paths main has, and deletes the checkout before any of the branch's
-   code runs. The suites' own run of the guards has no operator; CI marks it with
+   archives only the paths main has, and deletes the checkout when that step ends; the step's
+   job (`authority`) is the only one that references the key, and it runs none of the branch's
+   code (ADR-045 rule 7, A 2026-12-25). The suites' own run of the guards has no operator; CI marks it with
    `AGENT_FABRIC_AUTHORITY_GATED_ELSEWHERE=1`, so there a guard's exit 4 is NOT ENFORCED
    and any other status still fails; anywhere else exit 4 fails too. The signing check
    (the key-trust hazard, §4) runs in that same step and, past step D, reads the same
@@ -331,8 +332,8 @@ falls back to the account's operator clone, `<home>/projects/blueteam-fabric`, b
 the record says: `engine_root()` stops honouring `AGENT_FABRIC_ROOT`. Whether that lands in
 step D or in a pull request right after it is the owner's choice. Engine CI reads its
 instance data from the operator's `main` (§4). The checks that read operator data (the corpus lint's operator rules, `routing.py check`'s review grade, the
-live-data tests) run from then on in blueteam-fabric's CI against `engine-ref`, and agent-fabric's CI, finding no
-operator tree on `origin/main` or the head under test, sets `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, so each says it was skipped
+live-data tests) run from then on in blueteam-fabric's CI against `engine-ref`, agent-fabric's CI probes (`ci.yml`, `stripped-nightly.yml`), finding no
+operator tree on `origin/main` or the head under test, set `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, as does `tests/stripped_run.py`'s `ci_env` for every file it runs, so each says it was skipped
 (ADR-045 rule 9).
 
 **Step E: distribution.** One account first: pull both checkouts, relaunch, run

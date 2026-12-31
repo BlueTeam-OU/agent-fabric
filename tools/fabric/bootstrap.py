@@ -188,7 +188,15 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
                step 7): exit status, the log's last lines on failure; the
                control agent's `upgrade fabric` (tools/fabric/control/upgrade.py):
                exit status, the last line on failure, and the stdout line
-               "restart left to the caller"; moveto's enter: exit status
+               "restart left to the caller"; the control agent's `clone`
+               (tools/fabric/control/clone.py): exit status, the last line
+               on failure, and the same "restart left to the caller" line;
+               the control agent's `drift` op (tools/fabric/control/ops/account_drift.py,
+               through tools/fabric/account_drift.py would_change), which runs
+               `--dry-run`: exit status, the last line of stderr on failure, and
+               the stdout lines "  +  <path> (would write)" and
+               "  +  <path> (would link)" (_WOULD);
+               moveto's enter: exit status
                only, output discarded, 30 s.
 
 The helpers under runtime/ run on this interpreter, the fleet's pinned
@@ -301,6 +309,10 @@ STORE_BASE_MARKER = "store-trust-base.done"
 # owned, or an installed hook on the old path would sit beside the new one
 # and drain the inbox twice.
 OWNED = ("/runtime/claude-code/hooks/", "/bin/gzcoord-inbox", "/communication/gzcoord/scripts/inbox.mjs")
+HOOKS_DIR = "/runtime/claude-code/hooks/"
+# Events the workspace template once registered and no longer does: the fabric's hook on them is removed from a file
+# an earlier bootstrap wrote. SubagentStart moved to the user settings (j1615).
+RETIRED_EVENTS = ("SubagentStart",)
 SKILLS = (("subagent-dispatch", "policies/subagent-dispatch/SKILL.md"),
           ("fabric-decisions", "policies/fabric-decisions/SKILL.md"),
           ("branch-hygiene", "policies/branch-hygiene/SKILL.md"),
@@ -400,6 +412,29 @@ def merge_workspace_settings(template: dict, root: str, existing: object) -> dic
     for event, groups in tpl["hooks"].items():
         kept = [g for g in hooks.get(event, []) if not any(o in json.dumps(g) for o in OWNED)]
         hooks[event] = kept + groups
+    # An event the template stopped registering loses the fabric's hook too: SubagentStart moved to the user settings
+    # (j1615), and an entry left here would run beside that one for a session rooted at the workspace. Only the events
+    # named as retired, and only a hook whose command runs a script of hooks/, hook by hook: OWNED's other substrings
+    # also match a command of the account's own (~/.local/bin/gzcoord-inbox), and a group can hold the account's hook
+    # beside the fabric's (review of #927, F1).
+    for event in RETIRED_EVENTS:
+        groups = hooks.get(event)
+        if event in tpl["hooks"] or not isinstance(groups, list):
+            continue
+        kept = []
+        for g in groups:
+            if not isinstance(g, dict) or not isinstance(g.get("hooks"), list):
+                kept.append(g)
+                continue
+            mine = [h for h in g["hooks"] if not (isinstance(h, dict) and HOOKS_DIR in str(h.get("command", "")))]
+            if len(mine) == len(g["hooks"]):
+                kept.append(g)
+            elif mine:
+                kept.append({**g, "hooks": mine})
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
     return doc
 
 

@@ -21,7 +21,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | fabric-ref; a project's CI red from a fabric push; landing a drain | ADR-011 |
 | secrets, keys, tokens; Doppler; reporting a leaked secret | ADR-012 |
 | where knowledge lives; memory classes; the drain; INDEX.md; hygiene | ADR-013 |
-| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice | ADR-014 |
+| a drain stopped by a collision; supersede, keep-both, drop; merge_target; a dead link or a missing section in a slice; deleting a memory the drain applied | ADR-014 |
 | what a comment is for; stale comments; the stronger executable form | ADR-015 |
 | writing a SKILL.md; dates and PR numbers in skills; skill-creator | ADR-016 |
 | live checks; read-back; evidence; a prompt change before pushing | ADR-017 |
@@ -71,7 +71,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | the reviewer's own accuracy; calibrating the review class; owner labels; seeded defects; a review routing change's evidence | ADR-066 |
 | one owning module per mechanism; a reimplementation; tools/fabric/mechanisms.json; a checker and its exceptions | ADR-067 |
 | the fabric command; fabric <noun> <verb>; fabric help; one front door for the bin/ commands; a second spelling of a guarded command | ADR-068 |
-| gateway failover alternatives; plan schema 2; session-level failover; a model served in place of the routed one; failover.json | ADR-072 |
+| gateway failover alternatives; plan schema 2; session-level failover; a model served in place of the routed one; failover.json; hold_idle_seconds, a route hold | ADR-072 |
 
 ### ADR-000 — The enduring organization (Accepted)
 
@@ -304,7 +304,23 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — every launch trusts its start folder's git top and its
   main checkout when a registered project's copy or job worktree; a
   trusted `~/projects` does not cover a repository in it (rule 4).
-- Keywords: fabric-ctl, upgrade, distribution, signed, control plane,
+- A 2026-12-20 — the registry's `coordinator` entry: its key is accepted
+  for all `ACTION_OPS` beside every host operator's; account switch,
+  Codex sign-in, pool and queued REQUESTs follow the coordinator, the
+  host follows its operator (rule 10).
+- A 2026-12-27 — a plain launch resumes the last session when it was
+  interrupted (entry kept, process gone, no `fresh` marker); a SessionEnd
+  that is not a clean exit keeps the entry; unknown never resumes;
+  `--fresh` starts new (rule 4).
+- A 2026-12-28 — an unclean SessionEnd keeps the entry only when it names
+  a pid, and any session's next write prunes it as dead; with no pid it
+  is removed, so the next launch reads a clean end (rule 4).
+- A 2026-12-31 — a refused fresh relaunch writes its `fresh` marker back
+  naming the finished session, so the next plain launch and
+  `fabric-resume` start the job fresh, not the finished conversation; a
+  launcher whose target moved after a pull pulls again, at most three
+  pulls (rule 4).
+- Keywords: interrupted session, --fresh, SessionEnd reason, coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
 
@@ -342,7 +358,15 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — a build directory is kept for a file under it open,
   mapped or running from it, in plain tidy and `switch` as well as
   `--idle` (§5 rule 13).
-- Keywords: host, placement, hostexec, fabric-host, ssh, provisioning,
+- A 2026-12-20 — a host's own operator holds the narrow `operator`
+  role, not a coordinator holding; develop-qzapp's `user` gives way to
+  operator-develop-qzapp in ADR-009 A 2026-12-20's order (§5 rule 14).
+- A 2026-12-22 — the role is `host-operator`, held by every host's
+  operator; the coordinator keeps its sudo on its own host and sends
+  host work by REQUEST (§5 rule 14).
+- A 2026-12-30 — with the cpu shim's payload missing, the forwarder's fallback runs `AGENT_FABRIC_CPU_TOOLS`'s
+  cargo when set, not `/usr/bin/cargo`: A 2026-12-09's last accepted bypass is struck (§5 rule 9).
+- Keywords: operator role, host-operator, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
   harness unit, oomd, MemoryHigh, quota, slice, MemoryMax, swap, rustup,
@@ -362,8 +386,21 @@ its record disagree, the record wins. Look it up, never read it whole:
   operator at `.agent-fabric/operator-ref`, with a read-only token the
   owner holds as an organisation secret (§5 rules 6–9); a public
   project's CI checks the operator's data elsewhere instead (rule 9).
+- A 2026-12-21 — a public project's own tool rules (`projects/<id>/integration/gh/`,
+  InterWeave's `collisions.json` and `guards.json`) are read in its CI through
+  a per-project read-only deploy key, sparse, copied out and the checkout
+  removed before branch code; the project then holds `operator-ref` too, and
+  a run without the key fails those guards (§5 rules 7–9).
+- A 2026-12-23 — the deploy key reaches only a job that runs no branch code;
+  it hands the rule files to the guard jobs as job outputs encrypted under a
+  second secret, and a run without either key fails those guards (§5 rule 9).
+- A 2026-12-25 — the guard jobs run branch code, so the rules key hides the
+  rules from the public log only; the owner rotates it with the deploy key,
+  and at once on a suspected copy or a withdrawn login (§5 rule 9, §6).
 - Keywords: fabric-ref, pin, cross-repo, lint window, drain, merge queue,
-  CI, project checkout, operator-ref, operator checkout, read token.
+  CI, project checkout, operator-ref, operator checkout, read token,
+  deploy key, public project, tool rules, collisions.json, guards.json,
+  rules key, rotation.
 
 ### ADR-012 — Credentials (Accepted)
 
@@ -420,9 +457,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   corpus in the operator, the operator repository itself excepted, a
   customer's in its own tree (§3, rule 1;
   ADR-075).
+- A 2026-12-30 — a project's hygiene list may withhold every other
+  registered project's name (`other_projects`, less its `allow`) in its
+  own slices only (§2, rule 10).
 - Keywords: memory, knowledge, slice, drain, harvest, assemble, roles_class,
   domain, solution, rationale, workflow, threads, INDEX, provenance,
-  watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own.
+  watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own,
+  other_projects, other projects.
 
 ### ADR-014 — The memory assembler's rules: contested claims, same-agent retitle, corrections (Accepted)
 
@@ -447,10 +488,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — a section named in prose ("the section X in [[Z]]", "in
   this file") is checked against Z's `###` headings and reported like a
   dead link, never rewritten (rule 11, #799).
+- A 2026-12-27 — `fabric-memory tidy` deletes a login's own applied
+  correction or retired memory once origin/main has the drain report row
+  and the slice; never on age, unreadable keeps (rule 12, #952).
 - Keywords: collision, SUPERSEDING, supersede, keep-both, drop,
   --collision-decisions, same-agent, retitle, merge_target, correction,
   observed, idempotent, budget part, dead link, unresolved_links,
-  unresolved_sections, section reference, References, citation.
+  unresolved_sections, section reference, References, citation,
+  fabric-memory tidy, obsolete, delete an applied memory.
 
 ### ADR-015 — Code is memory (Accepted)
 
@@ -529,8 +574,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — `supplies`, the supply tier: for/<holder> only (§5 rule 8).
 - A 2026-12-05 — a pre-move contributor commit is read through the base's
   link; one that replaces the link is not (§5 rule 8).
+- A 2026-12-25 — what Python would import in place of an excluded
+  module, or a stdlib-named one on the fence's `sys.path`, is excluded,
+  and so is tracked bytecode anywhere (§5 rule 8).
 - Keywords: pre-commit, commit-msg, locale carve-out, symlink,
-  never-list.
+  never-list, import shadowing, bytecode.
 
 ### ADR-019 — Work arrives as pull requests: one open PR per agent and repository, the minimum of work commits to arm, the gate read before arming, no machine attribution, repository settings (Accepted)
 
@@ -566,6 +614,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-05 — only the first-parent line is judged; a fold or upstream sync takes its `Owner-Word:` on the merge that brings it; a fast-forwarded sync commit by commit (rule 4).
 - A 2026-12-10 — direct mode also for a record of documents with no build, one role writing; its `pr_paths` add the instruction files and `.agent-fabric/` (rule 1).
 - A 2026-12-12 — scheduled-red's marker names the failed job (#681), so an open job for one stripped-nightly job no longer hides the other's red; the 2026-11-21 gap is closed (§6).
+- A 2026-12-25 — ci-ok needs `authority`; the settings row names the one secret, OPERATOR_DEPLOY_KEY, referenced by that job alone (§6).
+- A 2026-12-28 — §6 states scheduled-red: one job per red scheduled run, naming each failed job no open job covers, and covering those in any state but done or dropped; a red after a drop or a done files a new job.
 - Keywords: Answers, armed_status, disarm, refuse_over, Owner-Word, git.md, fabric-git-rules, upstream sync.
 
 ### ADR-020 — The review class is the review (Accepted)
@@ -659,9 +709,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — the worktree keep names a handing-over job beside
   queued, active, paused and blocked, as `WANTED_STATES` and the branch
   keep do (§5 rule 11).
+- A 2026-12-31 — a doorbell in a plan is blocked at
+  `UserPromptSubmit`; the watch delivers on release (r5).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
-  hold, planning, presence, branch sweep, stale fabric root,
+  hold, planning, presence, doorbell, channel turn, branch sweep,
+  stale fabric root,
   gave up, exit 5, deaf, pressure reap, bg shell, reap,
   squash-merged, cherry-pick, git cherry, landed, patch-id,
   project settings, project hooks, fabric_settings.
@@ -858,11 +911,29 @@ its record disagree, the record wins. Look it up, never read it whole:
   settled; a transient failure is retried under the same id within
   100 s and the request's `ttl_s`; the fan-out within its own budget;
   the asker's inbound leg in its own child restart stays open (r18).
+- A 2026-12-20 — a memory read's account with no whole answer is
+  asked once more, a fresh request over the configured channel, within
+  `SECOND_ASK_S` (30 s); only a whole second answer counts (r18).
+- A 2026-12-20 — `status` names a `fleet_hold` section: the account's
+  hold record, or `unknown` when it cannot be read (§2).
+- A 2026-12-22 — `tokens` gains `days_series` per UTC day and the
+  account at request time (`account_log`, else `unknown`), cache use,
+  `concurrency`; `--by day|account`; older agentd reads `unknown` (§2).
+- A 2026-12-28 — `clone` gets its §2 row (one `project` argument, clone or
+  present, then bootstrap, restart deferred; statuses cloned, present, failed,
+  refused; a renamed id cloned under its current one); `job-state` says `closed`
+  for done and dropped, and `absent` to any asker but the request's sender,
+  whether the job exists or not (rule 4).
+- A 2026-12-29 — `tokens` takes `tiers`, {model: [prompt-size
+  thresholds]}, only on `--usd`: at most 64 models, 1 to 8 strictly
+  ascending positive finite thresholds; else dropped, model unsplit (r3);
+  each day's model counts then carry `tiers`, per-tier buckets (§2).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
   state op, FABRIC_STATE_READ, transport of record, deaf, deaf alarm,
-  control parity, BACKOFF_S, PARTS_BOUND_S.
+  control parity, BACKOFF_S, PARTS_BOUND_S, SECOND_ASK_S, second ask,
+  fleet_hold, days_series, account_log, concurrency.
 ### ADR-030 — Presence replaces HELLO and GOODBYE (Accepted)
 
 - Whether a session runs is the control agent's answer from its process
@@ -996,9 +1067,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-07 — §7 step 2 done: relay down an hour (§7).
 - A 2026-11-10 — §7 step 3 built (#419, #462); first timer run: 33 stores over the 14-day bound, 53 unknown, drain job kept (§7).
 - A 2026-11-12 — the §1 inventory table and rule 1's duty moved to the operator's ADR-069; rule 1 now says the operator keeps its inventory in its own record; criterion, rules 2-5, §7 stay (§1, §5 rule 1).
+- A 2026-12-22 — several coordinators: the operator's `authority.json` `drain_holder` names the one that collects; the others' drain timer does nothing; none named, every holder collects (§7 step 3).
 - Keywords: decentralization, resilience, single point of failure,
   degraded mode, relay, host, crash, backup, autonomy, P5,
-  scheduled drain, drain timer, undrained memory, state backup.
+  scheduled drain, drain timer, undrained memory, state backup,
+  drain holder, drain_holder.
 
 ### ADR-035 — Federation between organizations: expertise transfers, confidential information does not; portable trust first (Accepted)
 
@@ -1080,6 +1153,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — deliver takes a commit a live branch of origin holds; clone-only refused; on the default branch it is done, not delivered (r10/r14).
 - A 2026-12-09 — hand: a job stays handing-over on the giver's list until the carrier-verified taker's REPLY starts ACCEPTED (dropped) or DECLINED (queued), or 48 h pass; unknown settles nothing; accept and decline send the verdict (r2/r11/r13/r14).
 - A 2026-12-18 — idle sweep: a 15-minute user timer runs tidy --idle, removing build output no process holds and unchanged 3 h (15 min under 10% free), open jobs ignored (r10).
+- A 2026-12-28 — job-state answers its request's sender an open state or `closed` (done and dropped alike), anyone else `absent`, never a refusal; a blocker clears on `closed`, or `done`/`dropped` from an older peer; on a REQUEST only received, `absent` is a board not read (r8).
 - Keywords: fresh session, intake, priority, claim, sweep, unhold, request blocker, job-state, no-memory, handover, handing-over, hand, accept, decline, idle sweep, tidy --idle.
 
 ### ADR-038 — Each agent owns its key and its secrets (Accepted)
@@ -1307,14 +1381,21 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-06 — step C's filtered history, unsigned, lands as an imported history: signing.json names its tip and source (ADR-057 rule 10); step D adds its own tip; not re-signed, not pushed past the hook (§8).
 - A 2026-12-09 — rule 8: the operator pins the engine in engine-ref at its root, one reader, never past the pin, absent tracks origin/main; never ADR-011's fabric-ref, which the drain moves; an empty operator clone on main is filled, else left and said; not committed until the distribution rule.
 - A 2026-12-10 — CI's signing check reads the operator checkout too, same step; with no operator it answers exit 4, set aside where gated elsewhere; a named operator without signing.json refuses, exit 1 (r7).
-- A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI sets AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, and each such check says it was skipped.
+- A 2026-12-12 — rule 9: after step D the operator-data checks (lint's operator rules, routing check's review grade, live-data tests) run in blueteam-fabric's CI at engine-ref; agent-fabric's CI probes set AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE where main or the head has no operator tree, tests/stripped_run.py's ci_env sets it for every file it runs, and each such check says it was skipped.
 - A 2026-12-13 — step D: unexported, operator_root() is the login's clone <home>/projects/blueteam-fabric (home from the password database); no engine tree selects it; indexes link the operator's files through ../blueteam-fabric/, readers take the old spelling until re-rendered; operator/ and its shims leave agent-fabric (§5 rule 1).
+- A 2026-12-24 — rules 9, 7: arm.py's import closure is judged in agent-fabric's authority step by main's arm_closure_boundary.py against the operator's arm.json, the branch read as data, links refused; rule 7 lists it and branch_size among the checkout's readers.
+- A 2026-12-24 — rule 6: a client's project corpus stays in its repositories (ADR-075 rule 2's lint); the operator's private corpus may name and describe a client's repos, PRs, commits and changes, on the owner's word (j473, j480).
+- A 2026-12-25 — rules 7, 9: the deploy key's read is a job of its own, `authority`, which runs none of the branch's code (a secret a job references is the whole job's; InterWeave#956 F1 shape); ci-ok needs it.
+- A 2026-12-28 — rule 9: the marker is set by the CI probes and by tests/stripped_run.py's ci_env for every file it runs, not by a probe alone.
+- A 2026-12-30 — rule 8: each distribution first moves engine-ref forward to a commit on the engine's origin/main, by a one-file operator PR under the class engine-pin (no owner word, review kept), judged by the operator's CI before the merge; rollback is a revert; a pin off origin/main holds the engine.
+- A 2026-12-31 — rule 8: the pin is read from the operator checkout's origin/main as last fetched, on any branch, never its HEAD; a local branch, an unpushed commit or the working tree is no pin; commits but no origin/main is refused.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
   step B, operator/, forge keys, fallback, deploy key,
   authority guard, narrow, step D, engine pin, engine-ref,
-  fabric-ref, operator checks elsewhere,
+  fabric-ref, engine-pin, pin move,
+  operator checks elsewhere,
   AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
@@ -1442,6 +1523,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-11 — the same evidence under a new topic (the drain's substitution changed the name) replaces that agent's section across topics and the flat migration; lint refuses one `derived_from` set twice in a role and class (§5 r11).
 - A 2026-12-12 — `/home/runner`, GitHub's hosted-runner home, is no login's: it stays in a slice; any other `/home/<login>` is still redacted, and a service account is exempted only once observed (§5 r12).
 - A 2026-12-12 — generic patterns (addresses, paths, links, owners) are the engine's, `hygiene-generic.json`; `hygiene-hashes.json` keeps unkeyed hashes of the operator's names and project names, which lint judges engine text by, operator or not; `fabric-hygiene` exports, adds, checks (counts only); a guess is confirmable, a name never listed (§5 r12).
+- A 2026-12-23 — `section_writers` leaves the drain report for `drain-writers.json` beside it, each file holding its own repository's paths; a writer lacking host or date is not recorded (§5 r3).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report,
   hygiene hashes, fabric-hygiene, generic patterns.
@@ -1538,6 +1620,17 @@ its record disagree, the record wins. Look it up, never read it whole:
   PR gets the review class, not Codex, as its review (§5 rules 8-10).
 - A 2026-10-13 — reviews start Codex by the session's gateway path, each
   component with its own gateway-local key (§5 rule 7).
+- A 2026-12-20 — the session-start hook gives `AGENTS.md` and the remit
+  only as a regular file inside the tree; a followed link must reach a
+  file git tracks, so `.env`, `.git/config` or a FIFO is refused in one
+  line (§5 rule 11).
+- A 2026-12-20 — a SubagentStart hook gives a dispatched worker the
+  working copy's `AGENTS.md`, since no SessionStart runs for a subagent;
+  an unresolved binding still gives it or says it was not loaded (§5
+  rule 11).
+- A 2026-12-22 — the SubagentStart hook is in the login's user
+  settings, which every session loads; a project's settings reach only
+  sessions rooted in it, and both would run it twice (§5 rule 11).
 
 ### ADR-055 — Model availability is rediscovered by each run; the control plane reports it to people; a review diverts only when its engine is the only one required (Proposed)
 
@@ -1812,11 +1905,23 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-19 — post-review refuses on a marked review whose machine
   lines do not parse, its labels being unknown, unless a later trusted
   review supersedes it (`Supersedes:`), as gate 4c lifts it (§5 rule 5).
+- A 2026-12-23 — a drain writers file (`drain-writers.json`) not read is
+  covered where the control plane keeps one and its shape checks at the
+  head; failing or unplaced, it is not read (§2 C, §5 rule 4).
+- A 2026-12-27 — a review of a change to agent-fabric's review
+  machinery counts only when its brief's `engine_commit` was a clean
+  commit of the default branch: `post-review` refuses and gate 4d skips any other; past it
+  only on the owner's word (§5 rule 8).
+- A 2026-12-27 — each Claude finding cites the OBS ids of the review_*
+  calls it stands on, one showing its path, on an `Evidence:` line;
+  post-review warns on a bad citation and refuses nothing (§5 rule 9).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open
   findings, adjudication, earlier round, dispatch purpose,
-  open-code-review, P3, not_reviewed, label collision, parallel reviews.
+  open-code-review, P3, not_reviewed, label collision, parallel reviews,
+  review machinery, engine provenance, gate 4d, observation id, evidence
+  line, citation.
 
 ### ADR-066 — The review class is measured like a classifier: owner labels for its judgements, seeded defects for its recall, every rate with its interval (Accepted)
 
@@ -1884,7 +1989,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   required engine; a served divert is named on the review (§5 rules 4, 5).
 - The Codex review's plan declares none; failure class and health stay the
   gateway's (§5 rules 7, 9).
-- Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
+- A 2026-12-30 — a route with `failover` holds the alternative for the prompt cache's lifetime where its entry names one, read by a live check; none on the review's model's route, so none for the default session sharing it (§5 rule 10).
+- Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health, hold_idle_seconds, route hold, prompt cache lifetime.
 
 ### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts; the hypervisor account is fenced with production (Accepted)
 
@@ -1893,16 +1999,19 @@ its record disagree, the record wins. Look it up, never read it whole:
   edge-hosting's; one holder per project, `platform-ops-<project>` (§5 rule 1).
 - A platform host is reached, not placed: no registry row, nothing of
   the fabric on it (§5 rule 2).
-- One key per platform host, made in the holder's account, at rest only
-  under the owner's off-node passphrase, never in its store or `fabric-secrets
-  sync`; used from a memory-only key agent (§5 rule 3; gzapp's ADR-044 r13).
-- Production is a fence: its key, and the hypervisor account's
-  credential, are unlocked only for work an owner's word names, with a
+- One key per platform host, made in the holder's account, under the
+  owner's off-node passphrase, never in its store; used from a memory-only
+  key agent. A volume key or the hypervisor credential is held opened in a
+  kernel keyring entry, never its passphrase (§5 rule 3).
+- Production is a fence: its key, its volume key and the hypervisor
+  account's credential (one copy excepted, rule 7), are unlocked only for work an
+  owner's word names, with a
   lifetime, then removed; the host's operator and the coordinator reach
   them in that window (§5 rule 4).
 - The host a key or the credential is unlocked on (the agents' host;
-  develop-qzapp for devex-tooling's token) has no unencrypted swap and
-  stores no core dump first, read back (§5 rule 5).
+  develop-qzapp for devex-tooling's token) has no unencrypted swap, stores
+  no core dump and cannot hibernate first, read back; devex-tooling's copy is excepted
+  until develop-qzapp passes (§5 rule 5).
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a
   way into a guest, and reaches what its effective permissions on the
@@ -1913,7 +2022,16 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-14 — a platform host's keys are pinned in the holder's own
   `known_hosts.platform` from a read on the host, `UpdateHostKeys no`, a
   changed key refused (rule 2).
-- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
+- A 2026-12-30 — the hypervisor account cannot be scoped; rule 7 and the
+  fence hold its reach. Its token has two holders, not rotated; each
+  copy is under rule 3 but devex-tooling's, in its store outside the
+  fence until its host passes rule 5. A guest memory snapshot or suspend
+  is open (rule 7).
+- A 2026-12-31 — a secret that is no ssh key rests in a file per secret
+  under a distinct fence passphrase, typed at the holder's terminal only;
+  the opened secret is held in a revocable keyring entry, readable by the
+  login while held; rule 5 adds hibernation and a keyring read-back (rules 3, 4, 5).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
 
 ### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)
 
@@ -1937,4 +2055,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - Remits, taxonomy and hygiene files stay in the tree (§5 rule 6).
 - A 2026-12-21 — every project of the operator's own client, not only a
   public one (§5 rule 2).
-- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer.
+- A 2026-12-25 — the drain's undo guard reads a moved slice's earlier
+  texts in the project's checkout before the pointer too; no checkout
+  named, none holding the pointer, or a shallow one writes nothing for
+  that project (§5 rule 7).
+- A 2026-12-30 — the undo guard also compares by the sentence (a list
+  item's too), table row and code line: a claim that brings back one a section
+  held and no longer holds is held, its memory recorded obsolete;
+  `merge_target` is the escape (§5 rule 7).
+- Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.

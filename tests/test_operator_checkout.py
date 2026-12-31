@@ -309,6 +309,85 @@ class Pin(unittest.TestCase):
         self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
 
 
+    def on_branch(self, f: Fx, name: str = "old") -> None:
+        git(f.op, "checkout", "-q", "-b", name)
+
+    def test_a_branch_without_the_pin_reads_origin_mains(self):
+        f = Fx(self)
+        self.on_branch(f)
+        f.pin(f.first)
+        git(f.op, "fetch", "-q", "origin")
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+        self.assertFalse(os.path.exists(os.path.join(f.op, oc.PIN_PATH)))      # HEAD really has none
+
+    def test_a_branch_carrying_another_pin_or_an_unpushed_local_main_commit_is_no_pin(self):
+        f = Fx(self)
+        f.pin(f.first)
+        f.pull_operator()
+        git(f.op, "checkout", "-q", "-b", "side")
+        for branch, other in (("side", f.engine_advance("two")), ("main", f.engine_advance("three"))):
+            git(f.op, "checkout", "-q", branch)
+            with open(os.path.join(f.op, oc.PIN_PATH), "w") as fh:
+                fh.write(other + "\n")
+            git(f.op, "commit", "-qam", "local pin")
+            self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first), branch)
+
+    def test_origin_main_without_a_pin_is_absent_whatever_the_branch_carries(self):
+        f = Fx(self)
+        self.on_branch(f)
+        with open(os.path.join(f.op, oc.PIN_PATH), "w") as fh:
+            fh.write(f.first + "\n")
+        git(f.op, "add", "-A")
+        git(f.op, "commit", "-qm", "local pin")
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "absent")
+        self.assertIn(f"no {oc.PIN_PATH} on origin/main", p.why)
+
+    def test_offline_the_pin_last_fetched_holds(self):
+        f = Fx(self)
+        self.on_branch(f)                       # HEAD never carries the pin, so only origin/main can answer
+        f.pin(f.first)
+        git(f.op, "fetch", "-q", "origin")
+        os.rename(f.op_origin, f.op_origin + ".away")
+        self.assertEqual(oc.sync(f.op).state, "offline")
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+
+    def test_a_clone_whose_refspec_omits_main_still_gets_the_pin_from_sync(self):
+        f = Fx(self)
+        f.pin(f.first)
+        git(f.op, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        self.assertEqual(oc.read_pin(f.op).kind, "malformed")                  # control: the ref really is gone
+        oc.sync(f.op)
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+
+    def test_commits_but_no_origin_main_is_refused_and_says_so(self):
+        f = Fx(self)
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "malformed")
+        self.assertIn("origin/main is missing", p.why)
+        self.assertEqual(oc.engine_plan(f.engine, p).refusal, p.why)
+
+    def test_no_commits_and_no_origin_main_is_absent(self):
+        f = Fx(self, operator_commits=False)
+        git(f.op, "symbolic-ref", "HEAD", "refs/heads/old")
+        self.assertIn("no commits", oc.read_pin(f.op).why)
+        self.assertEqual(oc.read_pin(f.op).kind, "absent")
+
+    def test_the_malformed_checks_read_origin_main_not_head(self):
+        f = Fx(self)
+        f.pin("", raw="not a sha\n")
+        self.on_branch(f)
+        git(f.op, "fetch", "-q", "origin")
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "malformed")
+        self.assertIn("40-hex", p.why)
+        f.operator_commit(oc.PIN_PATH, f.first + "\n")
+        git(f.op, "fetch", "-q", "origin")
+        self.assertEqual(oc.read_pin(f.op).kind, "pinned")
+
+
 class Plan(unittest.TestCase):
     def test_no_pin_goes_where_the_engine_always_went(self):
         f = Fx(self, operator=False)
@@ -324,6 +403,18 @@ class Plan(unittest.TestCase):
         git(f.engine, "fetch", "-q", "origin", "main")
         p = oc.engine_plan(f.engine, oc.Pin("pinned", pin))
         self.assertEqual((p.target, p.notes), (pin, []))
+
+    def test_a_pin_ahead_of_head_but_not_on_origin_main_leaves_the_engine(self):
+        f = Fx(self)
+        # A fetched side branch the engine holds: present and a descendant of HEAD, never merged.
+        git(f.engine_seed, "switch", "-q", "-c", "contrib")
+        side = f.engine_advance("contrib")
+        git(f.engine_seed, "push", "-q", "origin", "contrib")
+        git(f.engine, "fetch", "-q", "origin", "contrib")
+        git(f.engine, "fetch", "-q", "origin", "main")
+        p = oc.engine_plan(f.engine, oc.Pin("pinned", side))
+        self.assertEqual(p.target, "")
+        self.assertIn("is not on origin/main", p.notes[0])
 
     def test_a_pin_at_head_is_the_target(self):
         f = Fx(self)
@@ -622,7 +713,7 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
 
     def run_it(self, f: Fx, **extra: str) -> tuple[str, BaseException | None]:
         err, raised = io.StringIO(), None
-        # A session launched after a pull carries AGENT_FABRIC_PULLED=1 (launch.py re-execs with it) and
+        # A session launched after a pull carries AGENT_FABRIC_PULLED=<pulls>:<commit> (launch.py re-execs with it) and
         # AGENT_FABRIC_ALLOW_STALE is the owner's; both change the verdict's action, so the case owns them.
         # patch.dict restores whatever the runner had.
         with env(), mock.patch.dict(os.environ, extra), redirect_stderr(err), redirect_stdout(err), mock.patch.object(launch, "reexec", side_effect=self.Reexec):
@@ -645,6 +736,17 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertEqual(f.head(), pin)
         self.assertIn("the operator's pin", said)
 
+    def test_a_missing_origin_main_is_refused_with_the_fetch_hint_not_the_format_hint(self):
+        f = Fx(self)
+        f.engine_advance("two")
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        os.rename(f.op_origin, f.op_origin + ".away")     # the operator's fetch cannot put origin/main back
+        said, raised = self.run_it(f)
+        self.assertIsInstance(raised, launch.Refused, said)
+        self.assertIn("origin/main is missing", str(raised))
+        self.assertIn("git fetch origin main", str(raised))
+        self.assertNotIn("40-hex engine commit", str(raised))
+
     def test_the_pull_ignores_the_pulled_marker_of_the_session_running_the_tests(self):
         f = Fx(self)
         pin = f.engine_advance("two")
@@ -656,14 +758,93 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertIsInstance(raised, self.Reexec)
         self.assertEqual(f.head(), pin)
 
-    def test_positive_control_a_pulled_marker_given_to_the_launcher_refuses_a_second_pull(self):
+    def test_a_target_that_moved_past_the_first_pass_is_pulled_again(self):
+        # 2026-12-09: the relaunch of a pulled launcher found the operator's pin five commits further on
+        # and was refused "still behind after a pull". Both the bare "1" an older launcher sets and the
+        # "<n>:<sha>" this one sets are a pull made, not a verdict.
+        for marker in ("1", None):
+            with self.subTest(marker=marker):
+                f = Fx(self)
+                first = f.engine_advance("two")
+                top = f.engine_advance("three")
+                value = marker or f"1:{first}"
+                said, raised = self.run_it(f, AGENT_FABRIC_PULLED=value)
+                self.assertIsInstance(raised, self.Reexec, said)
+                self.assertEqual(f.head(), top)
+                if marker is None:
+                    self.assertIn("pull 2 of at most", said)
+
+    def test_the_reexec_carries_the_count_and_the_commit_reached(self):
+        f = Fx(self)
+        top = f.engine_advance("two")
+        err = io.StringIO()
+        with env(), redirect_stderr(err), redirect_stdout(err), mock.patch.dict(os.environ, {"AGENT_FABRIC_PULLED": "1"}), \
+                mock.patch.object(launch, "reexec", side_effect=self.Reexec) as rx:
+            with self.assertRaises(self.Reexec):
+                launch.keep_fabric_current(f.engine, [])
+        self.assertEqual(rx.call_args[0][0]["AGENT_FABRIC_PULLED"], f"2:{top}")
+
+    def test_positive_control_the_bound_spent_refuses_another_pull(self):
         f = Fx(self)
         before = f.head()
         f.engine_advance("two")
-        said, raised = self.run_it(f, AGENT_FABRIC_PULLED="1")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"{launch.MAX_PULL_PASSES}:{before}")
         self.assertIsInstance(raised, launch.Refused)
         self.assertEqual(f.head(), before)
         self.assertIn("not relaunching again", str(raised))
+
+    def test_the_bound_is_enforced_across_a_chain_of_moving_targets(self):
+        f = Fx(self)
+        marker = ""
+        for n in range(launch.MAX_PULL_PASSES):
+            f.engine_advance(f"c{n}")
+            extra = {"AGENT_FABRIC_PULLED": marker} if marker else {}
+            err = io.StringIO()
+            with env(), mock.patch.dict(os.environ, extra), redirect_stderr(err), redirect_stdout(err), \
+                    mock.patch.object(launch, "reexec", side_effect=self.Reexec) as rx:
+                if not marker:
+                    os.environ.pop("AGENT_FABRIC_PULLED", None)
+                with self.assertRaises(self.Reexec):
+                    launch.keep_fabric_current(f.engine, [])
+            marker = rx.call_args[0][0]["AGENT_FABRIC_PULLED"]
+        f.engine_advance("one too many")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=marker)
+        self.assertIsInstance(raised, launch.Refused)
+        self.assertIn("not relaunching again", str(raised))
+
+    def test_the_bound_is_three_pulls_literally(self):
+        # The count is the contract the ADR-009 amendment will quote; written out so a changed constant is seen.
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"2:{before}")
+        self.assertIsInstance(raised, self.Reexec, said)
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        said, raised = self.run_it(f, AGENT_FABRIC_PULLED=f"3:{before}")
+        self.assertIsInstance(raised, launch.Refused)
+
+    def test_a_mangled_marker_counts_as_the_bound_spent(self):
+        for bad in ("x", "0:abc", "-1:abc", ":abc", "\u00b2", "9" * 5000, "1:" + "z" * 40, "2:abc", "1000"):
+            with self.subTest(bad=bad):
+                f = Fx(self)
+                before = f.head()
+                f.engine_advance("two")
+                said, raised = self.run_it(f, AGENT_FABRIC_PULLED=bad)
+                self.assertIsInstance(raised, launch.Refused)
+                self.assertEqual(f.head(), before)
+                self.assertIn("cannot be read", str(raised))
+
+    def test_a_pull_that_leaves_head_unmoved_is_refused_not_relaunched(self):
+        f = Fx(self)
+        before = f.head()
+        f.engine_advance("two")
+        with mock.patch.object(launch, "pull_ff", return_value=("ok", "")):
+            said, raised = self.run_it(f)
+        self.assertIsInstance(raised, launch.Refused, said)
+        self.assertEqual(f.head(), before)
+        self.assertIn("left HEAD", str(raised))
 
     def test_a_malformed_pin_ends_the_launch_and_moves_nothing(self):
         f = Fx(self)

@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Ratified:** owner, 2026-09-27, by arming agent-fabric #52 (ratification by merge, the owner's rule of 2026-09-27)
 **Decision Makers:** the owner; drafted by fabric-coordinator
-**Scope:** tools/fabric/assemble.py (the collision pre-pass, `--collision-decisions`, `merge_target` resolution, the write phase, the drain report's `collision_decisions` and `merge_target_unresolved`); tools/fabric/harvest_memory.py (`observed_at`, `merge_target`); tools/fabric/assembler/links.py (`unresolved_links`, `unresolved_sections`); tools/fabric/lint_rules/slices.py (`link_warnings`); tests/test_assemble.py; memory/README.md §"The drain cycle"
+**Scope:** tools/fabric/assemble.py (the collision pre-pass, `--collision-decisions`, `merge_target` resolution, the write phase, the drain report's `collision_decisions` and `merge_target_unresolved`); tools/fabric/harvest_memory.py (`observed_at`, `merge_target`); tools/fabric/assembler/links.py (`unresolved_links`, `unresolved_sections`); tools/fabric/lint_rules/slices.py (`link_warnings`); tests/test_assemble.py; tools/fabric/memory_tidy.py and bin/fabric-memory (`fabric-memory tidy`); memory/README.md §"The drain cycle"
 **Pillar:** P2
 **Class:** engine
 
@@ -161,6 +161,18 @@ case where it could be — two authors, a contested heading, an older text.
     heading of Z as the reader has it, and one it lacks is reported, the
     drain's `unresolved_sections` and lint's warning; a dead `[[Z]]`
     stays the link's row alone (A 2026-12-06).
+12. A memory the drain has applied is deleted by its own author, with
+    `fabric-memory tidy` (A 2026-12-27), and only when origin/main shows
+    both halves: a committed drain report names it, and the slice shows
+    what the report says. A retired memory is one the report's
+    `obsolete_memories` row names, whose text no section of its slice
+    still holds; a correction is a `merge_target` memory an
+    `applied_corrections` row names, whose text is the one that row
+    applied, no newer than the report's watermark, and whose section the
+    slice holds. Never on age alone, never another login's memory, never
+    an ordinary memory; a report, slice or ref that cannot be read keeps
+    the file (exit 1). A dry run unless `--apply`; the file's `MEMORY.md`
+    index line goes first.
 
 ## 6. Consequences
 
@@ -220,3 +232,4 @@ The body above reads current; each change's full note is in [history/ADR-014-ame
 | 2026-10-10 | A retitle replaces only the section it names; a section can be retired | §5 rules 4 and 7: a same-agent retitle replaces only the section it names, a claim sharing nothing is a new topic; a `merge_target` memory with no body retires the section (agent-fabric ADR-050 rules 7 and 11); each is marked decided, not yet built |
 | 2026-12-03 | A References entry is resolved by its kind | §5 rule 11: links resolve against the reader's corpus and are reported, never rewritten; a bare `ADR-NNN` in *References* is the slice's own repository's record, a PR or a path is no link (gzapp's corpus: 92 of 195 dead rows were such citations, 71 of them gzapp's own records) |
 | 2026-12-06 | A section named in prose is resolved like a link | §5 rule 11: "the section(s) X in [[Z]]" and "in this file" are checked against Z's `###` headings, reported by the drain and warned by lint, never rewritten (#799; InterWeave's corpus: 150 references read, 0 missing) |
+| 2026-12-27 | A memory the drain applied is deleted by its author | §5 rule 12: `fabric-memory tidy` deletes a login's own retired or correction memory once origin/main has both the drain report row and the slice that shows it; never on age, unreadable keeps; the owner's word of 2026-12-13 (#952, j1473) |

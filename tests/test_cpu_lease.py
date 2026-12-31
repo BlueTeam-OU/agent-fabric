@@ -650,11 +650,22 @@ def main() -> int:
               all(bool(sigign(t, *a) & pipe_bit) == t for t in (True, False) for a in (("test",), ("fmt",)))
               and not sigign(False, "test") & (1 << (signal.SIGXFSZ - 1)))
         os.unlink(f"{pfx}/share/agent-fabric/{os.path.basename(directory)}/cpu_shim.py")
-        r = subprocess.run([f"{pfx}/bin/cargo", "--version"], env=fe, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        ue = env(FAKE_OUT=f"{sandbox}/fwd", FAKE_MODE="exit3")
+        del ue["AGENT_FABRIC_CPU_TOOLS"]
+        r = subprocess.run([f"{pfx}/bin/cargo", "--version"], env=ue, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
         real = os.access("/usr/bin/cargo", os.X_OK)
         check("forwarder, copy gone: a line on stderr, then the real tool (/usr/bin) runs without a slot",
               "the cpu lease shim is not installed" in r.stderr and "/usr/bin/cargo without a slot" in r.stderr
               and ((r.returncode == 0 and r.stdout.startswith("cargo ")) if real else r.returncode == 127), f"{r.returncode} {r.stderr}")
+        for label, value in (("set", tools), ("empty", "")):
+            ve = env(FAKE_OUT=f"{sandbox}/fwdv", FAKE_MODE="exit3", AGENT_FABRIC_CPU_TOOLS=value)
+            r = subprocess.run([f"{pfx}/bin/cargo", "--version"], env=ve, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            if value:
+                check("forwarder, copy gone, AGENT_FABRIC_CPU_TOOLS set: the tool of that directory runs (not /usr/bin), the line names it",
+                      r.returncode == 3 and f"{tools}/cargo without a slot" in r.stderr and "/usr/bin/cargo" not in r.stderr, f"{r.returncode} {r.stderr}")
+            else:
+                check("forwarder, copy gone, AGENT_FABRIC_CPU_TOOLS empty: counts as unset, /usr/bin/cargo",
+                      "/usr/bin/cargo without a slot" in r.stderr and r.returncode != 3, f"{r.returncode} {r.stderr}")
         # a changed payload is a new directory, the forwarders move, the old one goes
         with open(roots.policy("host-load.json", root=os.path.join(root, "operator")), "w") as fh:
             fh.write(json.dumps({"hosts": {HOST: {"cpu_slots": 3}}}))

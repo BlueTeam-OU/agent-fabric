@@ -7,7 +7,7 @@
 **Scope:** bin/fabric-ctl and its `upgrade` pieces (tools/fabric/control/agentd.py, tools/fabric/control/upgrade.py), bin/fabric-accounts, runtime/claude-code/harness.json, the operator's signing key, distribution after a merge, runtime/claude-code/commands.json and the fabric commands' links and allow rules
 **Pillar:** P1
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md
+**Evidence:** docs/live-checks/2026-09-25-first-fleet-upgrade.md, docs/live-checks/2026-09-26-first-upgrade-fabric.md, docs/live-checks/2026-12-01-resume-starts-outside-home.md, docs/live-checks/2026-12-02-restart-action-resumes-where-it-ran.md, docs/live-checks/2026-12-27-session-end-reason-by-exit-kind.md
 
 ## 1. Context and Problem
 
@@ -122,7 +122,34 @@ revertable one-line change.
    linked worktree of one, as bootstrap does for the copies it finds,
    so a job copy made after bootstrap ran never waits at the prompt;
    a folder no registry entry names keeps the trust it has
-   (A 2026-12-19).
+   (A 2026-12-19). A plain launch (no resume flag, no prompt of its
+   own, no `-p`, no `--help`, not a restart's relaunch) resumes the
+   account's last session, `binding.session`, when it was
+   interrupted: its session-state entry is there with its process
+   gone and restart.json has no `fresh` marker. A SessionEnd whose
+   reason is not a clean exit keeps the entry, marked `ended`, since
+   a shutdown's SIGTERM sends SessionEnd with reason `other` as a
+   terminal's close does (`ENDED_CLEAN` in the session-state hook),
+   when its entry names a pid. A kept entry's process is dead, so the
+   next write to `session-state.json` by any session of the account
+   prunes it as dead: it is readable only until then.
+   A reading that is unknown never resumes, a session with no
+   transcript starts fresh and says so, and `--fresh` starts a new
+   one. The launcher decides before the new session's SessionStart
+   rewrites the record, and `fabric-resume` takes the same reading
+   (`tools/fabric/last_session.py`) (A 2026-12-27) (A 2026-12-28).
+   A relaunch refused after a restart that asked for a fresh start
+   writes the `fresh` marker back, naming the finished session; the
+   next plain launch whose bound session that marker names starts the
+   job fresh, as the restart would have, and `fabric-resume` plans the
+   same, never `--resume`. A marker naming no session or another one
+   is not this rule's; an explicit `--resume <id>` overrides it. A
+   launcher behind its target (ADR-045 §5 rule 8) fast-forwards and
+   relaunches, and pulls again while each pull moved HEAD and the
+   target moved on, at most three pulls in all, each said; a pull that
+   leaves HEAD where it was, the bound spent, or a pull count it cannot
+   read refuses the launch (`MAX_PULL_PASSES` in
+   `tools/fabric/launch.py`) (A 2026-12-31).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -143,6 +170,17 @@ revertable one-line change.
 9. A wrapper that runs another command (`fabric-lease`, `fabric-host`) is
    linked but listed in `not_allowed` with its reason, and still asks. An
    account's own `ask` rule wins over any allow rule.
+10. **The coordinator signs beside the operators** (A 2026-12-20). The
+    hosts registry names one `coordinator`, an address and its public
+    key. Every daemon accepts its signed action for all of `ACTION_OPS`
+    as it does a host operator's, and `fabric-ctl` sends from it. The
+    coordinator's account, not a host operator's, runs the account
+    switch controller (ADR-052) and the Codex sign-in refresh
+    (ADR-053 rule 8), holds the pool, and is the sender whose REQUEST
+    is queued on delivery. A host operator keeps the host: sudo,
+    provisioning, managed settings and the registry's `fabric`
+    checkout. Until the engine reads the entry, a host whose operator
+    is the coordinator stays so (ADR-010 rule 14).
 
 ## 6. Consequences
 
@@ -188,3 +226,7 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-12-02 | A resume never starts in $HOME | §5 rule 4: a resume starts where its transcript ran; from `$HOME` or a gone folder, the working copy, else `~/projects`; a foreign `~/projects` refuses |
 | 2026-12-15 | A resume never starts in a scratchpad | §5 rule 4: a transcript folder counts only under `~/projects` or in a git working copy, under no scratch root; else the working copy, else `~/projects` |
 | 2026-12-19 | A launch into a project's copy trusts it first | §5 rule 4: a registered project's working copy or job worktree, and its main checkout, are trusted before Claude Code starts |
+| 2026-12-20 | The coordinator signs beside the operators | §5 rule 10: a registry `coordinator` entry; its key accepted for all `ACTION_OPS`; account switch, Codex sign-in, pool and queued REQUESTs follow it, the host follows its operator |
+| 2026-12-27 | A plain launch resumes an interrupted session | §5 rule 4: no resume flag and the last session interrupted (entry kept, process gone, no `fresh` marker) resumes it; an unclean SessionEnd keeps the entry; unknown never resumes; `--fresh` |
+| 2026-12-28 | A kept entry is readable only until another session writes | §5 rule 4: an unclean SessionEnd keeps the entry only when it names a pid, and the next write by any session prunes it; with no pid it is removed, so the next launch reads a clean end |
+| 2026-12-31 | A refused fresh relaunch keeps its fresh start; a moved target is pulled again | §5 rule 4: a refused relaunch writes the `fresh` marker back naming the finished session, and the next plain launch starts the job fresh; a launcher pulls again while its target moves, at most three pulls |

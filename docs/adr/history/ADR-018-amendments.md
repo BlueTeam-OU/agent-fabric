@@ -159,3 +159,86 @@ The guard is `tools/fabric/guards/agent_fabric_dir_authority.py`
 (`base_links`, `through_base_links`), its suite
 `tests/test_agent_fabric_dir_authority.py`. CI runs main's copy of the
 guard, so the change lands before any pre-move branch is folded.
+
+### Amendment 2026-12-25 — What would be imported in place of an excluded module is excluded
+
+The blind review of #941 (§2 item 1) found that the fence names files
+and Python imports modules. Within one directory Python's path finder
+takes a package `<stem>/__init__.*` first, then an extension module
+(`<stem>.cpython-*.so`, `<stem>.abi3.so`, `<stem>.so`), then
+`<stem>.py`. So `tools/fabric/cli/checks/__init__.py` stands in for the
+fenced `tools/fabric/cli/checks.py`, and `tools/fabric/agent_text/__init__.py`
+for `tools/fabric/agent_text.py`, though neither path is in any rule.
+Lint, the guards and the hooks put `tools/fabric/` (and the other
+directories below) at the front of `sys.path`, so a module named for
+the standard library there, `tools/fabric/ast.py`, is imported in place
+of the standard library's. A contributor whose entry covers `tools/`
+could replace what lint and the commit hooks run without staging a
+fenced path. The review reproduced both on Python 3.14.
+
+`tools/fabric/guards/contributors.py` now reads an exclusion of
+`D/<stem>.py` as also excluding anything under `D/<stem>/` and
+`D/<stem>` with an extension-module suffix, and refuses to every entry a
+module named for the standard library (`sys.stdlib_module_names`) at a
+directory the fence's code puts on `sys.path` (`IMPORT_ROOTS`, read from
+every `sys.path` insert in fenced code and every fenced script's own
+directory): the repository root (CI's `python3 -` in
+`pr-counts.yml`), `bin/`, `runtime/`, `runtime/claude-code/`,
+`runtime/claude-code/hooks/`, `runtime/claude-code/managed/`, `tests/`,
+`tools/`, `tools/fabric/`, `tools/fabric/github/` and
+`tools/fabric/guards/`. The module is `<name>.py`, `<name>.pyc`, an
+extension module, or a package `<name>/__init__.*`; a directory without
+`__init__` is a namespace portion, which loses to the standard
+library, so `operator/` at the root stays admitted. A module in a
+package below them (`tools/fabric/control/queue.py`) is imported by its
+package name and stays admitted. The extension suffixes are every
+`.<tag>.so`, not only the running interpreter's: CI judges on one
+Python and the hooks import on each host's pin. Not every `<stem>.*`
+is excluded: `roots_bypass.json` and `run.sh` are legitimate siblings
+of fenced modules.
+
+The standard library's names are, for the same reason, not only the
+judging interpreter's: the judge (CI's runner Python, a host's hook)
+and the importer (CI's legs run 3.12 to 3.15) differ, and a name only
+the importer has (`annotationlib` from 3.14, `_compression` until
+3.13) would pass the judge and be imported in the library's place.
+`tools/fabric/guards/stdlib_names.py` holds the union of every
+measured interpreter's `sys.stdlib_module_names`, generated; the guard
+takes it with the running interpreter's, refuses when it cannot read
+it, and the suite fails when a Python's names are not all in it
+(review F2; the union, not the pin's names alone, review F6).
+
+Bytecode is refused to every entry, anywhere in the tree: a path
+ending `.pyc`. What Python 3 never loads, a `.pyo` or a file in
+`__pycache__/` that is no `.pyc`, stays the entry's (review F8). The source loader
+reads `__pycache__/<stem>.cpython-<tag>.pyc` in place of `<stem>.py`,
+and an unchecked-hash cache file (PEP 552) is never compared with its
+source, so one committed with `git add -f` beside a fenced module runs
+in its place. No one commits bytecode as source, so the rule names no
+directory. The blind review of this amendment's branch found it (F1);
+its first text said the source outranked a `.pyc`, which holds only
+for a `.pyc` beside the `.py`, not one in `__pycache__/`.
+
+Lint gives the same three findings on the tree, the shadows for every
+`.py` rule in `CONTRIBUTOR_NEVER`, whoever committed the path. It decides from the
+path listing alone, and the rule runs in agent-fabric's own CI.
+
+What was considered and not done: running lint with `-P` or `-I`, as
+the review suggested. `-P` drops only the script directory, and
+`lint.py` puts its own directory first on `sys.path` itself, so the
+flag changes nothing. `-I` would also drop user site. The verdict that
+counts is the guard in CI's authority step, which is main's copy run
+with `python3 -I` against the branch's paths. There, the importing tree
+is not the judged tree.
+
+The keyboard hook is no fence against this class. It imports the
+branch's working tree before it judges, so a planted shadow runs inside
+the contributor's own `pre-commit`: a broken one crashed it at
+`commit_hooks.py`'s `from fabric_cli import checks`. The hook still
+catches the accident. CI's authority step is what stops the intent.
+
+Left open, the same class: a same-named module at a root that fenced
+code puts ahead of a sibling's own directory (`guards/branch_size.py`
+puts `tools/fabric/` and `runtime/` first, then imports `common`), and a
+third-party name at a root (`jsonschema.py`). Closing either needs each
+root's import order. That is a design of its own, not an exclusion.
