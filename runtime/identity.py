@@ -58,10 +58,10 @@ import time
 import types
 from typing import TypedDict
 
-# The repository this module lives in. AGENT_FABRIC_ROOT lets a test point
-# at a fixture tree; it never influences the agent NAME.
-FABRIC_ROOT = os.environ.get("AGENT_FABRIC_ROOT") or os.path.dirname(
-    os.path.dirname(os.path.realpath(__file__)))
+# The repository this module lives in, as roots.engine_root() answers it: never
+# the environment (agent-fabric ADR-045 §5 rule 1, A 2026-12-31). Loaded by path
+# before roots is importable, so the rule is repeated here, not imported.
+FABRIC_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
 
 def current_agent(getpwuid=pwd.getpwuid, geteuid=os.geteuid) -> str:

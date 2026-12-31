@@ -9,19 +9,16 @@ memory, decisions, keys). Since move-plan step D the operator's files are
 a repository of their own, cloned beside the engine; this module is the
 one place that knows which is which, so a reader of instance data asks it.
 
-    engine_root()    AGENT_FABRIC_ROOT when set (a test, a fixture, the
-                     launcher's exports), else the checkout this file is
-                     in. Not every reader honoured it before this module:
-                     those that took their tree from their own location
-                     (results, usage, new_agent, resume, ...) ask
-                     code_root() and keep doing so. Empty
-                     counts as unset, as the Python readers took it;
-                     `empty_is_set=True` is the one reader that took it
-                     as set (gzcoord's paths.fabric_root, after
-                     paths.mjs's `??`): an empty root names nothing found.
-    code_root()      the checkout this file is in, never the environment:
-                     what ships with the code (fresh.py's bash took its
-                     own tree, not AGENT_FABRIC_ROOT).
+    engine_root()    the checkout this file is in, never the environment
+                     (ADR-045 §5 rule 1, A 2026-12-31: the transition that
+                     honoured AGENT_FABRIC_ROOT here ended after move-plan
+                     step D). A fixture that needs another engine tree runs
+                     a copy of the code from that tree, or passes a
+                     helper's explicit engine; an instance fixture exports
+                     AGENT_FABRIC_OPERATOR.
+    code_root()      the same checkout. Kept as a name of its own for the
+                     readers that always took their own tree (results,
+                     usage, new_agent, resume, fresh, ...).
     checkout_root()  the same variable, else <home>/projects/agent-fabric: the account's clone, for the control
                      plane's readers that answer for the account and not for the tree their code was loaded from.
     operator_root()  AGENT_FABRIC_OPERATOR when set and non-empty, else
@@ -107,11 +104,11 @@ def code_root() -> str:
     return _CODE_ROOT
 
 
-def engine_root(environ: Mapping[str, str] | None = None, *, empty_is_set: bool = False) -> str:
-    value = _env(environ).get(ENV_ENGINE)
-    if value is None or (value == "" and not empty_is_set):
-        return _CODE_ROOT
-    return value
+def engine_root() -> str:
+    # No `environ`: in production AGENT_FABRIC_ROOT named this same checkout, and anywhere else it let a variable
+    # choose which engine's data the running code read. The account-level readers that still take the variable
+    # are checkout_root() and sibling_checkout(): they answer for the account, not for this code.
+    return _CODE_ROOT
 
 
 def account_clone(home: str, *parts: str) -> str:
@@ -290,10 +287,11 @@ def adr_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -
     return _under(root, environ, "docs", "adr")
 
 
-def engine_adr_dir(environ: Mapping[str, str] | None = None, engine: str | None = None) -> str:
+def engine_adr_dir(engine: str | None = None) -> str:
     """The engine's own decision records, which stay when the organisational ones move (move-plan §1). Never the
-    operator's: `fabric-adr lookup` reads this and adr_dir() both. `engine` stands in for the environment's engine root."""
-    return os.path.join(engine_root(environ) if engine is None else engine, "docs", "adr")
+    operator's: `fabric-adr lookup` reads this and adr_dir() both. `engine` names another engine tree (a tool's
+    --root, a fixture); without it, this code's own."""
+    return os.path.join(engine_root() if engine is None else engine, "docs", "adr")
 
 
 def live_checks_dir(root: str | None = None, environ: Mapping[str, str] | None = None) -> str:
