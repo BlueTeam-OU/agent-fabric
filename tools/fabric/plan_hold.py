@@ -11,7 +11,8 @@ Contract, frozen from the shell script and pinned by tests/test_plan_hold_cli.py
   stdout  nothing, except one line, {"decision": "block", "reason": ...}, when a UserPromptSubmit of the
           session itself in plan mode carries a prompt that, leading whitespace stripped, begins
           <channel source="plugin:<plugin>: (the doorbell of ADR-064 rule 15; <plugin> is the channel plugin the
-          carrier's release pin names), after the marker is written;
+          carrier's release pin names, else the carrier's own name; none readable matches nothing), after the marker
+          is written;
           nothing on stderr
   exit    0 always, a block included: a hook that cannot run must not turn a planning session into a broken
           one
@@ -159,13 +160,16 @@ def doorbell_prefix() -> str:
     (the pin's channel plugin, as the launch prompt reads it) so a renamed plugin is one commit and not a silently
     dead block. "" when those names cannot be read: nothing then matches, and the watch still delivers."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gzcoord", "carrier", "__init__.py")
+    # Every fire loads a file this hook does not own: no bytecode beside a tree the hook only reads (an mtime-checked
+    # .pyc can stand in for an edited source), as the sibling hooks that load by path do.
+    sys.dont_write_bytecode = True
     try:
         spec = importlib.util.spec_from_file_location("fabric_carrier_names", path)
         names = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(names)
         pair = names.channel_plugin()
         plugin = pair[0] if pair else names.CARRIER_NAME
-    except (OSError, ImportError, SyntaxError, AttributeError):
+    except Exception:  # noqa: BLE001 - the contract is exit 0 always, and the file is the carrier's, whatever it raises
         return ""
     return f'<channel source="plugin:{plugin}:'
 

@@ -318,6 +318,8 @@ def main() -> int:
     fire("UserPromptSubmit", "default")
     r = h.run_isolated(os.path.join(tree, "tools", "fabric", "plan_hold.py"), payload("UserPromptSubmit", "plan", prompt=bell), environment())
     t.check("no readable pin: the carrier's own name is the plugin (the control that the block still works)", '"block"' in r.out, f"{r.out!r} {r.err!r}")
+    t.check("loading the carrier's names leaves no bytecode in the tree it ran from",
+            not any("__pycache__" in dirs for _, dirs, _ in os.walk(tree)), str(list(os.walk(tree))))
     os.unlink(os.path.join(tree, "tools", "fabric", "gzcoord", "carrier", "__init__.py"))
     fire("UserPromptSubmit", "default")
     r = h.run_isolated(os.path.join(tree, "tools", "fabric", "plan_hold.py"), payload("UserPromptSubmit", "plan", prompt=bell), environment())
