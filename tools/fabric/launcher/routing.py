@@ -16,20 +16,11 @@ class ResolveError(Exception):
     """What the bash's resolver heredoc said with sys.exit(<message>)."""
 
 
-def load_routing(routing_path: str, fabric_root: str):
-    """routing.py from the fabric being launched, imported as the bash's
-    heredoc did with AGENT_FABRIC_ROOT set to it — routing reads its root
-    once, at import — and without leaving that variable in the session's
-    environment when the caller did not set it."""
-    saved = os.environ.get("AGENT_FABRIC_ROOT")
-    os.environ["AGENT_FABRIC_ROOT"] = fabric_root
-    try:
-        return _load("fabric_routing", routing_path)
-    finally:
-        if saved is None:
-            os.environ.pop("AGENT_FABRIC_ROOT", None)
-        else:
-            os.environ["AGENT_FABRIC_ROOT"] = saved
+def load_routing(routing_path: str):
+    """routing.py by its path. Its FABRIC_ROOT is roots.engine_root(), the checkout the code runs from and never the
+    environment (ADR-045 rule 1, A 2026-12-31): a launch of another tree runs that tree's launcher, so there is no
+    root to hand it."""
+    return _load("fabric_routing", routing_path)
 
 
 def session_effort(routing, provider: str, role: str, agent: str, local_path: str) -> str:

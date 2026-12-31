@@ -40,6 +40,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from control import agentd, gzcoord, js, sign  # noqa: E402
 from control.ops import memory_slug  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "tests"))
+from engine_copy import engine_copy  # noqa: E402
 
 AGENTD = os.path.join(HERE, "tools", "fabric", "control", "agentd.py")
 REGISTRY = {"hosts": {"develop-qzapp": {"operator": "user"}}, "placement": {"backend-dev-01": "develop-qzapp", "db-admin": "develop-qzapp"}}
@@ -238,9 +240,12 @@ class Daemon(Scratch):
         env.update(over)
         return {k: v for k, v in env.items() if v is not None}
 
-    def run_once(self, url: str, timeout: float = 60, cwd: str | None = None, **over) -> SimpleNamespace:
-        """Asynchronous with respect to the fake relay: it lives in this process's threads."""
-        p = subprocess.run([sys.executable, AGENTD, "--once"], env=self.env(url, **over), capture_output=True, text=True,
+    def run_once(self, url: str, timeout: float = 60, cwd: str | None = None, daemon: str | None = None,
+                 **over) -> SimpleNamespace:
+        """Asynchronous with respect to the fake relay: it lives in this process's threads. `daemon` is the
+        agentd.py run, an engine copy's for a case whose engine root must not be this checkout; unset, AGENTD as
+        it is at the call (a case patches it to a driver)."""
+        p = subprocess.run([sys.executable, daemon or AGENTD, "--once"], env=self.env(url, **over), capture_output=True, text=True,
                            timeout=timeout, check=False, stdin=subprocess.DEVNULL, cwd=cwd)
         return SimpleNamespace(status=p.returncode, stderr=p.stderr, stdout=p.stdout)
 
@@ -259,6 +264,12 @@ class Daemon(Scratch):
         except subprocess.TimeoutExpired:
             p.kill()
             p.communicate()
+
+    @staticmethod
+    def engine_in(home: str) -> str:
+        """agentd.py of an engine copy at <home>/ws/fabric, whose workspace <home>/ws holds no relay token."""
+        return os.path.join(engine_copy(os.path.join(home, "ws", "fabric"), only=("tools/", "runtime/")),
+                            "tools", "fabric", "control", "agentd.py")
 
     def with_relay(self, initial=()) -> FakeRelay:
         r = FakeRelay(initial)
@@ -994,7 +1005,7 @@ class Wire(Daemon):
     def test_dual_with_no_token_is_a_refusal_to_start_too(self):
         r = self.with_relay()
         home = self.scratch("agentd-notoken-dual-")
-        out = self.run_once(r.url(), cwd=home, HOME=home, AGENT_FABRIC_ROOT=os.path.join(home, "ws", "fabric"),
+        out = self.run_once(r.url(), cwd=home, daemon=self.engine_in(home), HOME=home,
                             GIT_CEILING_DIRECTORIES=os.path.dirname(home), FABRIC_CONTROL_CARRIER="dual")
         self.assertEqual(out.status, 3, out.stderr)
         self.assertIn("no CLAUDE_BRIDGE_AUTH_TOKEN (fabric-secrets sync)", out.stderr)
@@ -1004,10 +1015,12 @@ class Wire(Daemon):
         home = self.scratch("agentd-notoken-")
         # Every token source the lookup walks is a place this machine may fill:
         # the cwd's checkout (settings.local.json) and the workspace beside the
-        # fabric root (.gzcoord/bridge-token on the relay's host). A cwd outside
-        # any repository and a fabric root of its own leave none of them; the
-        # ceiling keeps git from walking up out of a TMPDIR inside a checkout.
-        out = self.run_once(r.url(), cwd=home, HOME=home, AGENT_FABRIC_ROOT=os.path.join(home, "ws", "fabric"),
+        # engine root (.gzcoord/bridge-token on the relay's host). A cwd outside
+        # any repository and an engine of its own, run from a copy (the engine
+        # root is the checkout the code runs from, ADR-045 §5 rule 1), leave
+        # none of them; the ceiling keeps git from walking up out of a TMPDIR
+        # inside a checkout.
+        out = self.run_once(r.url(), cwd=home, daemon=self.engine_in(home), HOME=home,
                             GIT_CEILING_DIRECTORIES=os.path.dirname(home))
         self.assertEqual(out.status, 3, out.stderr)
         self.assertIn("no CLAUDE_BRIDGE_AUTH_TOKEN (fabric-secrets sync)", out.stderr)

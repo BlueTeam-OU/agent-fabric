@@ -84,8 +84,8 @@ CTL_TIMEOUT_S = 1800
 _SCRUBBED = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
 
 
-def fabric_root(env: dict[str, str] | None = None) -> str:
-    return roots.engine_root(env)
+def fabric_root() -> str:
+    return roots.engine_root()
 
 
 def ctl() -> Any:
@@ -241,7 +241,7 @@ def main(argv: Sequence[str] | None = None, *, home: str | None = None, env: dic
     cmd = argv[0] if argv else None
     arg = argv[1] if len(argv) > 1 else None
     directory = accounts_dir(home, env)
-    root = fabric_root(env)
+    root = fabric_root()
     if cmd == "observe":
         from control import account_observe
         return account_observe.main(argv[1:], home=home, env=env, say=_say)

@@ -30,14 +30,17 @@ def test_sources_round_trip(tmp: str) -> None:
 
 def test_sources_are_engine_data(tmp: str) -> None:
     """ADR-045: a shim is a routing default, read from the engine root
-    (AGENT_FABRIC_ROOT) like routing/shims.json, never the operator's tree."""
+    (the checkout the code runs from, rule 1) like routing/shims.json, never
+    the operator's tree: the code of an engine copy reads the copy's."""
     import subprocess
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from engine_copy import engine_copy
+    engine = engine_copy(os.path.join(tmp, "engine"), only=("tools/",))
     probe = ("import importlib.util as u; s = u.spec_from_file_location('s', %r); "
-             "m = u.module_from_spec(s); s.loader.exec_module(m); print(m.SHIMS_DIR)") % os.path.join(ROOT, "tools", "fabric", "shim.py")
+             "m = u.module_from_spec(s); s.loader.exec_module(m); print(m.SHIMS_DIR)") % os.path.join(engine, "tools", "fabric", "shim.py")
     env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_FABRIC_")}
     got = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60, check=True,
-                         env={**env, "AGENT_FABRIC_ROOT": os.path.join(tmp, "engine"),
-                              "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "operator")}).stdout.strip()
+                         env={**env, "AGENT_FABRIC_OPERATOR": os.path.join(tmp, "operator")}).stdout.strip()
     assert got == os.path.join(tmp, "engine", "routing", "shims"), got
 
 

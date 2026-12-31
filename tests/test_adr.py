@@ -1198,12 +1198,12 @@ def case_a_live_check_and_a_project_citation_resolve_in_the_operators_half(tmp: 
 
 def case_the_checks_of_a_branch_judge_the_engine_not_the_operators_clone(tmp: str) -> None:
     """Since move-plan step D tree() (the operator's records, no root given) is the login's clone, a repository of its
-    own: range-check and staged-check judge the checkout they run in, its own records, never that clone's history."""
+    own: range-check and staged-check judge the checkout they run in, its own records, never that clone's history.
+    That checkout is this code's own (ADR-045 §5 rule 1, A 2026-12-31); the helpers answer paths and read nothing."""
     import roots
     from instance_fixtures import login_home_at
-    engine = os.path.join(tmp, "engine")
-    saved = {k: os.environ.pop(k, None) for k in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT")}
-    os.environ["AGENT_FABRIC_ROOT"] = engine
+    engine = ROOT
+    saved = {"AGENT_FABRIC_OPERATOR": os.environ.pop("AGENT_FABRIC_OPERATOR", None)}
     try:
         with login_home_at(roots, os.path.join(tmp, "home")):
             assert adr.tree(None) == roots.operator_clone(os.path.join(tmp, "home")), adr.tree(None)

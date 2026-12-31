@@ -18,11 +18,12 @@ from unittest import mock
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tests"))
+from engine_copy import engine_copy  # noqa: E402
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 import memory_flagrun as fr  # noqa: E402
 import memory_check  # noqa: E402
-from test_memory_check import Tree, TwoTrees, anchored, git, slice_text  # noqa: E402 — tests/, the script's own directory
+from test_memory_check import FixtureEngine, Tree, TwoTrees, anchored, git, slice_text  # noqa: E402 — tests/, the script's own directory
 from test_memory_hint import FAKE, tree_digest  # noqa: E402
 
 CTL = """import json, os, sys
@@ -397,8 +398,7 @@ class Entry(FlagRun):
         os.makedirs(os.path.join(state, "agent-fabric", "agents", pwd.getpwuid(os.geteuid()).pw_name), exist_ok=True)
         with open(os.path.join(state, "agent-fabric", "agents", pwd.getpwuid(os.geteuid()).pw_name, "binding.json"), "w", encoding="utf-8") as fh:
             json.dump({"role": "fabric-coordinator"} if bound else {}, fh)
-        env = {"PATH": "/usr/bin:/bin", "HOME": self.work, "XDG_STATE_HOME": state, "AGENT_FABRIC_ROOT": self.tree,
-               # the fixture is laid out as one tree, instance data at its top (Tree): it is its own operator, deliberately
+        env = {"PATH": "/usr/bin:/bin", "HOME": self.work, "XDG_STATE_HOME": state,                # the fixture is laid out as one tree, instance data at its top (Tree): it is its own operator, deliberately
                "AGENT_FABRIC_OPERATOR": self.tree,
                "AGENT_FABRIC_CTL": os.path.join(self.work, "ctl.sh"), "AGENT_FABRIC_GZCOORD_SEND": os.path.join(self.work, "send.sh"),
                "FAKE_CTL_DIR": self.work, "FAKE_SEND_DIR": self.work}
@@ -406,7 +406,11 @@ class Entry(FlagRun):
             with open(os.path.join(self.work, name), "w", encoding="utf-8") as fh:
                 fh.write(f"#!/bin/sh\nexec {sys.executable} {os.path.join(self.work, script)} \"$@\"\n")
             os.chmod(os.path.join(self.work, name), 0o755)
-        return subprocess.run([sys.executable, os.path.join(HERE, "tools", "fabric", "memory_check.py"), "--flags", *args],
+        # The fixture tree is the engine too (ADR-045 rule 1): the tool runs from a copy of the code laid in it.
+        tool = os.path.join(self.tree, "tools", "fabric", "memory_check.py")
+        if not os.path.exists(tool):
+            engine_copy(self.tree, only=("tools/fabric/", "runtime/", "communication/gzcoord/"))
+        return subprocess.run([sys.executable, tool, "--flags", *args],
                               capture_output=True, text=True, env=env, timeout=120, stdin=subprocess.DEVNULL, check=False)
 
     def test_the_command_defaults_to_a_dry_run_and_send_sends_through_the_real_entry(self):
@@ -507,7 +511,7 @@ class Drain(FlagRun):
         self.assertIn("--send goes with --flags", r.stderr)
 
 
-class TwoTreeReaders(unittest.TestCase):
+class TwoTreeReaders(FixtureEngine, unittest.TestCase):
     """Step D (docs/split/move-plan.md): with the operator's repository a tree of its own, the flag phase and the anchor keeper
     judge a path in the tree that holds it, as memory_check does (j251): an engine path in the engine, an operator path in the
     operator. Both read TwoTrees' layout; an operator inside the engine is the control that nothing changed."""
@@ -515,7 +519,7 @@ class TwoTreeReaders(unittest.TestCase):
     write = TwoTrees.write
 
     def env(self, operator):
-        return mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": operator})
+        return mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": operator})
 
     def flagged(self):
         (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
@@ -549,30 +553,28 @@ class TwoTreeReaders(unittest.TestCase):
         self.assertIn("tools/fabric/only_in_operator.py", what, "one tree, which does not hold it")
 
     def test_the_engine_is_the_one_the_run_was_given_not_the_one_the_code_runs_from(self):
-        # assemble --fabric X exports no AGENT_FABRIC_ROOT: the environment's engine is another checkout, and holds the wrong files
-        decoy = os.path.join(self.base, "decoy-engine")
-        self.write(decoy, "tools/fabric/only_in_decoy.py", "x\n")
+        # the code's own checkout holds tools/fabric/status.py and the engine this run was given does not: judged there, it is gone
+        os.remove(os.path.join(self.engine, "tools", "fabric", "status.py"))
         self.write(self.operator, "memory/domains/d/domain/c.md", slice_text(
-            ("anchors", anchored("t", ["tools/fabric/only_in_decoy.py", "tools/fabric/layout.py"], observed=None))))
-        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": decoy, "AGENT_FABRIC_OPERATOR": self.operator}):
+            ("anchors", anchored("t", ["tools/fabric/status.py", "tools/fabric/layout.py"], observed=None))))
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": self.operator}):
             (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
             flags, _ = fr.gather([corpus], {})
         self.assertEqual(corpus.engine, os.path.realpath(self.engine))
-        self.assertIn("tools/fabric/only_in_decoy.py", {r["what"] for f in flags for r in f.reasons})
+        self.assertIn("tools/fabric/status.py", {r["what"] for f in flags for r in f.reasons})
         self.assertNotIn("tools/fabric/layout.py", {r["what"] for f in flags for r in f.reasons})
 
     def test_the_anchor_keeper_takes_the_engine_from_the_layout_it_was_given(self):
         from assembler import anchorkeep
         from assembler.core import layout
-        decoy = os.path.join(self.base, "decoy-engine")
-        self.write(decoy, "tools/fabric/only_in_decoy.py", "x\n")
+        os.remove(os.path.join(self.engine, "tools", "fabric", "status.py"))
         run = types.SimpleNamespace(project="agent-fabric", args=types.SimpleNamespace(checkouts=None))
         slice_path = os.path.join(self.corpus, "domains", "d", "domain", "a.md")
-        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": decoy, "AGENT_FABRIC_OPERATOR": self.operator}), \
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": self.operator}), \
                 mock.patch.object(layout, "FABRIC_ROOT", self.engine), \
                 mock.patch.object(layout, "project_memory_root", lambda project: os.path.join(self.base, "nowhere")):
             got = [anchorkeep.verdict(run, a, slice_path, {}, memory_check.History())
-                   for a in ("tools/fabric/layout.py", "tools/fabric/only_in_decoy.py")]
+                   for a in ("tools/fabric/layout.py", "tools/fabric/status.py")]
         self.assertEqual(got, ["exists", "stale-hard"])
 
     def test_an_operator_directory_named_operator_is_its_own_tree(self):
@@ -580,7 +582,7 @@ class TwoTreeReaders(unittest.TestCase):
         named = os.path.join(self.base, "srv", "operator")
         os.makedirs(os.path.dirname(named))
         os.rename(self.operator, named)
-        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": self.engine, "AGENT_FABRIC_OPERATOR": named}):
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": named}):
             self.assertEqual(memory_check.tree_of(os.path.join(named, "memory")), os.path.join(named))
             (corpus,) = fr.corpora_of("agent-fabric", self.engine, None)
             flags, _ = fr.gather([corpus], {})

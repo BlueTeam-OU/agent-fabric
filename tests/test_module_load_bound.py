@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gc
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -130,14 +131,13 @@ class WhoamiDoesNotAccumulate(unittest.TestCase):
 
 class StatusDoesNotAccumulate(unittest.TestCase):
     """j254: after #852 the status op still executed runtime/identity.py once per running session pid per request (routing.local_override_path; none with no session),
-    ~200 KB each. Pinned on the op itself, in a child that owns AGENT_FABRIC_ROOT, so the code under test is this tree's."""
+    ~200 KB each. Pinned on the op itself, in a child, which runs this tree's code."""
 
     def _counts(self, body: str) -> list[str]:
         code = (
             "import gc, sys; sys.path.insert(0, sys.argv[1] + '/tools/fabric')\n"
             "n = lambda: sum(1 for o in gc.get_objects() if isinstance(o, type) and o.__name__ == 'AgentIdentity')\n" + body)
         env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USER", "LOGNAME", "XDG_STATE_HOME", "AGENT_FABRIC_STATE_DIR")}
-        env["AGENT_FABRIC_ROOT"] = HERE
         return subprocess.run([sys.executable, "-c", code, HERE], capture_output=True, text=True, check=True, env=env, timeout=300).stdout.split()
 
     def test_the_override_path_and_the_other_identity_loaders_share_one_module(self):
@@ -184,11 +184,12 @@ class IdentityWorkingcopyCache(unittest.TestCase):
         os.makedirs(tools)
         self.file = os.path.join(tools, "workingcopy.py")
         self._write("V = 1\n")
-        saved = os.environ.get("AGENT_FABRIC_ROOT")
-        os.environ["AGENT_FABRIC_ROOT"] = self.root.name
-        self.addCleanup(lambda: os.environ.pop("AGENT_FABRIC_ROOT") if saved is None else os.environ.__setitem__("AGENT_FABRIC_ROOT", saved))
-        # a copy of identity.py of this test's own (its FABRIC_ROOT is read when it loads): a name per test, or the cache returns the first test's
-        self.identity = paths.load_by_path("j244_identity_" + os.path.basename(self.root.name), os.path.join(HERE, "runtime", "identity.py"))
+        # identity.py's FABRIC_ROOT is the tree it sits in (ADR-045 rule 1), so the copy under test sits in this test's root;
+        # a name per test, or the cache returns the first test's
+        os.makedirs(os.path.join(self.root.name, "runtime"))
+        self.identity_file = os.path.join(self.root.name, "runtime", "identity.py")
+        shutil.copy2(os.path.join(HERE, "runtime", "identity.py"), self.identity_file)
+        self.identity = paths.load_by_path("j244_identity_" + os.path.basename(self.root.name), self.identity_file)
 
     def _write(self, text: str) -> None:
         with open(self.file, "w") as fh:
@@ -214,7 +215,7 @@ class IdentityWorkingcopyCache(unittest.TestCase):
 
     def test_a_reload_leaves_no_stale_bytecode_of_workingcopy_for_the_next_process(self):
         # as LoadByPath's, for identity's own loader: a restarted agentd must not take the old workingcopy.py from its .pyc
-        ident = os.path.join(HERE, "runtime", "identity.py")
+        ident = self.identity_file
         prelude = ("import importlib.util, os, sys; sys.path.insert(0, sys.argv[1]); from gzcoord import paths\n"
                    "m = paths.load_by_path('j244_identity_child', sys.argv[2]); f = sys.argv[3]\n")
         reload_in_a_process = prelude + (
@@ -223,10 +224,9 @@ class IdentityWorkingcopyCache(unittest.TestCase):
             "os.replace(f + '.new', f)\n"
             "print(m._workingcopy().V)\n")
         next_process = prelude + "print(m._workingcopy().V)\n"
-        env_root = self.root.name   # identity.FABRIC_ROOT is read from AGENT_FABRIC_ROOT, set by setUp for this process
         tools = os.path.join(HERE, "tools", "fabric")
         run = lambda code: subprocess.run([sys.executable, "-c", code, tools, ident, self.file], capture_output=True, text=True, check=True,  # noqa: E731
-                                          env={"PATH": os.environ.get("PATH", ""), "AGENT_FABRIC_ROOT": env_root}).stdout.strip()
+                                          env={"PATH": os.environ.get("PATH", "")}).stdout.strip()
         self.assertEqual(run(reload_in_a_process), "3")
         self.assertEqual(run(next_process), "3")
 
