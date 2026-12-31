@@ -64,8 +64,7 @@ system-wide file is not trusted either.
 
 §5 rule 7, §6, §8 and the header. Rule 7 as amended on 2026-12-14 sent
 devex-tooling's API token of the hypervisor account out of its store into
-rule 3 custody before `platform-ops-<project>`'s first launch, and assumed a
-narrower credential could follow. The read of the account's effective
+rule 3 custody before `platform-ops-<project>`'s first launch. The read of the account's effective
 permissions on 2026-12-17 (the operator's live check of that date) found
 every privilege on `/vms`, the console and the guest-agent file and command
 rights included, and none of the rights that create a user, set an ACL or
@@ -89,5 +88,14 @@ custody follows when the host passes. §8 says it.
 The residual named in rule 7 is the 2026-12-17 check's: a memory-keeping
 snapshot or a suspend to disk writes a guest's memory to the node's storage,
 the agents' host included, and the account holds both rights on every guest.
-It is read from the privileges' documented meaning, not run, and closing it
-is the owner's at the provider, by dropping those rights on that guest.
+It is read from the privileges' documented meaning, not run. Closing it would take the provider dropping those rights on that guest, the narrowing the owner's answer says is not to be had.
+
+Rule 7 keeps its clause binding every credential of the account an agent
+holds, and adds that no agent holds one but the token, so a third holder is
+a change to this record. It names devex-tooling's copy, outside the fence
+until develop-qzapp passes rule 5, as the owner's exception where it states
+the custody, rather than in §8 alone. The read-back before the role's first
+launch is gone from the rule: the launch has happened, and §8 says the
+read-back came after it. §6 states the agents' host's swap and core-dump
+condition as standing, not pending. The blind review of
+BlueTeam-OU/agent-fabric#969 (F2, F3, F5) found these.
