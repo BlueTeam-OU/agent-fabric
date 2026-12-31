@@ -22,7 +22,7 @@ THREE BEHAVIOURS DIFFER FROM GAVEL, each pinned by a test that fails on gavel's:
 
 CONTRACT.
   fabric-review-calibration label  --repo OWNER/NAME [--pr N]... [--limit K] [--ledger F] [--labeller L]
-  fabric-review-calibration report --runs F --instructions F... [--ledger F] [--json] [--iterations N]
+  fabric-review-calibration report --runs F --instructions F... [--ledger F] [--defects DIR] [--json] [--iterations N]
   fabric-review-calibration split  OWNER/NAME PR REVIEW_ID FINDING
 
   label   Shows the next unlabelled finding blind (its summary, its path and line, its hunk and the range; never
@@ -85,6 +85,7 @@ from github import review_coverage  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 LEDGER = os.path.join(ROOT, "docs", "review-calibration", "labels.jsonl")
+DEFECTS = os.path.join(ROOT, "tests", "review-calibration", "defects")
 GENESIS = "genesis"
 LABELS = ("real", "not-real", "unsure")
 ADJUDICATIONS = ("real", "not-real", "partly")
@@ -398,6 +399,76 @@ def append_label(path: str, coords: Coordinates, verdict: str, labeller: str, to
     return rec
 
 
+# ---------------------------------------------------------------- pinned defects (ADR-066 §5 rule 7)
+
+HARVEST_PREFIX = "h-"                        # reserved: a planted defect's id never starts with it
+HARVEST_ORIGINS = ("raised", "fixed-after")
+SHA40 = re.compile(r"[0-9a-f]{40}")
+PIN_KEYS = {
+    "planted": {"id", "kind", "repo", "base", "head", "patch", "test"},
+    "harvested": {"id", "kind", "repo", "base", "head", "fix", "origin", "test_cmd", "test_files", "head_exit",
+                  "fix_exit", "blamed"},
+}
+
+
+def defect_half(repo: str, base: str, head: str, ident: str) -> str:
+    """Rule 7's half for either kind of defect: rule 4's hash over repository, base sha, head sha and defect id,
+    joined by newlines. One function for both kinds, so planted and harvested defects cannot be split apart."""
+    return half_of("\n".join((repo, base, head, ident)))
+
+
+@dataclasses.dataclass(frozen=True)
+class Pin:
+    id: str
+    kind: str                                # planted | harvested
+    repo: str
+    base: str
+    head: str
+    origin: str | None                       # harvested only
+    fix: str | None
+
+    def half(self) -> str:
+        return defect_half(self.repo, self.base, self.head, self.id)
+
+
+def read_pins(directory: str) -> dict[str, Pin]:
+    """Every defects/<id>/defect.json, strictly: unknown keys, a directory that is not the id, a harvested id that
+    is not h- plus the fix's first 12 hex, or a planted id that takes the reserved prefix refuse the whole read. The
+    half is never stored: it is computed from the coordinates here, so it cannot drift from them. An absent
+    directory is no defects."""
+    try:
+        names = sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return {}
+    except OSError as e:
+        raise Refused(f"{directory}: cannot be read: {e.strerror or e}") from None
+    pins: dict[str, Pin] = {}
+    for name in names:
+        where = os.path.join(directory, name, "defect.json")
+        try:
+            with open(where, encoding="utf-8") as f:
+                rec = json.loads(f.read(), parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
+        except (OSError, ValueError) as e:
+            raise Refused(f"{where}: cannot be read as a JSON object: {getattr(e, 'strerror', None) or e}") from None
+        kind = rec.get("kind") if isinstance(rec, dict) else None
+        if kind not in PIN_KEYS or set(rec) != PIN_KEYS[kind]:
+            raise Refused(f"{where}: keys do not fit a {kind!r} defect")
+        ok = (rec["id"] == name and isinstance(rec["repo"], str) and bool(REPO.fullmatch(rec["repo"]))
+              and all(isinstance(rec[k], str) and bool(SHA40.fullmatch(rec[k])) for k in ("base", "head")))
+        if kind == "harvested":
+            ok = (ok and isinstance(rec["fix"], str) and bool(SHA40.fullmatch(rec["fix"]))
+                  and rec["id"] == HARVEST_PREFIX + rec["fix"][:12] and rec["origin"] in HARVEST_ORIGINS
+                  and isinstance(rec["test_cmd"], list) and isinstance(rec["test_files"], list)
+                  and isinstance(rec["blamed"], dict) and rec["blamed"] and rec["head_exit"] != 0
+                  and rec["fix_exit"] == 0)
+        else:
+            ok = ok and not rec["id"].startswith(HARVEST_PREFIX) and all(isinstance(rec[k], str) for k in ("patch", "test"))
+        if not ok:
+            raise Refused(f"{where}: a value does not fit a {kind} defect")
+        pins[name] = Pin(rec["id"], kind, rec["repo"], rec["base"], rec["head"], rec.get("origin"), rec.get("fix"))
+    return pins
+
+
 # ---------------------------------------------------------------- the runs file and the report
 
 CONFIGURATION_KEYS = ("engine", "model", "effort", "config")
@@ -561,18 +632,29 @@ def raised_section(raised: list[dict], labels: dict[Coordinates, str]) -> dict:
     return levels
 
 
-def seeded_section(seeded: list[dict]) -> dict:
+def seeded_section(seeded: list[dict], pins: dict[str, Pin]) -> dict:
     """pass@1 over the held-out defects' runs and pass^3 over the held-out defects run exactly three times.
-    ADR-066 sets no floor for rate 3, so counts and rate always appear together here, with the interval."""
+    ADR-066 sets no floor for rate 3, so counts and rate always appear together here, with the interval. A run of a
+    defect nobody pinned is refused: its half, and whether it is planted or harvested, would be a guess."""
     by_defect: dict[str, list[bool]] = {}
     for rec in seeded:
-        if half_of(rec["defect"]) == "held-out":
+        pin = pins.get(rec["defect"])
+        if pin is None:
+            raise Refused(f"seeded run names defect {rec['defect']!r}, which has no pin under defects/")
+        if pin.half() == "held-out":
             by_defect.setdefault(rec["defect"], []).append(rec["found"])
     runs = [f for outcomes in by_defect.values() for f in outcomes]
     complete = [o for o in by_defect.values() if len(o) == 3]
     return {"defects": len(by_defect), "pass_at_1": rate_view(sum(runs), len(runs)),
             "pass_hat_3": rate_view(sum(all(o) for o in complete), len(complete)),
             "incomplete_defects": len(by_defect) - len(complete)}
+
+
+def harvested_section(seeded: list[dict], pins: dict[str, Pin]) -> dict:
+    """The harvested stratum, one section per origin (rule 7). Never summed into the planted one, and never into
+    each other: a defect chosen for having been missed is a different population from one a review raised."""
+    return {origin: seeded_section([r for r in seeded if pins[r["defect"]].origin == origin], pins)
+            for origin in HARVEST_ORIGINS if any(pins[r["defect"]].origin == origin for r in seeded)}
 
 
 def fetch_summary(coords: Coordinates) -> str:
@@ -656,7 +738,8 @@ def check_instructions(ledger: list[dict], instructions: list[Instructions]) -> 
                               f"{coords.review} {coords.finding}; a held-out finding is never quoted in the instructions")
 
 
-def build_report(ledger: list[dict], runs: list[Run], level_of: Levels, iterations: int = ITERATIONS) -> dict:
+def build_report(ledger: list[dict], runs: list[Run], level_of: Levels, iterations: int = ITERATIONS,
+                 pins: dict[str, Pin] | None = None) -> dict:
     labels = {coordinates_of(r): r["verdict"] for r in ledger}
     halves = {"dev": 0, "held-out": 0}
     for coords in labels:
@@ -669,13 +752,20 @@ def build_report(ledger: list[dict], runs: list[Run], level_of: Levels, iteratio
         entry: dict = {"engine": conf[0], "model": conf[1], "effort": conf[2], "config": conf[3]}
         adjudications = [r.rec for r in mine if r.kind == "adjudication"]
         raised = [r.rec for r in mine if r.kind == "raised"]
-        seeded = [r.rec for r in mine if r.kind == "seeded"]
+        pinned = pins or {}
+        for r in mine:
+            if r.kind == "seeded" and r.rec["defect"] not in pinned:
+                raise Refused(f"seeded run names defect {r.rec['defect']!r}, which has no pin under defects/")
+        seeded = [r.rec for r in mine if r.kind == "seeded" and pinned[r.rec["defect"]].kind == "planted"]
+        harvested = [r.rec for r in mine if r.kind == "seeded" and pinned[r.rec["defect"]].kind == "harvested"]
         if adjudications:
             entry["adjudication"] = judge_section(conf, adjudications, labels, iterations, level_of)
         if raised:
             entry["raised"] = raised_section(raised, labels)
         if seeded:
-            entry["seeded"] = seeded_section(seeded)
+            entry["seeded"] = seeded_section(seeded, pinned)
+        if harvested:
+            entry["harvested"] = harvested_section(harvested, pinned)
         report["configurations"].append(entry)
     report["level_reviews_unreadable"] = len(level_of.unreadable)
     return report
@@ -720,6 +810,10 @@ def render(report: dict) -> str:
         for level, e in c.get("raised", {}).items():
             line = f"  raised {level} (held-out): real {e['real']}, not-real {e['not_real']}, unsure {e['unsure']}"
             out.append(line + (f"; precision {_fmt(e['precision'])}" if e["published"] else "; below the floor: counts only"))
+        for origin, s in c.get("harvested", {}).items():
+            out.append(f"  harvested, origin {origin} (its own stratum, never pooled with seeded; held-out defects "
+                       f"{s['defects']}, {s['incomplete_defects']} without three runs): pass@1 {_fmt(s['pass_at_1'])}, "
+                       f"pass^3 {_fmt(s['pass_hat_3'])}")
         if "seeded" in c:
             s = c["seeded"]
             out.append(f"  seeded (held-out defects {s['defects']}, {s['incomplete_defects']} without three runs; "
@@ -866,6 +960,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, out=N
     p.add_argument("--ledger", default=LEDGER)
     p.add_argument("--json", action="store_true")
     p.add_argument("--iterations", type=positive_int, default=ITERATIONS)
+    p.add_argument("--defects", default=DEFECTS)
     args = parser.parse_args(argv)
     try:
         if args.command == "split":
@@ -880,7 +975,7 @@ def main(argv: list[str] | None = None, ask: Callable[[str], str] = input, out=N
             instructions = read_instructions(args.instructions)
             check_binding(runs, instructions)
             check_instructions(ledger, instructions)
-            report = build_report(ledger, runs, Levels(), args.iterations)
+            report = build_report(ledger, runs, Levels(), args.iterations, read_pins(args.defects))
             print(json.dumps(report, indent=2, sort_keys=True) if args.json else render(report), file=out)
             return 0
         args.repo = args.repo.lower()
