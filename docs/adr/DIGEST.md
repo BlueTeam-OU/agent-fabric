@@ -2029,4 +2029,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   texts in the project's checkout before the pointer too; no checkout
   named, none holding the pointer, or a shallow one writes nothing for
   that project (§5 rule 7).
+- A 2026-12-30 — the undo guard also compares by the sentence, list
+  item, table row and code line: a claim that brings back one a section
+  held and no longer holds is held, its memory recorded obsolete;
+  `merge_target` is the escape (§5 rule 7).
 - Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.
