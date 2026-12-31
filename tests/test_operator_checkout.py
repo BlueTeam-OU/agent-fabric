@@ -309,6 +309,85 @@ class Pin(unittest.TestCase):
         self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
 
 
+    def on_branch(self, f: Fx, name: str = "old") -> None:
+        git(f.op, "checkout", "-q", "-b", name)
+
+    def test_a_branch_without_the_pin_reads_origin_mains(self):
+        f = Fx(self)
+        self.on_branch(f)
+        f.pin(f.first)
+        git(f.op, "fetch", "-q", "origin")
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+        self.assertFalse(os.path.exists(os.path.join(f.op, oc.PIN_PATH)))      # HEAD really has none
+
+    def test_a_branch_carrying_another_pin_or_an_unpushed_local_main_commit_is_no_pin(self):
+        f = Fx(self)
+        f.pin(f.first)
+        f.pull_operator()
+        git(f.op, "checkout", "-q", "-b", "side")
+        for branch, other in (("side", f.engine_advance("two")), ("main", f.engine_advance("three"))):
+            git(f.op, "checkout", "-q", branch)
+            with open(os.path.join(f.op, oc.PIN_PATH), "w") as fh:
+                fh.write(other + "\n")
+            git(f.op, "commit", "-qam", "local pin")
+            self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first), branch)
+
+    def test_origin_main_without_a_pin_is_absent_whatever_the_branch_carries(self):
+        f = Fx(self)
+        self.on_branch(f)
+        with open(os.path.join(f.op, oc.PIN_PATH), "w") as fh:
+            fh.write(f.first + "\n")
+        git(f.op, "add", "-A")
+        git(f.op, "commit", "-qm", "local pin")
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "absent")
+        self.assertIn(f"no {oc.PIN_PATH} on origin/main", p.why)
+
+    def test_offline_the_pin_last_fetched_holds(self):
+        f = Fx(self)
+        self.on_branch(f)                       # HEAD never carries the pin, so only origin/main can answer
+        f.pin(f.first)
+        git(f.op, "fetch", "-q", "origin")
+        os.rename(f.op_origin, f.op_origin + ".away")
+        self.assertEqual(oc.sync(f.op).state, "offline")
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+
+    def test_a_clone_whose_refspec_omits_main_still_gets_the_pin_from_sync(self):
+        f = Fx(self)
+        f.pin(f.first)
+        git(f.op, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        self.assertEqual(oc.read_pin(f.op).kind, "malformed")                  # control: the ref really is gone
+        oc.sync(f.op)
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+
+    def test_commits_but_no_origin_main_is_refused_and_says_so(self):
+        f = Fx(self)
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "malformed")
+        self.assertIn("origin/main is missing", p.why)
+        self.assertEqual(oc.engine_plan(f.engine, p).refusal, p.why)
+
+    def test_no_commits_and_no_origin_main_is_absent(self):
+        f = Fx(self, operator_commits=False)
+        git(f.op, "symbolic-ref", "HEAD", "refs/heads/old")
+        self.assertIn("no commits", oc.read_pin(f.op).why)
+        self.assertEqual(oc.read_pin(f.op).kind, "absent")
+
+    def test_the_malformed_checks_read_origin_main_not_head(self):
+        f = Fx(self)
+        f.pin("", raw="not a sha\n")
+        self.on_branch(f)
+        git(f.op, "fetch", "-q", "origin")
+        p = oc.read_pin(f.op)
+        self.assertEqual(p.kind, "malformed")
+        self.assertIn("40-hex", p.why)
+        f.operator_commit(oc.PIN_PATH, f.first + "\n")
+        git(f.op, "fetch", "-q", "origin")
+        self.assertEqual(oc.read_pin(f.op).kind, "pinned")
+
+
 class Plan(unittest.TestCase):
     def test_no_pin_goes_where_the_engine_always_went(self):
         f = Fx(self, operator=False)
@@ -656,6 +735,17 @@ class LauncherKeepsFabricCurrent(unittest.TestCase):
         self.assertIsInstance(raised, self.Reexec)
         self.assertEqual(f.head(), pin)
         self.assertIn("the operator's pin", said)
+
+    def test_a_missing_origin_main_is_refused_with_the_fetch_hint_not_the_format_hint(self):
+        f = Fx(self)
+        f.engine_advance("two")
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        os.rename(f.op_origin, f.op_origin + ".away")     # the operator's fetch cannot put origin/main back
+        said, raised = self.run_it(f)
+        self.assertIsInstance(raised, launch.Refused, said)
+        self.assertIn("origin/main is missing", str(raised))
+        self.assertIn("git fetch origin main", str(raised))
+        self.assertNotIn("40-hex engine commit", str(raised))
 
     def test_the_pull_ignores_the_pulled_marker_of_the_session_running_the_tests(self):
         f = Fx(self)
