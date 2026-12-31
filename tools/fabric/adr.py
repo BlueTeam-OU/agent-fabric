@@ -657,6 +657,17 @@ def write_index(root: str | None = None) -> None:
         fh.write(new)
 
 
+def engine_tree(root: str | None) -> bool:
+    """Whether a records tree is an engine's. Told by what it holds, not where
+    it is: `bin/fabric-adr` runs the account clone's adr.py, so `--root <job
+    worktree>` hands an engine tree that is not ROOT, and a path test numbered
+    it from the engine alone and classed its record the operator's (#961 F2).
+    ADR-000 never leaves the engine (divided()); an undivided operator copy
+    that still holds it has no other half to number past either."""
+    d = adr_dir(root)
+    return os.path.realpath(d) == os.path.realpath(roots.engine_adr_dir(engine=ROOT)) or "000" in record_numbers(d)
+
+
 def counterpart(root: str | None) -> str | None:
     """The other half's root for a number a new record takes. A handed root is
     the one tree `check` means, but a number is one numbering across both
@@ -666,7 +677,7 @@ def counterpart(root: str | None) -> str | None:
     other_tree still drops a counterpart that is not a split half."""
     if root is None:
         return None
-    if os.path.realpath(adr_dir(root)) != os.path.realpath(roots.engine_adr_dir(engine=ROOT)):
+    if not engine_tree(root):
         return ROOT
     try:
         op = roots.operator_root()
@@ -687,9 +698,9 @@ def cmd_new(root: str | None, slug: str, title: str) -> str:
     own = os.path.join(adr_dir(root), "ADR-TEMPLATE.md")
     tpl = read(own if os.path.isfile(own) else os.path.join(roots.engine_adr_dir(engine=ROOT), "ADR-TEMPLATE.md"))
     body = tpl.replace("ADR-NNN", f"ADR-{n:03d}").replace("<Title>", title)
-    # The engine's template says `engine`; a record written anywhere else is
-    # the operator's, and a new one must not start life classed as the engine's.
-    if os.path.realpath(adr_dir(root)) != os.path.realpath(roots.engine_adr_dir(engine=ROOT)):
+    # The engine's template says `engine`; a record written in a tree that is
+    # not an engine's is the operator's, and must not start life classed as the engine's.
+    if not engine_tree(root):
         body = body.replace("**Class:** engine", "**Class:** organisational", 1)
     path = os.path.join(adr_dir(root), f"ADR-{n:03d}-{slug}.md")
     with open(path, "x", encoding="utf-8") as fh:
