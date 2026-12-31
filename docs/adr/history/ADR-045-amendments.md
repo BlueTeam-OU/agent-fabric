@@ -331,3 +331,23 @@ designing this rule. The reader asked only that the pin be in the checkout and d
 an unmerged commit that the checkout held would have been followed.
 
 Written by fabric-coordinator as job j1396.
+
+### Amendment 2026-12-31 — The engine root is the code's own; the transition ends
+
+What changed: rule 1 let `engine_root()` honour `AGENT_FABRIC_ROOT` until stage 4, as a transition while the
+wrappers and the fixtures set it. The transition ends here. `engine_root()` is the checkout its own code is in and
+takes no environment; `runtime/identity.py`'s `FABRIC_ROOT`, which is loaded by path before `roots` can be imported
+and repeated the rule, follows. A fixture that needs another engine tree runs a copy of the code from that tree, so
+the copy's own location answers, or passes the explicit engine a helper takes (`engine_adr_dir(engine=…)`, a tool's
+`--root`); an instance fixture exports `AGENT_FABRIC_OPERATOR`, as before. The variable stays for the readers that
+answer for the account and not for the code they were loaded from: `checkout_root()` (agentd, the control ops,
+`fabric-ctl`) and `sibling_checkout()`, and for the wrappers that choose which checkout's code to run.
+
+Why: step D took the operator's data out of the engine, so the variable no longer told the code where an
+organisation's data was. What it still did was let the environment pick which engine tree the running code read as
+its own. In production it named that same tree, so dropping it changes nothing on an account. Anywhere else it
+could only disagree with the code: a session's exported root, the main checkout, read by a job copy's code judged
+the main checkout's files, not the branch's. Move-plan step D left whether this lands in step D or right after it to
+the owner. The owner chose a pull request of its own, right after step D (2026-12-10).
+
+Written by fabric-coordinator as job j1429.

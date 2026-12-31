@@ -1388,6 +1388,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-25 — rules 7, 9: the deploy key's read is a job of its own, `authority`, which runs none of the branch's code (a secret a job references is the whole job's; InterWeave#956 F1 shape); ci-ok needs it.
 - A 2026-12-28 — rule 9: the marker is set by the CI probes and by tests/stripped_run.py's ci_env for every file it runs, not by a probe alone.
 - A 2026-12-30 — rule 8: each distribution first moves engine-ref forward to a commit on the engine's origin/main, by a one-file operator PR under the class engine-pin (no owner word, review kept), judged by the operator's CI before the merge; rollback is a revert; a pin off origin/main holds the engine.
+- A 2026-12-31 — rule 1's transition ends: engine_root() is the code's own checkout and reads no AGENT_FABRIC_ROOT, nor does identity.py; an engine fixture is a copy of the code or an explicit engine; checkout_root() and sibling_checkout() keep the variable (§5 rule 1).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1395,7 +1396,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   authority guard, narrow, step D, engine pin, engine-ref,
   fabric-ref, engine-pin, pin move,
   operator checks elsewhere,
-  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
+  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE, AGENT_FABRIC_ROOT,
+  engine root, transition end.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
 
