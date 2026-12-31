@@ -279,7 +279,7 @@ def main() -> int:
                   str(exc) == "model-profile.local.json is list, not an object")
 
         print("the session model is the provider's (j417)")
-        real = launch.load_routing(os.path.join(HERE, "tools", "fabric", "routing.py"), HERE)
+        real = launch.load_routing(os.path.join(HERE, "tools", "fabric", "routing.py"))
         glm = "z-ai/glm-5.2@preset/glm2claude-shim"
         src = launch.session_source(False, "agent", "r", "a-1", "/s/model-profile.local.json")
         check("the source names the layer a person fixes it in",

@@ -52,12 +52,29 @@ ENVS = (
 )
 
 
-def case_engine_root_is_the_checkout_unless_exported() -> None:
+def case_engine_root_is_the_checkout_whatever_is_exported() -> None:
     assert roots.code_root() == ROOT
-    assert roots.engine_root({}) == ROOT
-    assert roots.engine_root({"AGENT_FABRIC_ROOT": E}) == E
-    assert roots.engine_root({"AGENT_FABRIC_ROOT": ""}) == ROOT
-    assert roots.engine_root({"AGENT_FABRIC_ROOT": ""}, empty_is_set=True) == ""
+    assert roots.engine_root() == ROOT
+    for value in (E, "", None):
+        saved = os.environ.get("AGENT_FABRIC_ROOT")
+        if value is None:
+            os.environ.pop("AGENT_FABRIC_ROOT", None)
+        else:
+            os.environ["AGENT_FABRIC_ROOT"] = value
+        try:
+            assert roots.engine_root() == ROOT, value
+        finally:
+            if saved is None:
+                os.environ.pop("AGENT_FABRIC_ROOT", None)
+            else:
+                os.environ["AGENT_FABRIC_ROOT"] = saved
+    # No environment to hand it: the transition's parameters are gone, so a caller that passes one fails loudly.
+    for kwargs in ({"environ": {}}, {"empty_is_set": True}):
+        try:
+            roots.engine_root(**kwargs)
+        except TypeError:
+            continue
+        raise AssertionError(f"engine_root() took {kwargs}")
 
 
 def case_operator_root_is_the_logins_clone_unless_exported() -> None:
@@ -223,12 +240,16 @@ def case_live_checks_dir_is_python_only_and_follows_the_operator_root() -> None:
 
 
 def case_the_engine_adr_dir_is_the_engines_whatever_the_operator_is() -> None:
-    assert roots.engine_adr_dir(environ={"AGENT_FABRIC_OPERATOR": O, "AGENT_FABRIC_ROOT": E}) == J(E, "docs", "adr")
-    assert roots.engine_adr_dir(environ={"AGENT_FABRIC_OPERATOR": O}) == J(ROOT, "docs", "adr")
-    assert roots.engine_adr_dir(environ={}) == J(ROOT, "docs", "adr")
-    assert roots.engine_adr_dir(environ={"AGENT_FABRIC_OPERATOR": O, "AGENT_FABRIC_ROOT": E}, engine="/g") == J("/g", "docs", "adr")
+    assert roots.engine_adr_dir() == J(ROOT, "docs", "adr")
+    assert roots.engine_adr_dir(engine=E) == J(E, "docs", "adr")
+    try:
+        roots.engine_adr_dir(environ={})
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("engine_adr_dir() took an environment")
     # the operator's records are still adr_dir()'s, so the two lookups name two trees when an operator is exported
-    assert roots.adr_dir(environ={"AGENT_FABRIC_OPERATOR": O}) != roots.engine_adr_dir(environ={"AGENT_FABRIC_OPERATOR": O})
+    assert roots.adr_dir(environ={"AGENT_FABRIC_OPERATOR": O}) != roots.engine_adr_dir()
 
 
 def case_checkout_root_is_the_exported_root_else_the_accounts_clone() -> None:
