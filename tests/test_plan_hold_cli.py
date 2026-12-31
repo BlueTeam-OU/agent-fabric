@@ -25,8 +25,13 @@ Every case of runtime/claude-code/hooks/test_plan-hold.sh, now deleted (Wave 9 b
   used; 23 SessionEnd is silent; 24 and clears the session's own marker; 25
   malformed, 26 empty and 27 event-less input are silent; 28 and write
   nothing.
-Added where a refactor could break the contract: stdout and stderr both
-empty and exit 0 on every event; a marker written once keeps its inode and
+Added for the doorbell block (ADR-022 rule 5, A 2026-12-31): in plan mode a
+UserPromptSubmit whose prompt begins <channel source="plugin:interweave: (leading whitespace allowed) prints
+{"decision": "block", "reason": ...}, exits 0 and leaves the marker; no other event prints anything.
+Mutations: the mode test dropped (default-mode doorbell blocks); the agent_id exit removed; the event test
+dropped (PreToolUse blocks); lstrip removed; the marker written after the block instead of before.
+Added where a refactor could break the contract: stderr empty, exit 0 on every
+event, and stdout empty on all but that one; a marker written once keeps its inode and
 mtime (no sleeps: the rewrite is what is compared); the marker is complete
 JSON with an ISO `since`, and no temporary file is left beside it; the
 session id is CLAUDE_CODE_SESSION_ID before the payload's; the harness is
@@ -65,13 +70,15 @@ MARKER = os.path.join(DIR, f"{PID}.json")
 t = h.Tests("plan hold")
 
 
-def payload(event: str, mode: str | None, agent: str | None = None, session: str = "sess-1") -> str:
+def payload(event: str, mode: str | None, agent: str | None = None, session: str = "sess-1", prompt: object = None) -> str:
     # The shape the harness sends (2.1.273): session_id present, agent_id null for the session itself.
     doc: dict = {"hook_event_name": event, "session_id": session, "agent_id": None, "transcript_path": "/t", "cwd": "/"}
     if mode is not None:
         doc["permission_mode"] = mode
     if agent is not None:
         doc.update(agent_id=agent, agent_type="code-low")
+    if prompt is not None:
+        doc["prompt"] = prompt
     return json.dumps(doc)
 
 
@@ -79,8 +86,8 @@ def environment(pid: int | str = PID, session: str = "sess-1", **extra: str) -> 
     return h.env(HOME, **{"AGENT_FABRIC_HOLD_DIR": DIR, "CLAUDE_PID": str(pid), "CLAUDE_CODE_SESSION_ID": session, **extra})
 
 
-def fire(event: str, mode: str | None, agent: str | None = None, pid: int | str = PID, session: str = "sess-1") -> h.Result:
-    return h.run(ENTRY, payload(event, mode, agent, session), environment(pid, session))
+def fire(event: str, mode: str | None, agent: str | None = None, pid: int | str = PID, session: str = "sess-1", prompt: object = None) -> h.Result:
+    return h.run(ENTRY, payload(event, mode, agent, session, prompt), environment(pid, session))
 
 
 def silent(label: str, r: h.Result) -> None:
@@ -243,6 +250,37 @@ def main() -> int:
     fire("PreToolUse", "plan")
     fire("SessionEnd", "plan")
     t.check("SessionEnd clears even when it carries plan mode", not held())
+
+    t.group("a doorbell is turned away in a plan")
+    bell = '<channel source="plugin:interweave:interweave" message_id="m1">doorbell</channel>'
+    fire("UserPromptSubmit", "default")
+    r = fire("UserPromptSubmit", "plan", prompt=bell)
+    answer = {}
+    try:
+        answer = json.loads(r.out)
+    except ValueError:
+        pass
+    t.check("plan mode + channel prompt: block JSON on stdout, exit 0, nothing on stderr",
+            r.rc == 0 and r.err == "" and answer.get("decision") == "block" and isinstance(answer.get("reason"), str) and answer["reason"]
+            and set(answer) == {"decision", "reason"} and r.out.count("\n") <= 1, f"{r.rc} {r.out!r} {r.err!r}")
+    t.check("…and the marker is written", held())
+    fire("UserPromptSubmit", "default")
+    r = fire("UserPromptSubmit", "plan", prompt="  \n\t" + bell)
+    t.check("a channel prompt with leading whitespace is blocked", r.rc == 0 and '"block"' in r.out, f"{r.rc} {r.out!r}")
+    silent("plan mode + typed prompt is silent", fire("UserPromptSubmit", "plan", prompt="please plan the change"))
+    silent("a typed prompt that only mentions the tag later is silent", fire("UserPromptSubmit", "plan", prompt="see " + bell))
+    silent("a prompt that is no string is silent", fire("UserPromptSubmit", "plan", prompt=["x"]))
+    silent("a prompt-less plan event is silent", fire("UserPromptSubmit", "plan"))
+    silent("PreToolUse in plan mode with a channel-shaped prompt field is silent", fire("PreToolUse", "plan", prompt=bell))
+    fire("UserPromptSubmit", "default")
+    silent("default mode + channel prompt is silent", fire("UserPromptSubmit", "default", prompt=bell))
+    t.check("…and writes no marker", not held())
+    silent("auto mode + channel prompt is silent", fire("UserPromptSubmit", "auto", prompt=bell))
+    t.check("…and writes no marker (auto)", not held())
+    silent("a subagent's plan event with a channel prompt is silent", fire("UserPromptSubmit", "plan", "sub-1", prompt=bell))
+    t.check("…and writes no marker (subagent)", not held())
+    silent("SessionEnd with a channel prompt is silent", fire("SessionEnd", "plan", prompt=bell))
+    fire("UserPromptSubmit", "default")
 
     t.group("never loud")
     for label, text in (("malformed", "not json"), ("empty", ""), ("an event-less object", "{}")):
