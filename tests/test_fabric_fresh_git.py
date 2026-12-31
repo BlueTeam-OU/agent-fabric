@@ -18,6 +18,7 @@ import sys
 import tempfile
 
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 
 own_instance_tree()
 
@@ -27,7 +28,6 @@ os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
 for _var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
     os.environ.pop(_var, None)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CMD = os.path.join(ROOT, "bin", "fabric-fresh")
 
 
 def main() -> int:
@@ -60,19 +60,20 @@ def main() -> int:
         os.chmod(os.path.join(broken, "git"), 0o755)
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("GITHUB_", "AGENT_FABRIC_", "CLAUDE_", "ANTHROPIC_")) and k != "GIT_DIR"}
-        # The fabric root the relaunch check asks about: a directory with no
-        # remote, so the launcher's verdict is "skip". Left unset, it is the
-        # real checkout, and a PR head that origin/main has moved past is
-        # "blocked" — every case here would fail on main's progress, not on
-        # this file's subject (test_fabric_fresh_cli covers the refusal).
-        no_remote = os.path.join(t, "fabric")
-        os.makedirs(no_remote)
+        # The fabric root the relaunch check asks about is the checkout
+        # fabric-fresh runs from (ADR-045 §5 rule 1), so the command under
+        # test is a copy's with no remote, and the launcher's verdict is
+        # "skip". Run from this tree, a PR head that origin/main has moved
+        # past is "blocked" — every case here would fail on main's progress,
+        # not on this file's subject (test_fabric_fresh_cli covers the refusal).
+        no_remote = engine_copy(os.path.join(t, "fabric"), only=(".gitignore", "bin/", "tools/", "runtime/", "routing/", "policies/"))
+        CMD = os.path.join(no_remote, "bin", "fabric-fresh")
         # Its own repository, so `git rev-parse` there never walks up into
         # one above TMPDIR; still no origin, so the verdict stays "skip".
         subprocess.run(["git", "init", "-q", no_remote], check=True, timeout=30)
         # Every git walk in this file stops at t: a TMPDIR inside another
         # working copy would otherwise answer for `plain` (review of #265).
-        env.update(GIT_CEILING_DIRECTORIES=t, AGENT_FABRIC_ROOT=no_remote,
+        env.update(GIT_CEILING_DIRECTORIES=t,
                    AGENT_FABRIC_LAUNCH_PROFILE="p", AGENT_FABRIC_LAUNCH_OPENING="1", AGENT_FABRIC_STATE_DIR=state,
                    AGENT_FABRIC_FRESH_KILL=os.path.join(bin_, "record-kill"),
                    AGENT_FABRIC_FRESH_COMM="no-such-proc")

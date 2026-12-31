@@ -626,14 +626,12 @@ def test_resolve_names_why_it_cannot_answer(tmp: str) -> None:
     """`routing.py resolve` is what a caller quotes when it refuses: one line
     and exit 1, never a traceback."""
     root = scratch_root(tmp, distinct=False)
-    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "resolve", "code-low",
-                           "--provider", "openai"], capture_output=True, text=True,
-                          env={**os.environ, "AGENT_FABRIC_ROOT": root})
+    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "--fabric", root,
+                           "resolve", "code-low", "--provider", "openai"], capture_output=True, text=True)
     assert proc.returncode == 1 and proc.stderr.strip() == \
         "routing: provider 'openai' serves only code-review, not 'code-low'", proc.stderr
-    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "resolve",
-                           "code-review", "--provider", "openai"], capture_output=True, text=True,
-                          env={**os.environ, "AGENT_FABRIC_ROOT": root})
+    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "--fabric", root,
+                           "resolve", "code-review", "--provider", "openai"], capture_output=True, text=True)
     assert proc.returncode == 0 and proc.stdout == "gpt-6.1-sol\n", proc.stdout + proc.stderr
 
 
@@ -643,9 +641,8 @@ def test_efforts_carries_the_asked_level_the_served_pair_hides(tmp: str) -> None
     pair, so the asked level is a column of its own, last, and `-` where none
     is asked (#693)."""
     root = scratch_root(tmp, distinct=False)
-    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "efforts",
-                           "--provider", "openrouter"], capture_output=True, text=True, check=True,
-                          env={**os.environ, "AGENT_FABRIC_ROOT": root})
+    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "--fabric", root,
+                           "efforts", "--provider", "openrouter"], capture_output=True, text=True, check=True)
     rows = [line.split() for line in proc.stdout.splitlines()]
     assert rows and all(len(r) == 4 for r in rows), proc.stdout
     for klass, level, outcome, asked in rows:
@@ -818,8 +815,8 @@ def test_committed_files_are_clean(tmp: str) -> None:
     lives: tools/fabric/lint.py's profiles section."""
     root = scratch_root(tmp, distinct=False)
     assert routing.check(root) == []
-    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "check"],
-                          capture_output=True, text=True, env={**os.environ, "AGENT_FABRIC_ROOT": root})
+    proc = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fabric", "routing.py"), "--fabric", root, "check"],
+                          capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
