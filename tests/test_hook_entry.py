@@ -6,7 +6,7 @@ PYTHONPATH and PYTHONSTARTUP naming marker-writing modules, BASH_ENV and ENV nam
 AGENT_FABRIC_ROOT naming a hostile tree with a guard of its own, AGENT_FABRIC_PYTHON naming a fake interpreter.
 None of them runs; the guard runs from the snapshot, resolved through the link once, with exactly the carried
 variables and the fixed ones, stdin passed through; the real review fence denies the reviewer from there; an
-unknown name, a missing module and a failed guard ask; plan-hold stays silent and is exec'd (the harness stays its
+unknown name, a missing module and a failed guard ask; plan-hold asks nothing, stays silent where it is missing and is exec'd (the harness stays its
 parent). The scratch snapshot is outside the installed prefix, so the guards run on this interpreter by the test
 override, which an entry under the installed prefix ignores.
 Plain script: prints ok/FAIL, exit 1 on any failure."""
@@ -162,7 +162,7 @@ def main() -> int:
               (r.stdout, r.stderr))
         os.remove(os.path.join(snap, "tools", "fabric", "plan_hold.py"))
         r = run("plan-hold")
-        check("…and missing, it stays silent: it never refuses", (r.returncode, r.stdout) == (0, b""), r.stdout)
+        check("…and missing, it stays silent and never asks: no gate, and with no module no doorbell is turned away", (r.returncode, r.stdout) == (0, b""), r.stdout)
         r = run("pipe-status-guard", environ={**env, hook_entry.TEST_PY: os.path.join(tmp, "no-python")})
         check("an interpreter that is not there: the gate asks", said(r).get("permissionDecision") == "ask", r.stdout)
 
