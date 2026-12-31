@@ -507,11 +507,15 @@ def main() -> int:
     for name in ("myers", "patience"):
         git(algo, "config", "diff.algorithm", name)
         seen[name] = rh.blame_commits(algo, a1, "f.py", 1, 7)
-    git(algo, "config", "diff.algorithm", "patience")
-    raw = [x for x in git(algo, "blame", "--porcelain", "HEAD", "--", "f.py").split("\n") if len(x) > 41 and x[40] == " " and x[:40].isalnum()]
-    check("the fixture's two algorithms really attribute differently (positive control)",
-          [x.split()[0] for x in raw] != seen["myers"], seen)
-    check("a clone's diff.algorithm does not change what blame attributes", seen["myers"] == seen["patience"], seen)
+    def raw_blame(name):
+        out = git(algo, "-c", f"diff.algorithm={name}", "blame", "--porcelain", "HEAD", "--", "f.py")
+        return [x.split()[0] for x in out.split("\n") if len(x) > 41 and x[40] == " " and x[:40].isalnum()]
+    # Older gits blame with myers whatever diff.algorithm says: there the check has nothing to guard, and said so.
+    if raw_blame("myers") == raw_blame("patience"):
+        print("  skip the blame-algorithm checks: this git's blame does not read diff.algorithm")
+    else:
+        check("a clone's diff.algorithm does not change what blame attributes", seen["myers"] == seen["patience"], seen)
+    del a0
     ranges = {}
     for name in ("myers", "patience"):
         git(algo, "config", "diff.algorithm", name)
