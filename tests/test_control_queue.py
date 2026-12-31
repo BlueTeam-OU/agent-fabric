@@ -12,10 +12,13 @@ import re
 import sys
 import tempfile
 import urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 from control import gzcoord as cg, queue as cq  # noqa: E402
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
+from gzcoord import paths as gz_paths  # noqa: E402
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
@@ -209,7 +212,7 @@ def main() -> int:
         reg = os.path.join(d, "registry.json")
         with open(reg, "w") as fh:
             json.dump({"hosts": {"h": {"operator": "user"}}, "placement": {"a": "h", "py": "h"}}, fh)
-        saved = {k: os.environ.get(k) for k in ("HOME", "CLAUDE_BRIDGE_AUTH_TOKEN", "AGENT_FABRIC_ROOT")}
+        saved = {k: os.environ.get(k) for k in ("HOME", "CLAUDE_BRIDGE_AUTH_TOKEN")}
         cwd0 = os.getcwd()
 
         def run(argv, call=None, token="tok", who=None, wait_ms=300, ws=None):
@@ -218,7 +221,9 @@ def main() -> int:
             # The token's last home is <workspace>/.gzcoord/bridge-token, the
             # workspace being the directory the fabric root sits in: on the
             # hosting account that is a real token, and "no token" read it.
-            os.environ["AGENT_FABRIC_ROOT"] = os.path.join(ws or os.path.join(d, "empty-ws"), "fabric")
+            # The root is the checkout the code runs from (ADR-045 §5 rule 1,
+            # A 2026-12-31), so in process it is gzcoord's own seam, patched.
+            fabric = os.path.join(ws or os.path.join(d, "empty-ws"), "fabric")
             # …and the token's other home is <the working copy>/.claude/
             # settings.local.json: the working copy is the git toplevel of the
             # cwd, so a cwd outside any repository is the scratch directory.
@@ -227,8 +232,10 @@ def main() -> int:
                 os.environ["CLAUDE_BRIDGE_AUTH_TOKEN"] = token
             else:
                 os.environ.pop("CLAUDE_BRIDGE_AUTH_TOKEN", None)
-            code = cq.cli(argv, out=lines.append, err=errs.append, agentd=agentd, who=who or {"agent": "py", "host": "h", "role": "python-dev", "project": None},
-                          call=call or (lambda tok, p, **kw: {"messages": []}), registry=reg, wait_ms=wait_ms)
+            with mock.patch.object(gz_paths, "fabric_root", lambda: fabric):
+                code = cq.cli(argv, out=lines.append, err=errs.append, agentd=agentd,
+                              who=who or {"agent": "py", "host": "h", "role": "python-dev", "project": None},
+                              call=call or (lambda tok, p, **kw: {"messages": []}), registry=reg, wait_ms=wait_ms)
             return code, [json.loads(x) for x in lines], errs
         try:
             for bad in ([], ["nope"], ["waits", "x"], ["pool-claim", "../p1"], ["pool-list", "Bad"], ["pool-claim", "p1", "extra"]):
@@ -286,11 +293,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as home:
         # A fabric root and a cwd of its own, as the CLI cases above: the
         # workspace's bridge-token and the cwd's settings.local.json are tokens too.
-        r = subprocess.run([sys.executable, script, "waits"], capture_output=True, text=True, timeout=60, cwd=home,
+        # The root is the checkout the script runs from: a copy, in a workspace of its own.
+        copy = engine_copy(os.path.join(home, "ws", "fabric"), only=("tools/", "runtime/", "communication/"))
+        r = subprocess.run([sys.executable, os.path.join(copy, os.path.relpath(script, HERE)), "waits"], capture_output=True,
+                           text=True, timeout=60, cwd=home,
                            # relay: the case is the relay path's missing token; the committed control_carrier names
                            # InterWeave alone (ADR-029 A 2026-12-02), under which waits asks the accounts instead.
-                           env={"PATH": os.environ.get("PATH", ""), "HOME": home, "LANG": "C.UTF-8",
-                                "AGENT_FABRIC_ROOT": os.path.join(home, "ws", "fabric"), "FABRIC_CONTROL_CARRIER": "relay"})
+                           env={"PATH": os.environ.get("PATH", ""), "HOME": home, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
+                                "FABRIC_CONTROL_CARRIER": "relay"})
     if agentd_here:
         check("with agentd's port in the tree, the script runs (no token here: exit 3, sent false)",
               r.returncode == 3 and json.loads(r.stdout).get("sent") is False, (r.returncode, r.stdout, r.stderr[-300:]))
