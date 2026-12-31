@@ -273,6 +273,9 @@ the harness asks for; none is built, so no generated plan carries a hold
   `architecture/contracts/plan-v0/README.md` "Schema 2" and its "The
   hold"; agent-fabric-gateway release 0.4.0 (2026-12-23), the first that
   reads schema 2 and the hold.
+- `tools/fabric/gateway_plan.py`, `routing/capabilities.json`,
+  `routing/policies/availability.json`, `routing/policies/review-grade.json`,
+  `policies/arming.json`.
 
 ## Amendments
 
@@ -281,6 +284,3 @@ The body above reads current; each change's full note is in [history/ADR-072-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-30 | A hold keeps a session's prompt cache | §5 rule 10 (new), rule 9, §6, §8: a route with `failover` carries `hold_idle_seconds` where its entry names one, the cache lifetime a live check read; none on the review's model's route |
-- `tools/fabric/gateway_plan.py`, `routing/capabilities.json`,
-  `routing/policies/availability.json`, `routing/policies/review-grade.json`,
-  `policies/arming.json`.
