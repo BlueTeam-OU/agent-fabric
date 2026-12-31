@@ -473,7 +473,7 @@ def main() -> int:
     ok3 = commit(src3, "fix lib", lib_py=LIB_FIX, tests__test_f_py=TEST_F)
     git(src3, "checkout", "-q", "-b", "hidden", h3)
     with open(os.path.join(src3, "data.bin"), "wb") as f:
-        f.write(b"\0\9\2\n\0\3\n")
+        f.write(b"\0\x09\2\n\0\3\n")
     hid_bin = commit(src3, "fix lib and rewrite a binary", lib_py=LIB_FIX, tests__test_f_py=TEST_F)
     git(src3, "checkout", "-q", "-b", "hidden2", h3)
     hid_cfg = commit(src3, "fix lib and rewrite a -diff file", lib_py=LIB_FIX, cfg_json='{"a": 2}\n', tests__test_f_py=TEST_F)
@@ -495,6 +495,20 @@ def main() -> int:
     git(cfgd, "config", "blame.ignoreRevsFile", ignore)
     check("the clone's own blame.ignoreRevsFile does not change what blame attributes",
           rh.prove(cfgd, rh.Candidate("o/r", b3, h3, ok3, "fixed-after"), TEST_CMD, 30).blamed == {h3: 3})
+
+    # patience and myers attribute a repeated line differently: a clone's own setting must not move the blame.
+    algo = os.path.join(tmp, "algo")
+    os.makedirs(algo)
+    git(algo, "init", "-q", "-b", "main")
+    a0 = commit(algo, "base", f_py="x\ny\nz\nx\ny\nz\n")
+    a1 = commit(algo, "head", f_py="x\ny\nz\nq\nx\ny\nz\nx\ny\nz\n")
+    a_fix = commit(algo, "fix", f_py="x\ny\nz\nq\nx\ny\nz\nx\ny\nZ\n")
+    seen = {}
+    for name in ("myers", "patience"):
+        git(algo, "config", "diff.algorithm", name)
+        seen[name] = rh.blame_commits(algo, a_fix + "^", "f.py", 1, 10)
+    check("a clone's diff.algorithm does not change what blame attributes", seen["myers"] == seen["patience"], seen)
+    del a0, a1
 
     # --- F2: a pin's recorded proof is read strictly.
     for label, change in (("a boolean fix exit", {"fix_exit": False}), ("a string head exit", {"head_exit": "no"}),

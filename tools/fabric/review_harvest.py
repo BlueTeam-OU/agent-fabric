@@ -122,6 +122,11 @@ def git(repo: str, *args: str, env: dict[str, str] | None = None, ok: tuple[int,
     return done.returncode if want_status else done.stdout
 
 
+# The diff and blame settings a clone's own .git/config could change: blame and diff must pick the same lines on every
+# host (a blame under patience attributed a line the myers one puts before base).
+DIFF_PINS = ("-c", "diff.algorithm=myers", "-c", "diff.indentHeuristic=true", "-c", "diff.interHunkContext=0")
+
+
 def _path(raw: bytes) -> str:
     return os.fsdecode(raw)
 
@@ -152,8 +157,8 @@ def changed_files(repo: str, parent: str, fix: str) -> list[tuple[str, str]]:
 
 def old_ranges(repo: str, parent: str, fix: str, path: str) -> list[tuple[int, int]]:
     """The old-side line ranges (first, count) the fix removes or rewrites in one file; a hunk that only adds has none."""
-    diff = git(repo, "diff", "-U0", "--no-renames", "--no-color", "--text", "--no-ext-diff", "--no-textconv",
-              "--diff-algorithm=myers", parent, fix, "--", path)
+    diff = git(repo, *DIFF_PINS, "diff", "-U0", "--no-renames", "--no-color", "--text", "--no-ext-diff", "--no-textconv",
+              parent, fix, "--", path)
     ranges = []
     for line in diff.decode("utf-8", "surrogateescape").split("\n"):
         m = HUNK.match(line)
@@ -165,7 +170,7 @@ def old_ranges(repo: str, parent: str, fix: str, path: str) -> list[tuple[int, i
 
 
 def blame_commits(repo: str, parent: str, path: str, first: int, count: int) -> list[str]:
-    out = git(repo, "blame", "--ignore-revs-file=", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
+    out = git(repo, *DIFF_PINS, "blame", "--ignore-revs-file=", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
     # Porcelain gives every line its own `sha orig final` header; only the first line of a run adds the run's length
     # to it. Counting headers, not summing that length, is what keeps a run of N lines at N (a sum answered 2N-1).
     shas = [m.group(1) for line in out.decode("utf-8", "surrogateescape").split("\n") if (m := BLAME_HEADER.match(line))]
