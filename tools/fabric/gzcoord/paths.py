@@ -75,13 +75,11 @@ def load_by_path(name: str, file: str) -> ModuleType:
 
 
 def fabric_root() -> str:
-    """AGENT_FABRIC_ROOT when set (a test, a fixture, a session that
-    exported it), else the checkout this code is in — the engine's tree.
-    The roles, the catalogue and the projects' integrations are read under
-    operator_root(). Set but
-    empty is set, as `??` read it in paths.mjs: the port keeps what the
-    Node did, and an empty root names nothing found."""
-    return roots.engine_root(empty_is_set=True)
+    """The checkout this code is in, the engine's tree: roots.engine_root(), which no longer reads AGENT_FABRIC_ROOT
+    (agent-fabric ADR-045 §5 rule 1, A 2026-12-31), so neither does this. A test that needs another engine patches this
+    function or runs a copy of the code. The roles, the catalogue and the projects' integrations are read under
+    operator_root()."""
+    return roots.engine_root()
 
 
 def operator_root() -> str:

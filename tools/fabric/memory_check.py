@@ -176,13 +176,14 @@ def on_move_list(path: str) -> bool:
     return True
 
 
-def engine_of(corpus: str, tree: str, environ=None) -> str | None:
+def engine_of(corpus: str, tree: str, environ=None, *, engine: str | None = None) -> str | None:
     """The engine's checkout when `corpus` is the memory/ of the operator's own repository `tree`, outside the engine
     (roots.operator_root(): AGENT_FABRIC_OPERATOR, else the login's clone since step D of docs/split/move-plan.md),
     else None: the tree holds the paths it is asked about. An operator inside the engine (operator/) or the engine
-    itself is one tree."""
+    itself is one tree. `engine` names another engine tree (an assemble run's --fabric, a fixture's copy); without it,
+    this code's own: the environment no longer picks it (agent-fabric ADR-045 §5 rule 1, A 2026-12-31)."""
     environ = os.environ if environ is None else environ
-    engine = os.path.realpath(roots.engine_root(environ))
+    engine = os.path.realpath(roots.engine_root() if engine is None else engine)
     operator = os.path.realpath(tree)
     # The operator's own project memory (<operator>/.agent-fabric/memory) records the operator project's paths, in its own tree.
     if os.path.basename(os.path.abspath(corpus)) != "memory" or os.path.realpath(os.path.dirname(os.path.abspath(corpus))) != operator:
