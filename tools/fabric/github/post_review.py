@@ -585,7 +585,7 @@ def machinery_refusal(root: str, repo: str, pr: str, marker: review_coverage.Mar
     retry = "; if the PR changes none of it, post again once GitHub lists its files" if listed is None else ""
     return (f"PR #{pr} {why}, and {problem}. Under {MACHINERY_RULE} such a review counts only when a clean commit "
             "of the default branch rendered it: render the brief again from a clean control plane at main "
-            "(AGENT_FABRIC_ROOT its main checkout, on origin's default branch, no machinery path changed), review "
+            "(its own fabric-review, on origin's default branch, no machinery path changed), review "
             f"that, and post its report{retry}")
 
 

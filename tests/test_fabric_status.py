@@ -483,8 +483,14 @@ def main() -> int:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = status.main([])
-            check("main() exports AGENT_FABRIC_ROOT for the modules it loads, when unset",
-                  rc == 0 and os.environ.get("AGENT_FABRIC_ROOT") == status.ROOT and buf.getvalue().startswith("agent        "))
+            # identity.py's FABRIC_ROOT is the checkout it is in and reads no variable (ADR-045 §5 rule 1), so
+            # main() has nothing to export for the modules it loads, and an export would only reach its children.
+            check("main() leaves AGENT_FABRIC_ROOT unset",
+                  rc == 0 and "AGENT_FABRIC_ROOT" not in os.environ and buf.getvalue().startswith("agent        "))
+            os.environ["AGENT_FABRIC_ROOT"] = os.path.join(sb, "another-engine")
+            identity_root = status.load("fabric_identity", os.path.join(HERE, "runtime", "identity.py")).FABRIC_ROOT
+            check("…and the identity module it loads takes the checkout as its root, whatever the variable names",
+                  identity_root == os.path.realpath(HERE))
         finally:
             os.environ.clear()
             os.environ.update(saved_env)

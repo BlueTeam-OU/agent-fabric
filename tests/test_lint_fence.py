@@ -138,17 +138,15 @@ IMPORT_HOMES = {
 # roots.engine_root() behind FABRIC_ROOT), keyed by the importer and the path's source text (a name's assignment; a
 # helper's whole call): the file it lands on in this checkout, which is walked as any load is, and why that file.
 BY_PATH_LOADS = {
-    ("runtime/identity.py", "os.path.join(FABRIC_ROOT, 'tools', 'fabric', 'workingcopy.py')"):
-        ("tools/fabric/workingcopy.py", "FABRIC_ROOT is $AGENT_FABRIC_ROOT, else this checkout"),
     ("tools/fabric/layout.py", "os.path.join(FABRIC_ROOT, 'runtime', 'identity.py')"):
-        ("runtime/identity.py", "FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
+        ("runtime/identity.py", "FABRIC_ROOT is roots.engine_root(), this checkout"),
     ("tools/fabric/layout.py", "os.path.join(FABRIC_ROOT, 'tools', 'fabric', 'workingcopy.py')"):
-        ("tools/fabric/workingcopy.py", "FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
+        ("tools/fabric/workingcopy.py", "FABRIC_ROOT is roots.engine_root(), this checkout"),
     ("tools/fabric/lint_rules/schema.py", "os.path.join(root, 'tools', 'fabric', 'routing.py')"):
         ("tools/fabric/routing.py", "availability_findings() judges the tree lint is given, this checkout's when lint "
                                     "judges itself"),
     ("tools/fabric/role.py", "_load('fabric_identity', os.path.join(layout.FABRIC_ROOT, 'runtime', 'identity.py'))"):
-        ("runtime/identity.py", "layout.FABRIC_ROOT is roots.engine_root(): $AGENT_FABRIC_ROOT, else this checkout"),
+        ("runtime/identity.py", "layout.FABRIC_ROOT is roots.engine_root(), this checkout"),
     ("tools/fabric/routing.py", "os.path.join(root or FABRIC_ROOT, 'runtime', 'identity.py')"):
         ("runtime/identity.py", "_whose() and local_override_path() take the tree they are given (--fabric), else "
                                 "FABRIC_ROOT, roots.engine_root()"),

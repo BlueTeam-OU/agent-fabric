@@ -45,8 +45,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             same column a --model or --fallback-model the provider would
             refuse is dropped too, said in one line; a valid one stays.
   stdin     never read; the session inherits it.
-  env       AGENT_FABRIC_ROOT (defaults to the repository this file is in),
-            AGENT_FABRIC_STATE_DIR (identity.py), AGENT_FABRIC_ALLOW_STALE,
+  env       AGENT_FABRIC_STATE_DIR (identity.py), AGENT_FABRIC_ALLOW_STALE,
             AGENT_FABRIC_PULLED, AGENT_FABRIC_RESTART_WAIT_S,
             AGENT_FABRIC_LAUNCH_TMPDIR (the TMPDIR the launcher itself assigned, which
             a restart inherits and still prunes; any other value is the account's own),
@@ -527,7 +526,7 @@ def relaunch_args(args: list[str], fabric_root: str) -> list[str]:
                 f"for {was}'s models: {' '.join(dropped)}")
         return out
     try:
-        routing = load_routing(f"{fabric_root}/tools/fabric/routing.py", fabric_root)
+        routing = load_routing(f"{fabric_root}/tools/fabric/routing.py")
         out, dropped = foreign_model_options(out, parse_argv(out)[1], routing)
     except Exception as exc:  # noqa: BLE001 — the relaunch's own resolve refuses what it cannot read, in its own words
         say(f"launch: could not judge the replayed models ({type(exc).__name__}); keeping the arguments' own.")
@@ -815,7 +814,7 @@ def launch(argv: list[str]) -> int:
     routing_provider = "anthropic" if provider == "gateway" else provider
 
     env = os.environ
-    fabric_root = roots.engine_root(env)
+    fabric_root = roots.engine_root()
     identity = f"{fabric_root}/runtime/identity.py"
     routing_path = f"{fabric_root}/tools/fabric/routing.py"
     capabilities = f"{fabric_root}/routing/capabilities.json"
@@ -842,7 +841,7 @@ def launch(argv: list[str]) -> int:
 
     # ── who is launching ────────────────────────────────────────────────
     if not os.path.isfile(identity):
-        die(f"{identity} is missing — is AGENT_FABRIC_ROOT right?")
+        die(f"{identity} is missing — the checkout this launcher is in is incomplete")
     r = helper([sys.executable, identity, "--json", "--cwd", cwd])
     try:
         context = json.loads(r.stdout) if r is not None and r.returncode == 0 else None
@@ -875,7 +874,7 @@ def launch(argv: list[str]) -> int:
 
     # ── resolve ─────────────────────────────────────────────────────────
     try:
-        routing = load_routing(routing_path, fabric_root)
+        routing = load_routing(routing_path)
     except Exception:
         traceback.print_exc()
         die("could not resolve the profile (see the message above).")
