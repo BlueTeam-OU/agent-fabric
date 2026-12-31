@@ -20,11 +20,11 @@ import time
 
 import instance_fixtures  # noqa: E402 — tests/, this script's own directory
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-TOOL = os.path.join(ROOT, "tools", "fabric", "model_profile.py")
 
 
 class Fixture:
@@ -32,49 +32,44 @@ class Fixture:
         self.state = os.path.join(tmp, "state")
         self.claude = os.path.join(tmp, "claude")
         os.makedirs(self.claude)
-        # The real tree, except that the operator half of routing (the
-        # profiles overlay and the review grade) is the fixture's, never the
-        # live files: its roles/agents layers are empty (one of the live ones
-        # may name the login running this suite; the cases assert what the
-        # defaults and the local layer resolve to) and a checkout without
-        # its instance data (tests/stripped_run.py) passes too.
-        # runtime/claude-code is copied, not linked: the installer finds its
-        # root by readlink -f on itself, so through a link it would resolve
-        # from the real routing. .git is left out, so git at the fixture root
-        # finds no repository; the linked subtrees still resolve into the
-        # clone, so no case may run git inside them.
-        root = os.path.join(tmp, "fabric")
-        os.makedirs(os.path.join(root, "runtime"))
-        for name in os.listdir(ROOT):
-            if name not in ("routing", "runtime", "operator", ".git"):
-                os.symlink(os.path.join(ROOT, name), os.path.join(root, name))
-        for name in os.listdir(os.path.join(ROOT, "runtime")):
-            if name != "claude-code":
-                os.symlink(os.path.join(ROOT, "runtime", name), os.path.join(root, "runtime", name))
-        shutil.copytree(os.path.join(ROOT, "runtime", "claude-code"), os.path.join(root, "runtime", "claude-code"),
-                        ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(os.path.join(ROOT, "routing"), os.path.join(root, "routing"),
-                        ignore=shutil.ignore_patterns(*instance_fixtures.ROUTING_OPERATOR_IGNORE))
+        # A copy of this checkout's code, run from the copy (ADR-045 §5 rule 1:
+        # the engine root is the code's own checkout), except that the
+        # operator half of routing (the profiles overlay and the review grade)
+        # is the fixture's, never the live files: its roles/agents layers are
+        # empty (one of the live ones may name the login running this suite;
+        # the cases assert what the defaults and the local layer resolve to)
+        # and a checkout without its instance data (tests/stripped_run.py)
+        # passes too. The copy has no .git, so git at the fixture root finds
+        # no repository.
+        root = engine_copy(os.path.join(tmp, "fabric"), only=("tools/", "runtime/", "routing/", "bin/"))
+        for name in instance_fixtures.ROUTING_OPERATOR_IGNORE:
+            path = os.path.join(root, "routing", name)
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            elif os.path.lexists(path):
+                os.remove(path)
         # Classes that differ, so a case can tell which one answered: the
         # committed column has two models and one level for five classes.
         for name in ("capabilities.json", "effort.json"):
             shutil.copy2(os.path.join(HERE, "fixtures", "routing-distinct", name), os.path.join(root, "routing", name))
-        # The grade and overlay are read under operator/ (roots.routing_policy), so the fixture's own operator
-        # half, not a link to the checkout's.
-        os.makedirs(os.path.join(root, "operator", "routing"))
-        instance_fixtures.write_routing_overlay(os.path.join(root, "operator", "routing"))
-        self.env = {**os.environ, "AGENT_FABRIC_ROOT": root, "AGENT_FABRIC_OPERATOR": os.path.join(root, "operator"),
+        # The grade and overlay are read from the operator tree (roots.routing_policy): the fixture's own.
+        operator = os.path.join(tmp, "operator")
+        os.makedirs(os.path.join(operator, "routing"))
+        instance_fixtures.write_routing_overlay(os.path.join(operator, "routing"))
+        self.root = root
+        self.tool = os.path.join(root, "tools", "fabric", "model_profile.py")
+        self.env = {**os.environ, "AGENT_FABRIC_OPERATOR": operator,
                     "AGENT_FABRIC_STATE_DIR": self.state,
                     "CLAUDE_CONFIG_DIR": self.claude,
                     # No managed file: this host's names a snapshot the agent files would be routed from.
                     "AGENT_FABRIC_MANAGED_ETC": os.path.join(root, "no-managed-etc")}
         self.env.pop("AGENT_FABRIC_LAUNCH_PROVIDER", None)  # an unlaunched session, whatever the runner is
-        self.login = subprocess.run([sys.executable, os.path.join(ROOT, "runtime", "identity.py")],
+        self.login = subprocess.run([sys.executable, os.path.join(root, "runtime", "identity.py")],
                                     capture_output=True, text=True, env=self.env).stdout.strip() or os.getlogin()
         self.local = os.path.join(self.state, "agents", self.login, "model-profile.local.json")
 
     def run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True, env=self.env)
+        return subprocess.run([sys.executable, self.tool, *args], capture_output=True, text=True, env=self.env)
 
     def read(self) -> dict:
         return json.load(open(self.local, encoding="utf-8")) if os.path.exists(self.local) else {}
@@ -312,7 +307,7 @@ def test_a_write_waits_for_the_agent_lock(f: Fixture) -> None:
     fd = os.open(os.path.join(lock_dir, ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        proc = subprocess.Popen([sys.executable, TOOL, "set", "--provider", "anthropic", "code-high", "claude-opus-5[1m]"],
+        proc = subprocess.Popen([sys.executable, f.tool, "set", "--provider", "anthropic", "code-high", "claude-opus-5[1m]"],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=f.env)
         time.sleep(1.5)
         assert proc.poll() is None and not os.path.exists(f.local), "set wrote while another process held the lock"
@@ -338,7 +333,7 @@ def test_the_codex_engine_column_lists_and_sets_review_only(f: Fixture) -> None:
     listed beside the launch paths with its source, has no session, takes
     code-review and its level only, is gated by the review grade, and
     touches no agent file: Codex reads it at its next run."""
-    fixture_routing = os.path.join(f.env["AGENT_FABRIC_ROOT"], "routing")
+    fixture_routing = os.path.join(f.root, "routing")
     for name, key in (("capabilities.json", "providers"), ("effort.json", "providers")):
         live = json.load(open(os.path.join(ROOT, "routing", name), encoding="utf-8"))
         path = os.path.join(fixture_routing, name)

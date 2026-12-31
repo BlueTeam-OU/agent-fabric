@@ -18,10 +18,10 @@ import subprocess
 import sys
 import tempfile
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SHIM = os.path.join(HERE, "bin", "fabric-watch")
 TITLE = "j9 deploy \x1b]0;pwned\x07 then \x1b[2J and \u2028 done"
 
 
@@ -42,6 +42,9 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="test_fabric_watch.") as tmp:
         root, home = os.path.join(tmp, "fabric"), os.path.join(tmp, "home")
+        # The fixture fabric is a copy of the code, run from its own bin/fabric-watch: the engine whose bin/ the
+        # blocks run is the code's own checkout (ADR-045 §5 rule 1). Its other commands are the stubs below.
+        engine_copy(root, only=("bin/fabric-watch", "tools/fabric/", "runtime/"))
         status = {"agent": "pd-x", "role": "python-dev", "api": {"session_model": "model-9"}, "session_effort": {"reported": "high"},
                   "engines": {"openai code-review": "gpt-x (from capabilities.providers.openai) effort high"}}
         jobs = [{"id": "j9", "state": "queued", "priority": "normal", "title": TITLE, "blocked_on": None}]
@@ -53,7 +56,7 @@ def main() -> int:
             '  *) echo "#7 pd-x (me) commits=3 in ${PWD##*/}" ;;\nesac\n')
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AGENT_FABRIC_", "GITHUB_", "GIT_"))
                and k != "CLAUDECODE"}
-        env.update(HOME=home, AGENT_FABRIC_ROOT=root, AGENT_FABRIC_PYTHON=sys.executable,
+        env.update(HOME=home, AGENT_FABRIC_PYTHON=sys.executable,
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         origins = {"ssh-wc": "git@github.com:o/a.git", "https-wc": "https://github.com/o/b",
                    "ssh-wc2": "https://github.com/O/A.git/",
@@ -66,7 +69,7 @@ def main() -> int:
         os.makedirs(f"{home}/projects/not-a-clone")
 
         def run(*args: str, **extra: str) -> subprocess.CompletedProcess:
-            return subprocess.run(["bash", SHIM, *args], env={**env, **extra}, stdin=subprocess.DEVNULL,
+            return subprocess.run(["bash", os.path.join(root, "bin", "fabric-watch"), *args], env={**env, **extra}, stdin=subprocess.DEVNULL,
                                   capture_output=True, timeout=120)
 
         r = run("--once")
