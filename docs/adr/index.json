@@ -459,7 +459,7 @@
       "date": "2026-10-08",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 15
+      "amendments": 17
     },
     {
       "number": "046",
@@ -749,7 +749,7 @@
       "date": "2026-12-13",
       "pillar": "P3",
       "class": "engine",
-      "amendments": 2
+      "amendments": 4
     },
     {
       "number": "075",
@@ -759,7 +759,7 @@
       "date": "2026-12-20",
       "pillar": "P1",
       "class": "engine",
-      "amendments": 2
+      "amendments": 3
     }
   ]
 }

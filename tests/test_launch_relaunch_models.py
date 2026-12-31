@@ -79,7 +79,7 @@ def main() -> int:
     out, said = relaunch(["--provider", "anthropic", "--model", GLM, "--model", "opus"])
     check("each occurrence on its own value: the foreign one goes, the valid one stays",
           out == ["--provider", "anthropic", "--model", "opus"], out)
-    real_load, launch.load_routing = launch.load_routing, lambda path, root: object()
+    real_load, launch.load_routing = launch.load_routing, lambda path: object()
     try:
         out, said = relaunch(["--provider", "anthropic", "--model", "claude-sonnet-5"])
     finally:

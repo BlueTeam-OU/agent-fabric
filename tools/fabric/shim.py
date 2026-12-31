@@ -84,7 +84,7 @@ import roots  # noqa: E402
 # compatibility delta on OpenRouter, the same for every operator — a
 # routing default, beside routing/shims.json, which tools/fabric/routing.py
 # reads from the engine root too; an operator's choice of models is
-# routing/profiles.json. So the engine root (AGENT_FABRIC_ROOT, else this
+# routing/profiles.json. So the engine root (this
 # checkout), never the operator's tree.
 SHIMS_DIR = os.path.join(roots.engine_root(), "routing", "shims")
 API = "https://openrouter.ai/api/v1"

@@ -109,8 +109,8 @@ def verdict(run: Run, anchor: str, path: str, meta: dict[str, Any], history: Any
     tree, own = corpus_of(run, path)
     if tree is None:
         return UNKNOWN[0]
-    # The run's own engine (--fabric names it and exports no AGENT_FABRIC_ROOT), not the checkout the code runs from.
-    engine = memory_check.engine_of(corpus_path(run, path), tree, {**os.environ, "AGENT_FABRIC_ROOT": layout.FABRIC_ROOT})
+    # The run's own engine (--fabric names it), not the checkout the code runs from.
+    engine = memory_check.engine_of(corpus_path(run, path), tree, engine=layout.FABRIC_ROOT)
     project, anchor_path, _ = anchors.split(anchor)
     # A bare anchor is the corpus's own project's (a project corpus has no other origin to look in), so only a named one
     # can be in a checkout the caller was told of: --working-copy PROJECT=DIR, as lint is told.

@@ -67,8 +67,7 @@ class Tree(unittest.TestCase):
         write(os.path.join(self.op, "policies", "signing.json"), json.dumps({
             "default": {"format": "ssh", "since": None}, "repositories": {REPO: {"since": "abc123"}}}))
         write(os.path.join(self.op, "projects", "fix", "integration", "gh", "arm.json"), json.dumps({"boundary": {"paths": "^x/"}}))
-        env = mock.patch.dict(os.environ, {"AGENT_FABRIC_STATE_DIR": self.state, "AGENT_FABRIC_OPERATOR": self.op,
-                                           "AGENT_FABRIC_ROOT": self.eng})
+        env = mock.patch.dict(os.environ, {"AGENT_FABRIC_STATE_DIR": self.state, "AGENT_FABRIC_OPERATOR": self.op})
         env.start()
         self.addCleanup(env.stop)
 

@@ -62,7 +62,7 @@ def main() -> int:
             os.makedirs(h)
             os.makedirs(g, mode=0o700)
             return {**{k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("GIT_")},
-                    "HOME": h, "GNUPGHOME": g, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric,
+                    "HOME": h, "GNUPGHOME": g, "AGENT_FABRIC_OPERATOR": fabric,
                     "AGENT_FABRIC_SECRET_STORE": os.path.join(h, "store"),
                     "GIT_CONFIG_GLOBAL": os.path.join(h, ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
 

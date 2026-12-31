@@ -7,7 +7,9 @@ files of the shape the assembler writes (tools/fabric/assemble.py:
 The CLI under test is the path in $QUERY_CLI, default bin/fabric-query, so
 one file runs against the shim and against the bash it replaced. The tool
 reads the corpus under the exported AGENT_FABRIC_OPERATOR; the cases export
-<root>/operator/memory/.
+<root>/operator/memory/. "This checkout" is the engine the CLI runs from
+(agent-fabric ADR-045 §5 rule 1, A 2026-12-31), so each fixture root is a copy
+of the code (tests/engine_copy.py) and the case runs the copy's own CLI.
 
 Exit codes: 0 all assertions passed, 1 one or more failed."""
 from __future__ import annotations
@@ -18,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
@@ -30,6 +33,7 @@ if not os.path.isfile(CLI):
 
 T = tempfile.mkdtemp(prefix="test_query_cli.")
 ROOT = f"{T}/root"      # basename "root" labels its own roles
+BARE = f"{T}/bare"      # an engine with no crossref of its own
 WC_A = f"{T}/wc-a"      # AGENT_FABRIC_WORKING_COPY
 WC_B = f"{T}/wc-b"      # AGENT_FABRIC_WORKING_COPIES
 WC_C = f"{T}/wc-c"      # named by the binding
@@ -75,22 +79,21 @@ def clean_env() -> dict[str, str]:
     return e
 
 
-def run(*args: str, **env: str) -> None:
-    """The CLI under a clean environment plus env; sets rc, out, err."""
+def run(*args: str, engine: str = ROOT, **env: str) -> None:
+    """The CLI of the engine copy `engine` under a clean environment plus env; sets rc, out, err."""
     global rc, out, err
     e = clean_env()
     e.update(env)
     # The tools no longer fall back to <root>/operator; a fixture root names its operator.
-    if "AGENT_FABRIC_ROOT" in e:
-        e.setdefault("AGENT_FABRIC_OPERATOR", os.path.join(e["AGENT_FABRIC_ROOT"], "operator"))
-    p = subprocess.run([CLI, *args], env=e, capture_output=True, timeout=60)
+    e.setdefault("AGENT_FABRIC_OPERATOR", os.path.join(engine, "operator"))
+    p = subprocess.run([os.path.join(engine, "bin", os.path.basename(CLI)), *args], env=e, capture_output=True, timeout=60)
     rc = p.returncode
     out = p.stdout.decode("utf-8", "surrogateescape")
     err = p.stderr.decode("utf-8", "surrogateescape")
 
 
 def full(**more: str) -> dict[str, str]:
-    e = dict(AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_STATE_DIR=STATE_ROOT, AGENT_FABRIC_WORKING_COPY=WC_A,
+    e = dict(AGENT_FABRIC_STATE_DIR=STATE_ROOT, AGENT_FABRIC_WORKING_COPY=WC_A,
              AGENT_FABRIC_WORKING_COPIES=f"{WC_B}::{T}/nonexistent: :{WC_A}")
     e.update(more)
     return e
@@ -145,18 +148,18 @@ def mem(engine: str) -> str:
     return roots.memory_dir(root=os.path.join(engine, "operator"), environ={})
 
 
-def resolver(root: str) -> None:
-    """identity.resolve_context, which query asks for the binding, loads the working-copy resolver from the root it serves."""
-    os.makedirs(f"{root}/tools/fabric")
-    for module in ("workingcopy.py", "roots.py"):
-        shutil.copy(f"{HERE}/tools/fabric/{module}", f"{root}/tools/fabric/{module}")
+def engine(root: str) -> None:
+    """A copy of the code the CLI runs (query.py, and identity with the working-copy resolver it loads from its own
+    tree), with the CLI under test in its bin/: none of this checkout's .agent-fabric/memory comes with it."""
+    engine_copy(root, only=("tools/fabric/", "runtime/", "bin/"))
+    shutil.copy2(CLI, os.path.join(root, "bin"))
 
 
 def fixtures() -> None:
     os.makedirs(STATE)
     os.makedirs(HOME)
     os.makedirs(f"{mem(ROOT)}")
-    resolver(ROOT)
+    engine(ROOT)
     put(f"{mem(ROOT)}/domains/devrole/a.md", "a")
     put(f"{mem(ROOT)}/domains/devrole/b.md", "b")
     put(f"{mem(ROOT)}/domains/devrole/INDEX.md", "index")
@@ -240,7 +243,7 @@ def main() -> int:
                   + head_("legacyproj/devrole") + hit("ADR-054", 2, "lesson:a, solution:b") + hit("ADR-0541", 0, "lesson:c")
                   + head_("wc-a/devrole") + hit("ADR-054", 1, "lesson:z"))
     nocorpus = f"query: no corpus at {mem(T + '/empty')}\n"
-    bare = dict(AGENT_FABRIC_ROOT=f"{T}/bare", AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
+    bare = dict(engine=BARE, AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
     nothing = lambda what: f"nothing in the corpus cites {what}\n"  # noqa: E731
 
     print("query: the help")
@@ -255,13 +258,13 @@ def main() -> int:
     expect("help ignores what follows it", 0, HELP, "")
 
     print("query: a corpus that is missing")
-    run("adr", "ADR-054", AGENT_FABRIC_ROOT=f"{T}/empty")
+    engine(BARE)
+    run("adr", "ADR-054", engine=BARE, AGENT_FABRIC_OPERATOR=f"{T}/empty/operator")
     expect("no corpus: exit 2, said", 2, "", nocorpus)
     # The corpus is checked before the command is read: even the help needs it.
-    run("--help", AGENT_FABRIC_ROOT=f"{T}/empty")
+    run("--help", engine=BARE, AGENT_FABRIC_OPERATOR=f"{T}/empty/operator")
     expect("no corpus: the help does not get past it", 2, "", nocorpus)
-    os.makedirs(mem(f"{T}/bare"))
-    resolver(f"{T}/bare")
+    os.makedirs(mem(BARE))
     run("roles", **bare)
     expect("a corpus with no crossref: the header only", 0, "project/role                 project  domain   citations\n", "")
     run("adr", "ADR-054", **bare)
@@ -292,7 +295,7 @@ def main() -> int:
     expect("an exact key only the one", 0, head_("legacyproj/devrole") + hit("ADR-0541", 0, "lesson:c"), "")
     run("adr", "ADR-999", **full())
     expect("no hit", 0, nothing("ADR-999"), "")
-    run("adr", "ADR-054", AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
+    run("adr", "ADR-054", AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
     expect("this checkout and legacy memory alone, with no working copy and no binding", 0,
            head_("root/fabric-coordinator") + hit("ADR-054", 2, "lesson:one")
            + head_("legacyproj/devrole") + hit("ADR-054", 2, "lesson:a, solution:b") + hit("ADR-0541", 0, "lesson:c"), "")
@@ -436,20 +439,20 @@ def main() -> int:
     run("adr", "ADR-054", **full())
     expect("a binding with no working copy", 0, adr054_all, "")
     os.remove(f"{STATE}/binding.json")
-    run("adr", "ADR-002", AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_STATE_DIR=STATE_ROOT, AGENT_FABRIC_WORKING_COPIES="")
+    run("adr", "ADR-002", AGENT_FABRIC_STATE_DIR=STATE_ROOT, AGENT_FABRIC_WORKING_COPIES="")
     expect("no binding file, no working copy: wc-c is not seen", 0, nothing("ADR-002"), "")
     # The state directory when AGENT_FABRIC_STATE_DIR is unset: XDG_STATE_HOME, then HOME.
     wc_c_ops = head_("wc-c/ops") + hit("ADR-002", 1, "lesson:found")
     binding = json.dumps({"working_copy": WC_C}) + "\n"
     put(f"{T}/xdg/agent-fabric/agents/{LOGIN}/binding.json", binding)
-    run("adr", "ADR-002", AGENT_FABRIC_ROOT=ROOT, XDG_STATE_HOME=f"{T}/xdg")
+    run("adr", "ADR-002", XDG_STATE_HOME=f"{T}/xdg")
     expect("the binding under XDG_STATE_HOME/agent-fabric/agents/<login>", 0, wc_c_ops, "")
     put(f"{HOME}/.local/state/agent-fabric/agents/{LOGIN}/binding.json", binding)
-    run("adr", "ADR-002", AGENT_FABRIC_ROOT=ROOT)
+    run("adr", "ADR-002")
     expect("…and under HOME/.local/state when that is unset too", 0, wc_c_ops, "")
-    run("adr", "ADR-002", AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_WORKING_COPIES=WC_C, AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
+    run("adr", "ADR-002", AGENT_FABRIC_WORKING_COPIES=WC_C, AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
     expect("WORKING_COPIES alone", 0, wc_c_ops, "")
-    run("adr", "ADR-002", AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_WORKING_COPY=WC_C, AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
+    run("adr", "ADR-002", AGENT_FABRIC_WORKING_COPY=WC_C, AGENT_FABRIC_STATE_DIR=f"{T}/nostate")
     expect("WORKING_COPY alone", 0, wc_c_ops, "")
 
     print("query: the root defaults to the script's own checkout")
@@ -476,7 +479,7 @@ def main() -> int:
     p = subprocess.run([cli, "roles"], env=e, capture_output=True, timeout=60)
     got, errs = p.stdout.decode("utf-8", "surrogateescape"), p.stderr.decode("utf-8", "surrogateescape")
     lines = got.split("\n")
-    check("without AGENT_FABRIC_ROOT: the operator's memory/ is the corpus",
+    check("the CLI run from its own copy: the operator's memory/ is the corpus",
           p.returncode == 0 and lines[0] == "project/role                 project  domain   citations"
           and lines[1].startswith("fixtureproj/fixturerole") and lines[2:] == [""], f"rc={p.returncode} {got!r} {errs}")
 

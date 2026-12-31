@@ -1390,6 +1390,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-25 — rules 7, 9: the deploy key's read is a job of its own, `authority`, which runs none of the branch's code (a secret a job references is the whole job's; InterWeave#956 F1 shape); ci-ok needs it.
 - A 2026-12-28 — rule 9: the marker is set by the CI probes and by tests/stripped_run.py's ci_env for every file it runs, not by a probe alone.
 - A 2026-12-30 — rule 8: each distribution first moves engine-ref forward to a commit on the engine's origin/main, by a one-file operator PR under the class engine-pin (no owner word, review kept), judged by the operator's CI before the merge; rollback is a revert; a pin off origin/main holds the engine.
+- A 2026-12-31 — rule 8: the pin is read from the operator checkout's origin/main as last fetched, on any branch, never its HEAD; a local branch, an unpushed commit or the working tree is no pin; commits but no origin/main is refused.
+- A 2026-12-31 — rule 1's transition ends: engine_root() is the code's own checkout and reads no AGENT_FABRIC_ROOT, nor does identity.py; an engine fixture is a copy of the code or an explicit engine; checkout_root() and sibling_checkout() keep the variable (§5 rule 1).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1397,7 +1399,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   authority guard, narrow, step D, engine pin, engine-ref,
   fabric-ref, engine-pin, pin move,
   operator checks elsewhere,
-  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
+  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE, AGENT_FABRIC_ROOT,
+  engine root, transition end.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
 
@@ -2000,16 +2003,19 @@ its record disagree, the record wins. Look it up, never read it whole:
   edge-hosting's; one holder per project, `platform-ops-<project>` (§5 rule 1).
 - A platform host is reached, not placed: no registry row, nothing of
   the fabric on it (§5 rule 2).
-- One key per platform host, made in the holder's account, at rest only
-  under the owner's off-node passphrase, never in its store or `fabric-secrets
-  sync`; used from a memory-only key agent (§5 rule 3; gzapp's ADR-044 r13).
-- Production is a fence: its key, and the hypervisor account's
-  credential, are unlocked only for work an owner's word names, with a
+- One key per platform host, made in the holder's account, under the
+  owner's off-node passphrase, never in its store; used from a memory-only
+  key agent. A volume key or the hypervisor credential is held opened in a
+  kernel keyring entry, never its passphrase (§5 rule 3).
+- Production is a fence: its key, its volume key and the hypervisor
+  account's credential (one copy excepted, rule 7), are unlocked only for work an
+  owner's word names, with a
   lifetime, then removed; the host's operator and the coordinator reach
   them in that window (§5 rule 4).
 - The host a key or the credential is unlocked on (the agents' host;
-  develop-qzapp for devex-tooling's token) has no unencrypted swap and
-  stores no core dump first, read back (§5 rule 5).
+  develop-qzapp for devex-tooling's token) has no unencrypted swap, stores
+  no core dump and cannot hibernate first, read back; devex-tooling's copy is excepted
+  until develop-qzapp passes (§5 rule 5).
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a
   way into a guest, and reaches what its effective permissions on the
@@ -2020,7 +2026,16 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-14 — a platform host's keys are pinned in the holder's own
   `known_hosts.platform` from a read on the host, `UpdateHostKeys no`, a
   changed key refused (rule 2).
-- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
+- A 2026-12-30 — the hypervisor account cannot be scoped; rule 7 and the
+  fence hold its reach. Its token has two holders, not rotated; each
+  copy is under rule 3 but devex-tooling's, in its store outside the
+  fence until its host passes rule 5. A guest memory snapshot or suspend
+  is open (rule 7).
+- A 2026-12-31 — a secret that is no ssh key rests in a file per secret
+  under a distinct fence passphrase, typed at the holder's terminal only;
+  the opened secret is held in a revocable keyring entry, readable by the
+  login while held; rule 5 adds hibernation and a keyring read-back (rules 3, 4, 5).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
 
 ### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)
 
@@ -2048,4 +2063,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   texts in the project's checkout before the pointer too; no checkout
   named, none holding the pointer, or a shallow one writes nothing for
   that project (§5 rule 7).
+- A 2026-12-30 — the undo guard also compares by the sentence (a list
+  item's too), table row and code line: a claim that brings back one a section
+  held and no longer holds is held, its memory recorded obsolete;
+  `merge_target` is the escape (§5 rule 7).
 - Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.
