@@ -269,6 +269,7 @@ def main() -> int:
     t.check("a channel prompt with leading whitespace is blocked", r.rc == 0 and '"block"' in r.out, f"{r.rc} {r.out!r}")
     silent("plan mode + typed prompt is silent", fire("UserPromptSubmit", "plan", prompt="please plan the change"))
     silent("a typed prompt that only mentions the tag later is silent", fire("UserPromptSubmit", "plan", prompt="see " + bell))
+    silent("a channel tag from another source is silent", fire("UserPromptSubmit", "plan", prompt=bell.replace("interweave:interweave", "other:x")))
     silent("a prompt that is no string is silent", fire("UserPromptSubmit", "plan", prompt=["x"]))
     silent("a prompt-less plan event is silent", fire("UserPromptSubmit", "plan"))
     silent("PreToolUse in plan mode with a channel-shaped prompt field is silent", fire("PreToolUse", "plan", prompt=bell))
