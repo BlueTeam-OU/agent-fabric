@@ -95,8 +95,8 @@ def corpora_of(project: str, fabric_root: str, working_copy: str | None, where: 
     # The tree its paths are relative to: the operator's repository when its memory/ lies outside the engine, whose engine
     # paths memory_check.check then judges in the engine (engine_of); the engine itself otherwise.
     tree = memory_check.tree_of(fabric_memory) or fabric_root
-    # The engine is the tree this run was given, not the one the code runs from (assemble --fabric names it, and exports no AGENT_FABRIC_ROOT).
-    engine = memory_check.engine_of(fabric_memory, tree, {**os.environ, "AGENT_FABRIC_ROOT": fabric_root})
+    # The engine is the tree this run was given, not the one the code runs from (assemble --fabric names it).
+    engine = memory_check.engine_of(fabric_memory, tree, engine=fabric_root)
     out = [Corpus("f", layout.FABRIC_PROJECT_ID, fabric_memory, tree, layout.FABRIC_PROJECT_ID, engine)]
     if working_copy:
         # The fabric's own project has both corpora in one checkout: one label each, or the hints' sources and the

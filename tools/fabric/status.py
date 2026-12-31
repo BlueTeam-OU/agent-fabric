@@ -12,9 +12,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             (including -h and --help) is ignored and prints the human
             report. There is no help text, so none is frozen here.
   stdin     never read.
-  env       AGENT_FABRIC_ROOT (defaults to the repository this file is in,
-            and is exported to the modules it loads — identity.py takes its
-            FABRIC_ROOT from it), AGENT_FABRIC_STATE_DIR (identity.py),
+  env       AGENT_FABRIC_STATE_DIR (identity.py),
             AGENT_FABRIC_HOSTS_REGISTRY, AGENT_FABRIC_FALLBACK_DIR,
             AGENT_FABRIC_MANAGED_ETC (where the managed settings file is, for a
             non-root run; install_agent_files.dispatch_guard_tree),
@@ -1105,9 +1103,6 @@ def render(report, base):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     mode = argv[0] if argv else ""
-    # The bash exported this before any module was loaded: identity.py reads
-    # it at import for its FABRIC_ROOT.
-    os.environ["AGENT_FABRIC_ROOT"] = roots.engine_root()
     report, base = build_report(ROOT)
     text = json.dumps(report, indent=2) + "\n" if mode == "--json" else "".join(line + "\n" for line in render(report, base))
     try:

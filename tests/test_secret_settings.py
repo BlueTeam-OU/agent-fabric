@@ -4,7 +4,9 @@ persona reaches the agent's own repository as ONE signed commit below
 settings/, and nothing is written when the tree or the profile is wrong.
 
 One scratch agent (its own keyring OUTSIDE its home, see test_secret_store),
-a bare remote, a scratch fabric tree holding a copy of identities/schemas/
+a bare remote, a scratch operator tree, and an engine copy (tests/engine_copy.py,
+whose own secret_store.py runs: the schema is read from the checkout the code runs
+from, ADR-045 §5 rule 1) holding a copy of identities/schemas/
 persona-profile.schema.json as of #238 (inline below, so the suite does not
 wait on its merge; the "format": "date" annotation of `accepted` is left out,
 which lint's keyword check refuses in a file of its own). Plain script: ok/FAIL, exit 1 on any."""
@@ -100,6 +102,7 @@ import secret_store  # noqa: E402
 import secretstore.settings as S  # noqa: E402
 from git_env import scrub_process_env  # noqa: E402
 from instance_fixtures import own_instance_tree, write_secrets_instance  # noqa: E402
+from engine_copy import engine_copy  # noqa: E402
 scrub_process_env()
 # Each case names its fixture fabric as AGENT_FABRIC_OPERATOR; a runner's AGENT_FABRIC_OPERATOR_GIT would outrank it.
 own_instance_tree()
@@ -116,9 +119,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         fabric = os.path.join(tmp, "fabric")
         os.makedirs(os.path.join(fabric, "identities", "keys"))
-        os.makedirs(os.path.join(fabric, "identities", "schemas"))
         write_secrets_instance(fabric)
-        schema_dst = os.path.join(fabric, "identities", "schemas", "persona-profile.schema.json")
+        engine = engine_copy(os.path.join(tmp, "engine"), only=("tools/",))
+        tool = os.path.join(engine, "tools", "fabric", "secret_store.py")
+        os.makedirs(os.path.join(engine, "identities", "schemas"))
+        schema_dst = os.path.join(engine, "identities", "schemas", "persona-profile.schema.json")
         schema_bytes = json.dumps(PERSONA_SCHEMA).encode()
         with open(schema_dst, "wb") as fh:
             fh.write(schema_bytes)
@@ -126,7 +131,7 @@ def main() -> int:
         os.makedirs(home)
         os.makedirs(gnupg, mode=0o700)
         env = {**{k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("GIT_")},
-               "HOME": home, "GNUPGHOME": gnupg, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric,
+               "HOME": home, "GNUPGHOME": gnupg, "AGENT_FABRIC_OPERATOR": fabric,
                "AGENT_FABRIC_SECRET_STORE": os.path.join(home, "store"),
                "GIT_CONFIG_GLOBAL": os.path.join(home, ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
         store = env["AGENT_FABRIC_SECRET_STORE"]
@@ -134,7 +139,7 @@ def main() -> int:
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", remote], check=True, env=env)
 
         def run(*args: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, TOOL, *args], env=env, cwd=tmp, capture_output=True, text=True)
+            return subprocess.run([sys.executable, tool, *args], env=env, cwd=tmp, capture_output=True, text=True)
 
         def g(*args: str) -> str:
             return subprocess.run(["git", "-C", store, *args], env=env, capture_output=True, text=True, check=True).stdout
@@ -377,7 +382,7 @@ def main() -> int:
         png2 = png + b"-second"
         newer = tree("newer", {"avatar.png": png2, "profile.json": profile(avatar={"file": "settings/avatar.png",
                     "sha256": hashlib.sha256(png2).hexdigest(), "candidate": 2})})
-        p = subprocess.run([sys.executable, TOOL, "settings-put", "--from", newer], env=env2, cwd=tmp, capture_output=True, text=True)
+        p = subprocess.run([sys.executable, tool, "settings-put", "--from", newer], env=env2, cwd=tmp, capture_output=True, text=True)
         check("another clone of the agent moves the remote ahead", p.returncode == 0, p.stdout + p.stderr)
         n_ahead = count()
         p = run("settings-put", "--from", tree("stale", {"profile.json": profile()}))
@@ -590,7 +595,7 @@ def main() -> int:
         other_repo = os.path.join(tmp, "elsewhere.git")
         subprocess.run(["git", "init", "-q", "--bare", other_repo], check=True, env=env)
         denv = {**env, "GIT_DIR": other_repo}
-        p = subprocess.run([sys.executable, TOOL, "settings-put", "--from", tree("gitdir", {"avatar-rejected/gd.txt": b"g"})],
+        p = subprocess.run([sys.executable, tool, "settings-put", "--from", tree("gitdir", {"avatar-rejected/gd.txt": b"g"})],
                            env=denv, cwd=tmp, capture_output=True, text=True)
         check("an inherited GIT_DIR does not misdirect the command (the staged blobs are read from the store)",
               p.returncode == 0 and "committed" in p.stdout, p.stdout + p.stderr)
@@ -690,31 +695,17 @@ def main() -> int:
         check("env/ is as the first commit left it: no settings write touched it",
               g("ls-tree", "-r", "HEAD", "env") == g("ls-tree", "-r", g("rev-list", "--max-parents=0", "HEAD").split()[0], "env"))
 
-        # #692 F15: the step B layout, no operator exported. The schema is the engine's and stays at its
-        # top level; the operator's tree is <engine>/operator, which holds none. mutation: settings reads
-        # the schema under roots.operator_root(), and the profile "cannot be checked".
-        stepb = os.path.join(tmp, "stepb")
-        os.makedirs(os.path.join(stepb, "identities", "schemas"))
-        os.makedirs(os.path.join(stepb, "operator", "identities"))
-        shutil.copy(schema_dst, os.path.join(stepb, "identities", "schemas", "persona-profile.schema.json"))
-        saved = {k: os.environ.get(k) for k in ("AGENT_FABRIC_ROOT", "AGENT_FABRIC_OPERATOR")}
-        os.environ["AGENT_FABRIC_ROOT"] = stepb
-        os.environ.pop("AGENT_FABRIC_OPERATOR", None)
-        try:
-            sys.path.insert(0, os.path.join(ROOT, "tools", "fabric"))
-            from secretstore import settings as settings_mod
-            try:
-                settings_mod._load_profile(profile(), aid)
-                err = ""
-            except Exception as e:  # noqa: BLE001 - the case reports whatever refused
-                err = str(e)
-            check("with the operator at <engine>/operator the schema is read from the engine", "cannot be checked" not in err, err)
-        finally:
-            for k, v in saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+        # #692 F15: the schema is the engine's and stays at its top level; the operator's tree holds none.
+        # mutation: settings reads the schema under roots.operator_root(), and the profile "cannot be checked".
+        bare_operator = os.path.join(tmp, "stepb-operator")
+        os.makedirs(os.path.join(bare_operator, "identities"))
+        p = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "from secretstore import settings; settings._load_profile(sys.stdin.buffer.read(), sys.argv[2])",
+                            os.path.dirname(tool), aid], input=profile(), capture_output=True, timeout=60,
+                           env={**env, "AGENT_FABRIC_OPERATOR": bare_operator})
+        err = p.stderr.decode("utf-8", "replace")
+        check("with an operator that holds no schema the schema is read from the engine",
+              p.returncode == 0 and "cannot be checked" not in err, err[-900:])
     return 1 if fails else 0
 
 

@@ -78,7 +78,7 @@ def main() -> int:
             # (AGENT_FABRIC_LAUNCH_STORE_SHA), and "a launch that stamped nothing" was red on every holder (j619).
             return {**{k: v for k, v in os.environ.items()
                        if k != "CLAUDECODE" and not k.startswith(("GIT_", "AGENT_FABRIC_"))},
-                    "HOME": h, "GNUPGHOME": g, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric,
+                    "HOME": h, "GNUPGHOME": g, "AGENT_FABRIC_OPERATOR": fabric,
                     "AGENT_FABRIC_SECRET_STORE": os.path.join(h, "store"),
                     "GIT_CONFIG_GLOBAL": os.path.join(h, ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}
 

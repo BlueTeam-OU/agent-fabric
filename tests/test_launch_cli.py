@@ -21,12 +21,20 @@ import sys
 import tempfile
 import time
 import section_groups  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HERE = os.path.join(ROOT, "runtime", "openrouter")
-LAUNCHER = os.path.join(HERE, "launch")
+HERE = os.path.join(ROOT, "runtime", "openrouter")   # model-audit.sh's, which reads no engine tree
+LAUNCHER_REL = os.path.join("runtime", "openrouter", "launch")
+# The fixture fabric is the engine the launcher runs from (engine_root() is the code's own checkout, ADR-045 §5 rule 1):
+# this checkout's code, and of its data what the fixture held when the variable named it — the routing, the agent files
+# and their installer, the MCP servers, the prompt's shared sections. No gateway_plan.py: a case that wants the
+# generator plants its own stand-in, and every other launch reads "not in this checkout".
+ENGINE_PARTS = ("tools/fabric/", "routing/", LAUNCHER_REL, "runtime/identity.py", "runtime/claude-code/aliases.json",
+                "runtime/claude-code/install-agent-files.sh", "runtime/claude-code/agents/", "runtime/mcp/",
+                "identities/prompt/")
 LOGIN = pwd.getpwuid(os.geteuid()).pw_name
 AUTH_OK = '{"ok":true,"data":{"authenticated":true,"source":{"kind":"environment","location":"OPENROUTER_API_KEY"}}}'
 
@@ -126,6 +134,11 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as sandbox:
         home, fabric, state, repo = f"{sandbox}/home", f"{sandbox}/fabric", f"{sandbox}/state", f"{sandbox}/repo"
+        # Copied once per group, laid afresh by each mkfabric: a case writes into its fabric (a stub announce.py, the
+        # routing files, a commit), and the next mkfabric must start from the copy as it was.
+        engine = engine_copy(f"{sandbox}/engine", only=ENGINE_PARTS)
+        os.remove(f"{engine}/tools/fabric/gateway_plan.py")
+        LAUNCHER = f"{fabric}/{LAUNCHER_REL}"
         agent_dir = f"{state}/agents/{LOGIN}"
         prompt_file = f"{agent_dir}/launch-prompt.md"
         os.makedirs(home)
@@ -173,46 +186,26 @@ def main() -> int:
                                                          "updated_at": "x"}) + "\n")
 
         def mkfabric() -> None:
-            """A fixture agent-fabric root: the real routing files (minus the
-            committed roles/agents layers, which may name the login running
-            this suite) and resolver, a state dir with this agent's binding
-            (role backend-dev), and a launch working copy with a git toplevel."""
+            """A fixture agent-fabric root, the engine the launcher runs from:
+            a copy of this checkout's code and routing (minus the operator's
+            profiles, which may name the login running this suite), a state
+            dir with this agent's binding (role backend-dev), and a launch
+            working copy with a git toplevel."""
             rm(fabric, state, repo)
-            for d in ("runtime/openrouter", "runtime/claude-code", "tools/fabric", "projects", "runtime/mcp"):
-                os.makedirs(f"{fabric}/{d}")
-            # The engine's routing (capabilities, shims, schemas); the
-            # operator's half — the profile overlay and the review grade —
-            # from the frozen fixture, never the live files (ADR-045 §5 rule 2).
-            shutil.copytree(f"{ROOT}/routing", f"{fabric}/routing",
-                            ignore=lambda d, names: {"profiles.json", "policies"} & set(names) if d == f"{ROOT}/routing" else set())
+            shutil.copytree(engine, fabric, symlinks=True)
+            os.makedirs(f"{fabric}/projects")
+            # The operator's half of the routing — the profile overlay and the
+            # review grade — from the frozen fixture, never the live files
+            # (ADR-045 §5 rule 2).
             shutil.copy(f"{ROOT}/tests/fixtures/routing-distinct/profiles.json", f"{fabric}/routing/")
             shutil.copytree(f"{ROOT}/tests/fixtures/routing-distinct/policies", f"{fabric}/routing/policies")
             # Classes that differ, so a case can tell which one an export or
             # an agent file came from.
             for f in ("capabilities.json", "effort.json"):
                 shutil.copy(f"{ROOT}/tests/fixtures/routing-distinct/{f}", f"{fabric}/routing/")
-            for f in ("aliases.json", "install-agent-files.sh"):
-                shutil.copy2(f"{ROOT}/runtime/claude-code/{f}", f"{fabric}/runtime/claude-code/")
-            shutil.copytree(f"{ROOT}/runtime/claude-code/agents", f"{fabric}/runtime/claude-code/agents")
-            # The installer's MCP step reads its helper from the fabric.
-            shutil.copytree(f"{ROOT}/runtime/mcp/websearch-locale", f"{fabric}/runtime/mcp/websearch-locale")
-            for server in ("fabric-memory", "fabric-review", "remote"):
-                shutil.copytree(f"{ROOT}/runtime/mcp/{server}", f"{fabric}/runtime/mcp/{server}",
-                                ignore=shutil.ignore_patterns("__pycache__"))
-            shutil.copy(f"{ROOT}/runtime/mcp/stdio_entry.py", f"{fabric}/runtime/mcp/")
-            shutil.copy(f"{ROOT}/runtime/identity.py", f"{fabric}/runtime/")
-            # install-agent-files.sh is a shim for its module, which imports
-            # fabric_writes (ADR-040 §5 rule 5).
-            for f in ("routing.py", "workingcopy.py", "jobs.py", "layout.py", "launch_prompt.py",
-                      "install_agent_files.py", "fabric_writes.py", "launch_locale.py", "roots.py", "corpus_place.py", "git.py", "gh.py", "gh_ledger.py", "registry_id.py", "hold_view.py", "by_path.py", "session_proc.py"):   # corpus_place.py: layout.py imports it; session_proc.py: jobsparts/base.py (leave_targets asks who the session is); by_path.py and work/: jobsparts/base.py loads the lifecycle owner; hold_view.py: jobsparts/base.py (the fleet hold); git.py and gh.py: jobsparts/vcs.py loads them (gh.py imports gh_ledger.py); registry_id.py: jobsparts/base.py
-                shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{fabric}/tools/fabric/")
-            shutil.copytree(f"{ROOT}/tools/fabric/jobsparts", f"{fabric}/tools/fabric/jobsparts", ignore=shutil.ignore_patterns("__pycache__"))   # jobs.py's parts
-            shutil.copytree(f"{ROOT}/tools/fabric/work", f"{fabric}/tools/fabric/work", ignore=shutil.ignore_patterns("__pycache__"))   # the owner of the lifecycle
-            os.makedirs(f"{fabric}/tools/fabric/gzcoord/carrier", exist_ok=True)   # launch_prompt.py and launcher/session.py load the carrier's names
-            shutil.copy2(f"{ROOT}/tools/fabric/gzcoord/carrier/__init__.py", f"{fabric}/tools/fabric/gzcoord/carrier/")
-            # The role's system prompt: the assembler, the shared sections and
-            # a fixture charter for the bound role (no brief: the placeholder).
-            shutil.copytree(f"{ROOT}/identities/prompt", f"{fabric}/identities/prompt")
+            # The role's system prompt: the assembler and the shared sections
+            # are the copy's, the charter of the bound role a fixture (no brief:
+            # the placeholder).
             put(f"{fabric}/identities/roles/backend-dev/charter.md",
                 '---\nrole: backend-dev\nclass: charter\ndescription: "x"\ntier: 1\ndistilled_at: 2026-09-15\n---\n\n'
                 "# backend-dev — charter\n\nFIXTURE-CHARTER-LINE: the backend that owns meaning.\n")
@@ -237,7 +230,7 @@ def main() -> int:
             put(f"{agent_dir}/model-profile.local.json", text + "\n")
 
         def run(*args: str, plant: dict | None = None, keep_tmpdir: str | None = None, cwd: str | None = None,
-                launcher: str = LAUNCHER, **env: str) -> tuple[int, str]:
+                launcher: str | None = None, **env: str) -> tuple[int, str]:
             """TMPDIR is UNSET for the launcher unless a case keeps one: what
             is asserted is the launcher's default, and a TMPDIR the caller set
             wins over it by design.
@@ -246,14 +239,14 @@ def main() -> int:
             live routing/profiles.json, whose agent layer may name the login
             running this suite (python-dev-03 declares anthropic, and every
             restart case then moved provider, j438): it reads the fixture's."""
-            e = {**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state,
+            e = {**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state,
                  # No managed file: the host's real one names a snapshot the agent files would be routed from.
                  "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc",
                  "AGENT_FABRIC_RESUME_PROFILES": f"{fabric}/routing/profiles.json", **(plant or {}), **env}
             e.pop("TMPDIR", None)
             if keep_tmpdir is not None:
                 e["TMPDIR"] = keep_tmpdir
-            r = subprocess.run(["bash", launcher, *args], cwd=cwd or repo, env=e, stdin=subprocess.DEVNULL,
+            r = subprocess.run(["bash", launcher or LAUNCHER, *args], cwd=cwd or repo, env=e, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=300)
             return r.returncode, r.stdout
 
@@ -284,7 +277,7 @@ def main() -> int:
             # The class lines and the effort beside them, and nothing on stderr:
             # the launcher has no `set -e`, so a traceback there costs the caller
             # nothing but the output it came for.
-            e = {**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state,
+            e = {**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state,
                  "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc"}
             r = subprocess.run(["bash", LAUNCHER, "--print"], cwd=repo, env=e, stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, timeout=300)
@@ -789,10 +782,9 @@ def main() -> int:
             binding("language-culture")
             code = f"{sandbox}/code4"
             rm(code)
-            shutil.copytree(f"{ROOT}/tools/fabric", f"{code}/tools/fabric", ignore=shutil.ignore_patterns("__pycache__"))
-            os.makedirs(f"{code}/runtime/openrouter")
-            shutil.copy2(LAUNCHER, f"{code}/runtime/openrouter/launch")
-            shutil.copy2(f"{ROOT}/runtime/identity.py", f"{code}/runtime/")   # launcher/base.py and launch_locale.py load it by path
+            # A second engine, the fixture's with an addenda stand-in: the launcher reads its routing, its prompt
+            # sections and its installer from the tree it runs from (ADR-045 §5 rule 1); the roles stay the operator's.
+            shutil.copytree(fabric, code, symlinks=True, ignore=shutil.ignore_patterns(".git"))
             put(f"{code}/tools/fabric/addenda.py", """import json, os, sys
 out = sys.argv[sys.argv.index("--out") + 1]
 with open(out, "w", encoding="utf-8") as fh:
@@ -1582,7 +1574,7 @@ print("a" * 40, "b" * 40)
 
             def jobs_cmd(*args: str) -> None:
                 subprocess.run([sys.executable, f"{fabric}/tools/fabric/jobs.py", *args],
-                               env={**base, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state},
+                               env={**base, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state},
                                stdout=subprocess.DEVNULL, check=True, timeout=60)
             other = f"{sandbox}/other"
             rm(other)
@@ -2011,28 +2003,24 @@ print("a" * 40, "b" * 40)
             check("…without frontmatter", "class: charter" not in prompt)
             digest = "sha256:" + hashlib.sha256(prompt.encode()).hexdigest()
             check("role stamped in the child env", has(r"ORI-ENV:AGENT_FABRIC_LAUNCH_ROLE=backend-dev$", out), out)
-            # run() puts the root in the environment, so a stamp that is not written is seen only with it removed: the launcher is a
-            # copy inside the fixture fabric, whose own tree is then its root, and the session starts in the repo or in another
-            # agent-fabric checkout, whose session-start hook would name itself the root.
-            shutil.copytree(f"{ROOT}/tools/fabric", f"{fabric}/tools/fabric", dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("__pycache__"))
-            os.makedirs(f"{fabric}/runtime/openrouter", exist_ok=True)
-            shutil.copy2(LAUNCHER, f"{fabric}/runtime/openrouter/launch")
-            copy = f"{fabric}/runtime/openrouter/launch"
-            out = out_of("--version", launcher=copy, AGENT_FABRIC_ROOT="")
-            check("AGENT_FABRIC_ROOT unset: the root defaults to the launcher's own tree and is stamped as such",
+            # The launcher is the fixture fabric's own copy, so the stamp names that tree; the session starts in the
+            # repo or in another agent-fabric checkout, whose session-start hook would name itself the root, and an
+            # inherited AGENT_FABRIC_ROOT naming another tree is no say over which engine runs (ADR-045 §5 rule 1).
+            out = out_of("--version")
+            check("the root is the launcher's own tree and is stamped as such",
                   has(rf"ORI-ENV:AGENT_FABRIC_ROOT={re.escape(fabric)}$", out), out)
             other_fabric = f"{sandbox}/other-fabric"
             rm(other_fabric)
             os.makedirs(f"{other_fabric}/tools/fabric")
             put(f"{other_fabric}/tools/fabric/launch.py", "")
             subprocess.run(["git", "init", "-q", other_fabric], env=base, check=True, timeout=30)
-            out = out_of("--version", launcher=copy, AGENT_FABRIC_ROOT="", cwd=other_fabric)
+            out = out_of("--version", cwd=other_fabric)
             check("…and started in another agent-fabric checkout it is still the launcher's root, never that checkout",
                   has(rf"ORI-ENV:AGENT_FABRIC_ROOT={re.escape(fabric)}$", out), out)
+            out = out_of("--version", AGENT_FABRIC_ROOT=other_fabric)
+            check("…and an inherited AGENT_FABRIC_ROOT naming another tree is not the one stamped",
+                  has(rf"ORI-ENV:AGENT_FABRIC_ROOT={re.escape(fabric)}$", out), out)
             rm(other_fabric)
-            out = out_of("--version")
-            check("an inherited AGENT_FABRIC_ROOT is the one stamped", has(rf"ORI-ENV:AGENT_FABRIC_ROOT={re.escape(fabric)}$", out), out)
             mkfabric()
             out = out_of("--version")
             check("the prompt's sha256 stamped, and it is the file's",
@@ -2079,10 +2067,9 @@ print("a" * 40, "b" * 40)
             put(f"{bin_}/claude", FAKE_CLAUDE, 0o755)
             code = f"{sandbox}/code"
             rm(code)
-            shutil.copytree(f"{ROOT}/tools/fabric", f"{code}/tools/fabric", ignore=shutil.ignore_patterns("__pycache__"))
-            os.makedirs(f"{code}/runtime/openrouter")
-            shutil.copy2(LAUNCHER, f"{code}/runtime/openrouter/launch")
-            shutil.copy2(f"{ROOT}/runtime/identity.py", f"{code}/runtime/")   # launcher/base.py and launch_locale.py load it by path
+            # A second engine, the fixture's with an addenda stand-in: the launcher reads its routing, its prompt
+            # sections and its installer from the tree it runs from (ADR-045 §5 rule 1); the roles stay the operator's.
+            shutil.copytree(fabric, code, symlinks=True, ignore=shutil.ignore_patterns(".git"))
             put(f"{code}/tools/fabric/addenda.py", """import json, os, sys
 out = sys.argv[sys.argv.index("--out") + 1]
 spec = os.environ.get("FAKE_HOLDER")
@@ -2139,7 +2126,7 @@ if spec is not None:
             check("…and the harness's search is removed by the holder's locale (en has a locale.json), not the suffix's",
                   "--disallowedTools WebSearch" in out, out)
             # The installer is handed the holder's locale, not left to the suffix (a spy in place of the shim).
-            spy = f"{fabric}/runtime/claude-code/install-agent-files.sh"
+            spy = f"{code}/runtime/claude-code/install-agent-files.sh"   # the installer of the engine `tree` runs from
             real = read(spy)
             put(spy, '#!/usr/bin/env bash\necho "$@" >> "$SPY_LOG"\n', 0o755)
             spylog = f"{sandbox}/install-spy.log"
@@ -2410,7 +2397,7 @@ echo "CLAUDE-ENDED:$(date +%s.%N)"
             # job in the prompt and dropped AGENT_FABRIC_FRESH_JOB, so the line that says how to mend it reads the job from
             # the restart's own flag. The environment is the one restart() hands its relaunch, for a job the list holds.
             subprocess.run([sys.executable, f"{fabric}/tools/fabric/jobs.py", "add", "ship the gateway thing"],
-                           env={**base, "AGENT_FABRIC_ROOT": fabric, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state},
+                           env={**base, "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_STATE_DIR": state},
                            stdout=subprocess.DEVNULL, check=True, timeout=60)
             relaunch = {**gw_env, "AGENT_FABRIC_RESTARTING": "fresh:j1", "AGENT_FABRIC_FRESH_JOB": "j1",
                         "AGENT_FABRIC_FRESH_NOTE": "PR merged"}

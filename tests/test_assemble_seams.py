@@ -22,6 +22,7 @@ import test_assemble as ta  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tools", "fabric"))
 from assembler.slices import read_existing_slice  # noqa: E402
 from corrections import section_key  # noqa: E402
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
@@ -465,15 +466,12 @@ def test_j207_a_source_accounts_root_named_by_the_environment_is_not_written(tmp
     A source's memory op harvests with AGENT_FABRIC_ROOT naming its checkout; a drain run that inherits that root
     (or an AGENT_FABRIC_OPERATOR naming it) and passes no --fabric took the domain and shared slices there while
     the project slices followed --working-copy. The harvest's own writes are not under test (it
-    caches bytecode beside the modules it loads from the root); the assembly refuses before it writes; --fabric on purpose still writes (the control)."""
-    source = os.path.join(tmp, "source")
-    for sub in (os.path.join("identities", "schemas"), "runtime", os.path.join("tools", "fabric")):
-        os.makedirs(os.path.join(source, sub))
-    # What the harvest loads by path from the root it is told (identity.py, and the working-copy resolver it loads).
-    for rel in (os.path.join("runtime", "identity.py"), os.path.join("tools", "fabric", "workingcopy.py")):
-        shutil.copy2(os.path.join(ta.ROOT, rel), os.path.join(source, rel))
-    for name in os.listdir(ta.SCHEMA_DIR):
-        shutil.copy2(os.path.join(ta.SCHEMA_DIR, name), os.path.join(source, "identities", "schemas", name))
+    caches bytecode beside the modules it loads from its checkout); an exported AGENT_FABRIC_OPERATOR is refused before
+    the assembly writes; an exported AGENT_FABRIC_ROOT names no tree at all since ADR-045 §5 rule 1 (A 2026-12-31), so a
+    run that inherits it writes where it was told and never the source; --fabric on purpose still writes (the control).
+    The source and the drain's engine are copies of the code, each run from its own tree."""
+    # The source account's checkout: the harvest runs from it, as the source's memory op does.
+    source = engine_copy(os.path.join(tmp, "source"), only=("tools/", "runtime/", "identities/schemas/"))
     memory = os.path.join(tmp, "memory")
     os.makedirs(memory)
     with open(os.path.join(memory, "a-fact.md"), "w", encoding="utf-8") as fh:
@@ -488,7 +486,7 @@ def test_j207_a_source_accounts_root_named_by_the_environment_is_not_written(tmp
     bundle = os.path.join(tmp, "source.tar")
     base_env = {"PATH": os.environ["PATH"], "HOME": home, "AGENT_FABRIC_STATE_DIR": state}
     harvest = subprocess.run(
-        [sys.executable, os.path.join(ta.ROOT, "tools", "fabric", "harvest_memory.py"), "--bundle", bundle,
+        [sys.executable, os.path.join(source, "tools", "fabric", "harvest_memory.py"), "--bundle", bundle,
          "--memory", memory, "--working-copy", source, "--role", "architect-cto", "--project", ta.PROJECT,
          "--host", "h1", "--all"],
         capture_output=True, text=True, env={**base_env, "AGENT_FABRIC_ROOT": source}, cwd=source)
@@ -497,12 +495,27 @@ def test_j207_a_source_accounts_root_named_by_the_environment_is_not_written(tmp
     source_before, wc_before = tree_bytes(source), tree_bytes(wc)
     assemble = [sys.executable, ta.ASSEMBLE, "--bundle", bundle, "--project", ta.PROJECT, "--working-copy", wc,
                 "--stamp", "2026-10-31"]
-    for leak in ("AGENT_FABRIC_OPERATOR", "AGENT_FABRIC_ROOT"):
-        proc = subprocess.run(assemble, capture_output=True, text=True, env={**base_env, leak: source}, cwd=tmp)
-        assert proc.returncode != 0, f"{leak} naming another tree did not stop the run: {proc.stderr}"
-        assert f"{leak} names {source}" in proc.stderr, proc.stderr
-        assert tree_bytes(source) == source_before, f"{leak}: a file changed in the source tree"
-        assert tree_bytes(wc) == wc_before, f"{leak}: the run wrote before it refused"
+    leak = "AGENT_FABRIC_OPERATOR"
+    proc = subprocess.run(assemble, capture_output=True, text=True, env={**base_env, leak: source}, cwd=tmp)
+    assert proc.returncode != 0, f"{leak} naming another tree did not stop the run: {proc.stderr}"
+    assert f"{leak} names {source}" in proc.stderr, proc.stderr
+    assert tree_bytes(source) == source_before, f"{leak}: a file changed in the source tree"
+    assert tree_bytes(wc) == wc_before, f"{leak}: the run wrote before it refused"
+    # An inherited AGENT_FABRIC_ROOT naming the source: the drain's engine is the copy it runs from, and its operator
+    # the tree --operator names (never the login's clone, which a fixture cannot place). It assembles, and the domain
+    # slice is in that operator, not in the source.
+    drainer = engine_copy(os.path.join(tmp, "drainer"), only=("tools/", "runtime/", "identities/schemas/"))
+    named = os.path.join(tmp, "named")
+    shutil.copytree(source, named)
+    leak = "AGENT_FABRIC_ROOT"
+    inherited = subprocess.run(
+        [sys.executable, os.path.join(drainer, "tools", "fabric", "assemble.py"), *assemble[2:], "--operator", named],
+        capture_output=True, text=True, env={**base_env, leak: source}, cwd=tmp)
+    assert inherited.returncode == 0, inherited.stderr
+    assert f"{leak} names" not in inherited.stderr, inherited.stderr
+    assert os.path.exists(os.path.join(named, "memory", "domains", "architect-cto", "domain.md")), \
+        sorted(set(tree_bytes(named)) - set(tree_bytes(source)))
+    assert tree_bytes(source) == source_before, f"{leak}: a file changed in the source tree"
     # The accepted spelling: a root variable that names this very checkout, also through a link, passes the check
     # and fails later, on the unknown project, with that error and not the refusal.
     link = os.path.join(tmp, "checkout-link")

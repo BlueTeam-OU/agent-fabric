@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 import launch  # noqa: E402
 from git_env import git_env, scrub_process_env  # noqa: E402 — tests/, the script's own directory
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 scrub_process_env()
 
@@ -186,15 +187,14 @@ def main() -> int:
             check("a missing routing file is refused, by its path", str(exc) == f"{tmp}/routing/aliases.json is missing.")
 
         # End to end through the shim: the call in launch() is what refuses,
-        # not only the helper. A fixture fabric with an identity and a
-        # binding, and no routing/capabilities.json.
+        # not only the helper. A fixture engine with an identity and a
+        # binding, and no routing/capabilities.json: a copy of this checkout's
+        # code run from the copy's own shim, since the engine root is the
+        # code's own checkout (ADR-045 §5 rule 1).
         fixture, state = f"{tmp}/fixture", f"{tmp}/fixture-state"
-        os.makedirs(f"{fixture}/runtime")
-        os.makedirs(f"{fixture}/tools/fabric")
+        engine_copy(fixture, only=("runtime/", "tools/", "routing/"))
+        os.remove(f"{fixture}/routing/capabilities.json")
         os.makedirs(f"{fixture}/projects")
-        for rel in ("runtime/identity.py", "tools/fabric/workingcopy.py", "tools/fabric/roots.py"):
-            with open(os.path.join(HERE, rel), encoding="utf-8") as src:
-                put(f"{fixture}/{rel}", src.read())
         # Its own registry, never the live one (ADR-045 §5 rule 2): the launch
         # starts in no project's working copy, so no project is needed.
         put(f"{fixture}/projects/registry.json", json.dumps({"projects": {}}))
@@ -202,8 +202,9 @@ def main() -> int:
         put(f"{state}/agents/{login}/binding.json", json.dumps({"agent": login, "role": "backend-dev"}))
         put(f"{tmp}/bin/ori", "#!/usr/bin/env bash\nexit 0\n", 0o755)
         os.makedirs(f"{tmp}/nowhere")
-        r = subprocess.run(["bash", SHIM, "--print"], cwd=f"{tmp}/nowhere", capture_output=True, text=True, timeout=60,
-                           env=clean_env(AGENT_FABRIC_ROOT=fixture, AGENT_FABRIC_STATE_DIR=state, HOME=f"{tmp}/home",
+        r = subprocess.run(["bash", f"{fixture}/runtime/openrouter/launch", "--print"], cwd=f"{tmp}/nowhere",
+                           capture_output=True, text=True, timeout=60,
+                           env=clean_env(AGENT_FABRIC_STATE_DIR=state, HOME=f"{tmp}/home",
                                          PATH=f"{tmp}/bin:{os.environ['PATH']}", PWD=f"{tmp}/nowhere",
                                          AGENT_FABRIC_PYTHON=sys.executable))
         check("a launch with no capabilities.json is refused before anything else, by its path",
@@ -279,7 +280,7 @@ def main() -> int:
                   str(exc) == "model-profile.local.json is list, not an object")
 
         print("the session model is the provider's (j417)")
-        real = launch.load_routing(os.path.join(HERE, "tools", "fabric", "routing.py"), HERE)
+        real = launch.load_routing(os.path.join(HERE, "tools", "fabric", "routing.py"))
         glm = "z-ai/glm-5.2@preset/glm2claude-shim"
         src = launch.session_source(False, "agent", "r", "a-1", "/s/model-profile.local.json")
         check("the source names the layer a person fixes it in",
