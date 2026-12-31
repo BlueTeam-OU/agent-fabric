@@ -168,3 +168,18 @@ agent; the holder makes them under rule 3 as it made the ed25519 ones.
 The owner accepted this amendment as written on 2026-12-31, in the
 coordinator's session ("Accept as written"), before the agreeing REPLY
 to 01a2cb7e and before staging's first load.
+
+Its re-review (round 7 of #969) found three gaps. F10: rule 3 capped
+every keyring entry's timeout at a word's lifetime, but staging has no
+word and rule 4 lets its volume key stay loaded. The rule now says that a
+fence no word gates sets no timeout: its entry is held as its ssh key
+is, until it is revoked or the agents' host restarts, which is what the
+owner accepted ("as staging's ssh key may be"). F11: §8 said the token is
+held "under rule 3" while naming rule 3's new custody as not built; §8
+now says how it is held until then, and rule 7 says "as rule 3 keeps it",
+not "a key". F12: §4, §6 and the DIGEST bullets for rules 4 and 5 did not
+name the production volume key or hibernation, and §6 now says that a read
+outlasts removal and that the never-rotated token stays good once read.
+Rule 3's typing path also names a recorded terminal beside an agent
+session, as this note's account of the holder's answer does, and the
+header names the owner's decision.

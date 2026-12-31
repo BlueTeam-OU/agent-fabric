@@ -2003,14 +2003,14 @@ its record disagree, the record wins. Look it up, never read it whole:
   owner's off-node passphrase, never in its store; used from a memory-only
   key agent. A volume key or the hypervisor credential is held opened in a
   kernel keyring entry, never its passphrase (§5 rule 3).
-- Production is a fence: its key, and the hypervisor account's
-  credential (one copy excepted, rule 7), are unlocked only for work an
+- Production is a fence: its key, its volume key and the hypervisor
+  account's credential (one copy excepted, rule 7), are unlocked only for work an
   owner's word names, with a
   lifetime, then removed; the host's operator and the coordinator reach
   them in that window (§5 rule 4).
 - The host a key or the credential is unlocked on (the agents' host;
-  develop-qzapp for devex-tooling's token) has no unencrypted swap and
-  stores no core dump first, read back; devex-tooling's copy is excepted
+  develop-qzapp for devex-tooling's token) has no unencrypted swap, stores
+  no core dump and cannot hibernate first, read back; devex-tooling's copy is excepted
   until develop-qzapp passes (§5 rule 5).
 - `from=` the narrowest network of the agents' host's leases, no
   forwarding, no forced command; the hypervisor credential is never a

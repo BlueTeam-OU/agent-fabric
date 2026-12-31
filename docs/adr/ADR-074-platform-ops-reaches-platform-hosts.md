@@ -3,7 +3,7 @@
 **Date:** 2026-12-13
 **Status:** Accepted
 **Ratified:** owner, 2026-12-13, in the coordinator's session ("ADR-074 accepted")
-**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account, and devex-tooling's token of it, behind the same fence; on 2026-12-30 the one account unscoped, its token held by two holders and not rotated); drafted by fabric-coordinator
+**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account, and devex-tooling's token of it, behind the same fence; on 2026-12-30 the one account unscoped, its token held by two holders and not rotated; on 2026-12-31 a secret that is no ssh key held opened in the kernel keyring); drafted by fabric-coordinator
 **Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what a host must hold before such a key or credential is unlocked there
 **Pillar:** P3
 **Class:** engine
@@ -114,8 +114,8 @@ to rule 8 narrow enough to name, and the conditions on its own host. A
 fence for production costs the owner a step per production session,
 which is the gate the owner asked for anyway; what it buys is that a
 staging session, or one that misreads its brief, holds nothing that
-reaches production: neither the production key nor the hypervisor
-credential is loaded without the word, but for the copy rule 7 names
+reaches production: neither the production key, its volume key nor
+the hypervisor credential is loaded without the word, but for the copy rule 7 names
 as the owner's exception.
 
 ## 5. Binding Rules
@@ -162,13 +162,16 @@ as the owner's exception.
    hypervisor), and each fence's passphrase is distinct from every
    other passphrase and disk-encryption key slot the owner holds, which
    the owner affirms at each load. The owner types a passphrase only at
-   a terminal of the holder's login, never through an agent session; it
+   a terminal of the holder's login, never through an agent session or
+   any terminal whose output is recorded; it
    reaches the kernel or the decrypting program on standard input or a
    pipe, never as an argument or in the environment, and nothing caches
    it. What stays held after the owner opens a file is the opened
    secret, never the passphrase: one entry of the kernel's `user` key
    type in the holder's own user keyring, its timeout no longer than
-   the lifetime of the word it was opened for. A passphrase is held only
+   the lifetime of the word it was opened for. A fence no word gates
+   (staging, rule 4) sets no timeout: its entry is held as its ssh key
+   is, until it is revoked or the agents' host restarts. A passphrase is held only
    while a new file is written under its fence, and dropped as soon as
    that file is written and proven to open. An entry is removed by
    revoking it, which ends a read through every link to it, not by
@@ -220,8 +223,8 @@ as the owner's exception.
    the node through it, creating, resizing and removing guests and their
    storage included, is under this rule. Its permissions are read back
    and written to the operator's live checks before the next owner's
-   word for any credential of the account. It rests as rule 3 keeps a
-   key, never beside a VM key in one file, and is unlocked only behind
+   word for any credential of the account. It rests as rule 3 keeps
+   it, never beside a VM key in one file, and is unlocked only behind
    rule 4's fence, for staging work as for production. It is never a way
    into a guest: no command, file, password or key call through the
    guest agent, no console login to administer it, no read of its disks
@@ -235,7 +238,7 @@ as the owner's exception.
    holds is under the same custody and fence, and no agent holds one but
    its API token, which has two holders, each with its own copy:
    `platform-ops-<project>` and devex-tooling, placed on different
-   hosts. Each copy rests as rule 3 keeps a key, out of its holder's
+   hosts. Each copy rests as rule 3 keeps it, out of its holder's
    store and never through `fabric-secrets sync`, and is unlocked only
    behind rules 4 and 5 on the host its holder is placed on, for the
    work an owner's word names, with one exception the owner accepted:
@@ -258,8 +261,8 @@ as the owner's exception.
 - A node reboot is downtime until the owner supplies the passphrase,
   and every production session waits for the owner's word: both are
   the owner's choice, not an accident of the build.
-- The agents' host holds encrypted or no swap and stores no core dump,
-  and any other host a credential of this record is unlocked on must
+- The agents' host holds encrypted or no swap, stores no core dump and
+  cannot hibernate, and any other host a credential of this record is unlocked on must
   hold the same first (rule 5), but for devex-tooling's copy on
   develop-qzapp, the exception rule 7 names.
 - An unlocked production key on fabric-h2 is a shell on production's
@@ -270,7 +273,9 @@ as the owner's exception.
   passes rule 5, and a VM on that node is created only on an owner's
   word. A volume key or the hypervisor credential held in the keyring
   is the secret itself to the same people, not a signature on request,
-  for as long as it is held (rules 3, 4). The operator's ADR-069 inventory gains that row in the change
+  for as long as it is held, and a read of it outlasts its removal: the
+  token, never rotated (rule 7), stays good to whoever read it once
+  (rules 3, 4). The operator's ADR-069 inventory gains that row in the change
   that creates the login (operator-fabric-h2's job j271).
 
 ## 7. Future Evolution
@@ -288,12 +293,17 @@ to the role, its remit and the gate given when it was drafted.
 Built in part. The login has been launched, and the hypervisor
 account's effective permissions have been read back, after that launch
 rather than before it (rule 7; the operator's live check says so).
-fabric-h2 passes rule 5. `platform-ops-gzapp` holds its copy of the
-token under rule 3, handed over from devex-tooling's.
+fabric-h2 passes rule 5 but for its hibernation clause (A 2026-12-31),
+whose read is in the history note and reaches the operator's live
+checks before the first keyring load. `platform-ops-gzapp` holds its
+copy of the token as rule 3 kept it before its file-per-secret clause
+(A 2026-12-31), behind an ssh key of its own in the key agent, handed
+over from devex-tooling's.
 
 Not built: the file-per-secret custody and the keyring hold of rule 3
 (A 2026-12-31); until they are, both volumes' operating slot is the one
-gzapp's ADR-044 §5 rule 13 names as its gap, and nothing is loaded into
+gzapp's ADR-044 §5 rule 13 names as its gap, the token stays as §8 says
+it is held now, and nothing is loaded into
 a keyring before the coordinator's reply to the holder's read-back.
 Neither platform VM has an operating system, and
 devex-tooling's copy of the token is still in its store and loaded in
@@ -320,4 +330,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 | 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
 | 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
 | 2026-12-30 | one unscopable account, its token held twice | header, §2, §4, §5 rules 4, 5, 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy stays in its store, outside the fence, until its host passes rule 5, an exception the rule names; every other credential of the account stays bound; the first-launch read-back clause, spent, is gone |
-| 2026-12-31 | a secret that is no ssh key rests in its own file and is held opened in the kernel keyring | §2, §3, §5 rules 3, 4, 5, §6, §8: the volume key and the hypervisor credential rest each in a file under its fence's passphrase, distinct from every other the owner holds; the owner types it at the holder's terminal only, never through a session; what is held is the opened secret in one `user` keyring entry with the word's timeout, never the passphrase but while a new file is written; removal revokes; the production volume key is behind the fence; a held secret is readable by the login, and expiry takes back no read; rule 5 adds hibernation and a keyring read-back by serial, description and expiry |
+| 2026-12-31 | a secret that is no ssh key rests in its own file and is held opened in the kernel keyring | §2, §3, §5 rules 3, 4, 5, §6, §8: the volume key and the hypervisor credential rest each in a file under its fence's passphrase, distinct from every other the owner holds; the owner types it at the holder's terminal only, never through a session; what is held is the opened secret in one `user` keyring entry with the word's timeout (staging's, none: until revoked or a restart), never the passphrase but while a new file is written; removal revokes; the production volume key is behind the fence; a held secret is readable by the login, and expiry takes back no read; rule 5 adds hibernation and a keyring read-back by serial, description and expiry |
