@@ -8,6 +8,7 @@ import copy
 import datetime
 import http.server
 import io
+import socket
 import json
 import os
 import subprocess
@@ -197,7 +198,7 @@ class Refresh(Base):
                 self.put(t)
                 code, _, err = self.run_refresh()
                 self.assertEqual(code, 1)
-                self.assertIn("would not be readable", err)
+                self.assertIn("overrides.claude-haiku-5-5.tiers", err)
                 self.assertNotIn("Traceback", err)
 
     def test_a_table_the_refresh_would_rewrite_without_saying_so_is_refused(self):
@@ -392,6 +393,24 @@ class Fetch(Base):
             with self.assertRaises(pr.RefreshError) as cm:
                 pr.fetch(url)
             self.assertIn("not an https address", str(cm.exception))
+
+    def test_a_peers_bad_status_line_is_shown_escaped(self):
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        self.addCleanup(srv.close)
+        def serve():
+            c, _ = srv.accept()
+            c.recv(4096)
+            c.sendall(b"\x1b[8mHIDDEN \x1b]0;t\x07\r\n")
+            c.close()
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        self.addCleanup(t.join)
+        with self.assertRaises(pr.RefreshError) as cm:
+            pr.fetch(f"http://127.0.0.1:{srv.getsockname()[1]}/")
+        self.assertFalse(any(c in str(cm.exception) for c in "\x1b\x07\r\n"), repr(str(cm.exception)))
+        self.assertIn("HIDDEN", str(cm.exception))
 
     def test_an_unreachable_host_is_one_line(self):
         self.srv.shutdown()

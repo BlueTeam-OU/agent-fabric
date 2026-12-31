@@ -149,6 +149,17 @@ def build(current: Any, found: Mapping[str, Mapping[str, Decimal]], today: str, 
         for k in o.keys() - {"tiers"}:
             if not prices._num(o[k]):
                 raise RefreshError(f"overrides.{name}.{k}: not a number from 0 to {prices.RATE_CEILING:g}")
+        tiers = o.get("tiers", [])
+        if not isinstance(tiers, list) or not all(isinstance(t, dict) for t in tiers):
+            raise RefreshError(f"overrides.{name}.tiers: not a list of objects")
+        for i, t in enumerate(tiers):
+            for k, v in t.items():
+                if k == "max_prompt_tokens":
+                    ok = v is None or prices._finite(v)
+                else:
+                    ok = k in prices.RATES and prices._num(v)
+                if not ok:
+                    raise RefreshError(f"overrides.{name}.tiers[{i}].{ascii(k)}: not a rate (0 to {prices.RATE_CEILING:g}) or a max_prompt_tokens")
     old = current.get("models")
     order = [n for n in (old if isinstance(old, dict) else {}) if n in found or n in overrides]
     order += sorted((found.keys() | overrides.keys()) - set(order))
@@ -240,7 +251,8 @@ def fetch(url: str) -> Any:
         e.close()
         raise RefreshError(f"{url}: HTTP {e.code}") from None
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-        raise RefreshError(f"{url}: cannot be fetched ({getattr(e, 'reason', e)})") from None
+        # The peer's own words (a bad status line) are shown escaped: a terminal acts on them raw.
+        raise RefreshError(f"{url}: cannot be fetched ({ascii(str(getattr(e, 'reason', e)))[:200]})") from None
     if len(raw) > MAX_BODY:
         raise RefreshError(f"{url}: the body is over {MAX_BODY} bytes")
     try:
