@@ -258,6 +258,17 @@ def main() -> int:
     except rc.Refused as e:
         refused = str(e)
     check("a replay clone holding an unreferenced commit past head is refused", refused is not None and "not an ancestor" in refused, refused)
+    for label, setup, needle in (("an extra ref", ("tag", "extra", w.base), "refs"),
+                                 ("a remote", ("remote", "add", "origin", w.dir), "remote")):
+        extra = os.path.join(tmp, "extra-" + needle)
+        shutil.copytree(clone, extra)
+        git(extra, *setup)
+        try:
+            rh.verify_replay(extra, w.head, w.fix)
+            refused = None
+        except rc.Refused as e:
+            refused = str(e)
+        check(f"a replay clone with {label} (nothing past head) is refused", refused is not None and needle in refused, refused)
     full = os.path.join(tmp, "full")
     subprocess.run(["git", "clone", "-q", "--no-local", w.dir, full], env=GIT_ENV, check=True, capture_output=True)
     try:
