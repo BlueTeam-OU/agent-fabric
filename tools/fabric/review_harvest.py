@@ -105,6 +105,14 @@ def _git_env() -> dict[str, str]:
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
 
+def _verb(args: tuple[str, ...]) -> str:
+    """The git subcommand in `args`, past leading `-c name=value` pairs: a refusal names it, never `-c`."""
+    rest = list(args)
+    while len(rest) > 1 and rest[0] == "-c":
+        rest = rest[2:]
+    return rest[0] if rest else "?"
+
+
 def git(repo: str, *args: str, env: dict[str, str] | None = None, ok: tuple[int, ...] = (0,),
         want_status: bool = False) -> bytes | int:
     """The command's stdout, or with `want_status` its exit status among `ok`; any other status, a timeout or a
@@ -116,9 +124,9 @@ def git(repo: str, *args: str, env: dict[str, str] | None = None, ok: tuple[int,
     except FileNotFoundError:
         raise rc.Refused("git is not installed") from None
     except subprocess.TimeoutExpired:
-        raise rc.Refused(f"git {args[0]} did not finish in {GIT_TIMEOUT_S} s") from None
+        raise rc.Refused(f"git {_verb(args)} did not finish in {GIT_TIMEOUT_S} s") from None
     if done.returncode not in ok:
-        raise rc.Refused(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip().splitlines()[-1:] or '?'}")
+        raise rc.Refused(f"git {_verb(args)} failed: {done.stderr.decode(errors='replace').strip().splitlines()[-1:] or '?'}")
     return done.returncode if want_status else done.stdout
 
 

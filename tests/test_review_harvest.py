@@ -520,6 +520,23 @@ def main() -> int:
     check("a clone's diff.algorithm does not change which old lines a fix rewrites",
           ranges["myers"] == ranges["patience"] and raw_diffs["myers"] != raw_diffs["patience"], (ranges, raw_diffs))
 
+    try:
+        rh.blame_commits(w.dir, w.head, "lib.py", 500, 3)
+        said = ""
+    except rc.Refused as e:
+        said = str(e)
+    check("a failing pinned blame is refused under its own name, not as git -c", said.startswith("git blame failed"), said)
+    bound0 = rh.GIT_TIMEOUT_S
+    rh.GIT_TIMEOUT_S = 0.0001
+    try:
+        rh.blame_commits(w.dir, w.head, "lib.py", 1, 1)
+        said = ""
+    except rc.Refused as e:
+        said = str(e)
+    finally:
+        rh.GIT_TIMEOUT_S = bound0
+    check("a timed-out pinned blame names blame", said.startswith("git blame did not finish"), said)
+
     # --- F2: a pin's recorded proof is read strictly.
     for label, change in (("a boolean fix exit", {"fix_exit": False}), ("a string head exit", {"head_exit": "no"}),
                           ("no test files", {"test_files": []}), ("no test command", {"test_cmd": []}),
