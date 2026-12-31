@@ -107,7 +107,8 @@ published with its interval and its count.
   recall.** Real, and free. Not the measure, because whether the review
   could have seen a defect that surfaced later is itself a judgement.
   They are reported beside seeded recall as candidate misses, with
-  their count.
+  their count. One whose own fix's test and blame decide it is no
+  judgement, and is a harvested defect (§5 rule 7).
 - **Run gavel itself** (its binary, or a dependency on its crate).
   Rejected. The repository is days old with no review history, it would
   put a Rust toolchain on the control plane's path, and its release
@@ -195,6 +196,21 @@ label's half fixed.
    under `defects/`).
    A seeded range is reviewed with an ordinary brief whose objective
    does not mention the plant.
+   A harvested defect is a real one that code alone decides, and joins
+   the set beside the planted ones. A public managed repository's
+   range `base..head`, as merged or as a review round saw it, is
+   followed by a commit (an `Answers:` commit in the PR, or a fix on
+   the default branch) that adds or changes a test; that test fails on
+   `head` and passes on the fix; and blame at the fix's parent
+   attributes every line the fix changes to a commit of the range. It
+   is pinned as a planted one is, the fix's sha in place of the patch,
+   and split by the same hash. Its range is reviewed from a clone that
+   holds no object past `head`, with a brief that names no PR, so
+   neither the fix, the labels, nor the original review or its
+   findings reach the reviewer. Harvested defects are reported as
+   their own stratum, never pooled with planted ones, and split by
+   origin: one a review raised before merge, and one fixed after it,
+   which was chosen for being missed.
 8. Each held-out seeded range is reviewed three times per configuration.
    Recall is reported per run (pass@1) and all-three (pass^3), with
    Wilson intervals, beside the count of candidate natural misses
@@ -256,29 +272,13 @@ label's half fixed.
 - ADR-061 §7's parseable judgement line for every PR, which this record
   supplies for calibration only, may become the ordinary way a finding
   is judged.
-- **Harvested defects, proposed and not yet in force.** A real defect
-  joins rule 7's set beside the planted ones when code alone decides
-  it, which answers §3's reason for keeping natural misses out. A
-  public managed repository's range `base..head`, as merged or as a
-  review round saw it, is followed by a commit (an `Answers:` commit in
-  the PR, or a fix on the default branch) that adds or changes a test;
-  that test fails on `head` and passes on the fix; and blame at the
-  fix's parent attributes every line the fix changes to a commit of
-  the range. The range is then reviewed as rule 7 reviews a seeded one,
-  three times per configuration, from a clone that holds no object past
-  `head` and a brief that names no PR, so neither the fix, the labels,
-  nor the original review or its findings reach the reviewer. A
-  harvested defect is reported as its own stratum, planted and
-  harvested never pooled, and split by its origin: one a review raised
-  before merge, and one fixed after it, which was chosen for being
-  missed. It enters rule 7 when the owner accepts it; the harvester
-  then goes to python-dev.
 
 ## 8. Decision Status
 
 Accepted. The reader is requested of python-dev, the labelling run is
 the owner's, and the first seeded defects are requested of a writing
-class.
+class. The harvester of rule 7's real defects is requested of
+python-dev.
 
 ## References
 
@@ -303,3 +303,4 @@ The body above reads current; each change's full note is in [history/ADR-066-ame
 | Date | Amendment | Effect |
 |---|---|---|
 | 2026-12-31 | Harvested defects proposed for seeded recall | §7: a real defect proved by a later test and attributed by blame to the range is proposed as a seeded-recall stratum apart from planted ones; in force in §5 rule 7 only on the owner's acceptance (j151) |
+| 2026-12-31 | Harvested defects accepted into seeded recall | §5 rule 7: a real defect a later fix's test proves and blame attributes to the range is a seeded defect, reviewed blind from a clone holding nothing past `head`, reported as its own stratum split by origin; the owner accepted it 2026-12-31; the harvester is python-dev's (j151, j1338) |

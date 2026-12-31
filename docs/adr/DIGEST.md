@@ -1954,6 +1954,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   fail-open ledger (§5 rule 10).
 - A 2026-12-31 — harvested defects (a later fix's test fails before it,
   blame puts it in the range) proposed as a seeded-recall stratum (§7).
+- A 2026-12-31 — the owner accepted harvested defects into rule 7: reviewed
+  blind from a clone holding nothing past head, their own stratum (§5 rule 7).
 - Keywords: review calibration, calibrate, classifier, judge, owner labels, held-out, seeded defects, recall, precision, TPR, TNR, Rogan-Gladen, McNemar, TOST, pass^k, gavel, review routing, P3.
 
 ### ADR-067 — One owning module per cross-cutting mechanism (Proposed)
