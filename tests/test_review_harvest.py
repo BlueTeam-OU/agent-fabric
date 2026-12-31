@@ -515,7 +515,6 @@ def main() -> int:
         print("  skip the blame-algorithm checks: this git's blame does not read diff.algorithm")
     else:
         check("a clone's diff.algorithm does not change what blame attributes", seen["myers"] == seen["patience"], seen)
-    del a0
     ranges = {}
     for name in ("myers", "patience"):
         git(algo, "config", "diff.algorithm", name)
