@@ -411,3 +411,42 @@ Rule 2 no longer names exit 5. The 2026-11-27 amendment had a watch that gave up
 ### Amendment 2026-12-19 — the worktree keep names a handing-over job
 
 The sentence keeping a worktree a job names listed queued, active, paused or blocked jobs; the sweep keeps a handing-over job's worktree too (`WANTED_STATES`), and the branch sentence two lines below, from A 2026-12-09, already said so. The list now names handing-over in both. An earlier commit made the edit under `ADR-Editorial:`; it widens which worktrees the sweep keeps, so it is recorded here (#909 round 1 F5, j1405).
+
+### Amendment 2026-12-31 — A doorbell starts no turn in a plan
+
+The owner, 2026-12-31, on j1730: plan mode must hold the doorbell too.
+The hold of rule 5 gates only `gzcoord-inbox`. Since ADR-064 rule 15
+(A 2026-12-08) the sending carrier also rings the recipient session's
+`claude` endpoint after the receipt, and the plugin turns that ring into
+a turn whatever the session's mode. So a delivery still landed in a plan.
+
+The block is the session's own, not the carrier's. A channel turn runs
+the `UserPromptSubmit` hooks like a typed one. In this account's
+transcripts, all on Claude Code 2.1.332, 50 of 212 channel turns carry a
+`UserPromptSubmit` hook attachment before the reply. An attachment is
+written only when a hook prints something, so the turns without one show
+nothing either way. Typed turns: 282 of 2048. So the hook that already
+writes the marker on that event can also turn the turn away: no wire
+change, no sender and receiver of different versions, and no window
+between a receipt sent before the plan began and a ring that lands
+inside it.
+
+Rejected: the receiving carrier reads the hold and its receipt tells the
+sender not to ring (the job's first proposal). It changes the receipt's
+payload, which an un-upgraded sender reads as an unknown MESSAGE-ID and
+retries for ever. It needs senders upgraded first, and it still rings a
+session that entered plan mode after the receipt left.
+
+Not measured: whether a blocked channel turn is dropped. A scratch
+channel session to measure it was refused twice by the auto-mode
+classifier ([Undermining Oversight]): the managed `pluginConfigs` pins the
+bridge to the `gzcoord` profile, and a scratch session would need a
+namespace with its own copy of the managed settings. On the owner's word
+(2026-12-31, "hook block, read back live"), the block lands first and is
+read back in real use. A planning session receives a direct `TO`; its
+transcript shows the channel record, the block and no reply; after
+approval the watch delivers the message. If the block does not drop the
+turn, nothing is worse than before, and the carrier route is the
+fallback. The hook runs from the managed snapshot, so the change reaches
+a session only after the managed reinstall at the merge.
+
