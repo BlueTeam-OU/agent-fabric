@@ -136,8 +136,9 @@ describes, which ADR-045 already accepts for the domain corpus.
    re-wrap moves no unit; a table row and a line of a code block each
    one unit. A table row is one only at the start of a block or inside a
    table already open, and a list marker opens a unit only at the start
-   of a block, inside a list already open, or after a lead-in or a
-   finished sentence, and a fenced code line keeps its marker. A unit
+   of a block, after a lead-in or a finished sentence, or as a marker of
+   a kind the open list already uses (its bullet, or a number with its
+   delimiter), and a fenced code line keeps its marker. A unit
    under 24 characters, a bold label alone and the References, Anchors
    and Observed footers never count. A unit of the claim that is absent
    from every section the claim would replace as it stands now, and
@@ -154,10 +155,10 @@ describes, which ADR-045 already accepts for the domain corpus.
    the section in `merge_target` to mean the older text. What it does
    not cover: a text re-applied from a sibling slice's history (only the
    sections the claim would replace are read), and inside an open list
-   a re-wrap that puts a marker of the list's own kind (its bullet, or a
-   number with its delimiter) at a line start, which nothing tells from
-   the next item, or a sublist under an unpunctuated parent item, which
-   is read as such a re-wrap and merges into the parent.
+   a re-wrap that puts a marker of the list's own kind at a line start,
+   which nothing tells from the next item, or a sublist of another kind
+   under an unpunctuated parent item, which is read as a line break
+   inside the parent and merges into it.
 
 ## 6. Consequences
 
@@ -220,4 +221,4 @@ The body above reads current; each change's full note is in [history/ADR-075-ame
 |---|---|---|
 | 2026-12-21 | Every project of the operator's own client, not only a public one | title, Scope, §1, §2, §3, §4, §6, §7, §8 and §5 rule 2: the operator form for every project of the operator's own client, the operator repository excepted; lint warns on one still on the default; a customer's projects never; a drain's project halves are commits on the operator's one drain pull request |
 | 2026-12-25 | The undo guard reads a moved slice's history in the project's checkout too | §5 rule 7: an operator-form project's slice has its earlier texts in the checkout's history before the pointer as well as in the operator's; the drain names a checkout holding the pointer, not shallow, or writes nothing for that project |
-| 2026-12-30 | The undo guard compares by the sentence, not only the whole text | §5 rule 7: a claim that brings back any sentence (a list item's included), table row or code line a section held earlier and no longer holds is not written, but held, with its memory recorded obsolete; `merge_target` stays the escape; a sibling slice's history and a re-wrap that puts the open list's own marker at a line start are named as not covered |
+| 2026-12-30 | The undo guard compares by the sentence, not only the whole text | §5 rule 7: a claim that brings back any sentence (a list item's included), table row or code line a section held earlier and no longer holds is not written, but held, with its memory recorded obsolete; `merge_target` stays the escape; a sibling slice's history and a re-wrap that puts the open list's own marker at a line start or a sublist of another kind under an unpunctuated parent are named as not covered |

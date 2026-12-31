@@ -44,4 +44,4 @@ from that pull request's description as its seven review rounds left it. Two gap
 closed: a text re-applied from a sibling slice's history, which only that slice's history would show, and,
 inside an open list, a re-wrap that puts a marker of the list's own kind at a line start, which the list's items,
 carrying no closing stop, do not tell from the next item (#966, merge c6e3a07e0, left only this case and a sublist
-under an unpunctuated parent, read as such a re-wrap).
+of another kind under an unpunctuated parent, read as a line break inside the parent and merged into it).
