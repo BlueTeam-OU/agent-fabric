@@ -180,6 +180,11 @@ CASE = re.compile(r"\bcase\b")
 # scan does not read them: a quoted or backticked `}` ended the depth early and a later `(` or `)` read as trusted
 # (#721 F7, `${y:-"}")}`). The scan stops at the first one, so the offset is that mark.
 BRACE_MARK = re.compile(r"\$\{|[{}()\\\"`]")
+# A backtick after an odd run of backslashes is a literal one, in double quotes or bare (`fabric-jobs add "note
+# \`gzcoord-inbox\` | x"` was refused as a capture, j1130). Dropped before the scan only when the text holds no other
+# backtick: beside a real one the escape may be a nested capture's, which the scan does not tell apart. Counted on
+# the text before backslash-newlines are joined, where `\` NL `` ` `` is still a backtick after none.
+BACKTICK = re.compile(r"(\\*)`")
 # Holds no `inbox`, so a command whose every mention was blanked passes before the lexer runs.
 PLACEHOLDER = "_pipe_guard_subst_"
 
@@ -314,6 +319,14 @@ def blank_substitutions(text: str) -> str:
     kept, so nothing is re-joined level after level and the cost is linear whatever the nesting (#721, #721 F8)."""
     blanked = _blanked(text, _untrusted(text))
     return text if blanked is None else blanked
+
+
+def literal_backticks_dropped(text: str) -> str:
+    """The text without its escaped backticks when every backtick in it is escaped, else as written (BACKTICK)."""
+    marks = list(BACKTICK.finditer(text))
+    if not marks or any(len(m.group(1)) % 2 == 0 for m in marks):
+        return text
+    return BACKTICK.sub(lambda m: m.group(1)[:-1], text)
 
 
 def _untrusted(text: str) -> int | None:
@@ -461,7 +474,7 @@ def refused(command: str) -> Verdict:
     # post-review guard refuses it (#915 round 10, F21).
     if cause == "heredoc":
         return Verdict.HEREDOC
-    live = blank_substitutions(text.replace("\\\n", ""))
+    live = blank_substitutions(literal_backticks_dropped(text).replace("\\\n", ""))
     if "inbox" not in live:
         return Verdict.PASS
     piped_or_captured = "|" in live or bool(SUBSTITUTION.search(live))
