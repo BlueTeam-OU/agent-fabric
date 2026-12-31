@@ -512,7 +512,13 @@ def main() -> int:
     check("the fixture's two algorithms really attribute differently (positive control)",
           [x.split()[0] for x in raw] != seen["myers"], seen)
     check("a clone's diff.algorithm does not change what blame attributes", seen["myers"] == seen["patience"], seen)
-    del a0
+    ranges = {}
+    for name in ("myers", "patience"):
+        git(algo, "config", "diff.algorithm", name)
+        ranges[name] = rh.old_ranges(algo, a0, a1, "f.py")
+    raw_diffs = {n: git(algo, "-c", f"diff.algorithm={n}", "diff", "-U0", a0, a1) for n in ("myers", "patience")}
+    check("a clone's diff.algorithm does not change which old lines a fix rewrites",
+          ranges["myers"] == ranges["patience"] and raw_diffs["myers"] != raw_diffs["patience"], (ranges, raw_diffs))
 
     # --- F2: a pin's recorded proof is read strictly.
     for label, change in (("a boolean fix exit", {"fix_exit": False}), ("a string head exit", {"head_exit": "no"}),
