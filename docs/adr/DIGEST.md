@@ -1012,10 +1012,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — a REPLY section starting ACCEPTED or DECLINED is a
   verdict on a request, read only from the verified addressee; a
   convention, not a field (SEMANTICS).
+- A 2026-12-31 — a cut delivery's notice names fabric-history --thread
+  <MESSAGE-ID> --full, not a relay --replay line (SEMANTICS prose).
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
   extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
-  addressing, ACCEPTED, DECLINED, verdict.
+  addressing, ACCEPTED, DECLINED, verdict, cut delivery.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
