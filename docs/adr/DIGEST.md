@@ -71,7 +71,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 | the reviewer's own accuracy; calibrating the review class; owner labels; seeded defects; a review routing change's evidence | ADR-066 |
 | one owning module per mechanism; a reimplementation; tools/fabric/mechanisms.json; a checker and its exceptions | ADR-067 |
 | the fabric command; fabric <noun> <verb>; fabric help; one front door for the bin/ commands; a second spelling of a guarded command | ADR-068 |
-| gateway failover alternatives; plan schema 2; session-level failover; a model served in place of the routed one; failover.json | ADR-072 |
+| gateway failover alternatives; plan schema 2; session-level failover; a model served in place of the routed one; failover.json; hold_idle_seconds, a route hold | ADR-072 |
 
 ### ADR-000 — The enduring organization (Accepted)
 
@@ -315,6 +315,11 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-28 — an unclean SessionEnd keeps the entry only when it names
   a pid, and any session's next write prunes it as dead; with no pid it
   is removed, so the next launch reads a clean end (rule 4).
+- A 2026-12-31 — a refused fresh relaunch writes its `fresh` marker back
+  naming the finished session, so the next plain launch and
+  `fabric-resume` start the job fresh, not the finished conversation; a
+  launcher whose target moved after a pull pulls again, at most three
+  pulls (rule 4).
 - Keywords: interrupted session, --fresh, SessionEnd reason, coordinator key, fabric-ctl, upgrade, distribution, signed, control plane,
   agentd, hostexec, harness.json, commands.json, approval, allow rule,
   resume folder, trust prompt, scratchpad, job copy, workspace trust.
@@ -359,6 +364,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-22 — the role is `host-operator`, held by every host's
   operator; the coordinator keeps its sudo on its own host and sends
   host work by REQUEST (§5 rule 14).
+- A 2026-12-30 — with the cpu shim's payload missing, the forwarder's fallback runs `AGENT_FABRIC_CPU_TOOLS`'s
+  cargo when set, not `/usr/bin/cargo`: A 2026-12-09's last accepted bypass is struck (§5 rule 9).
 - Keywords: operator role, host-operator, host, placement, hostexec, fabric-host, ssh, provisioning,
   new-agent, Qubes, persist-accounts, moveto, lease, heavy, memory, crash,
   OOM, cpu, load, cargo, dotnet, shim, disk, target, tidy, OOMPolicy,
@@ -1377,12 +1384,14 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-24 — rule 6: a client's project corpus stays in its repositories (ADR-075 rule 2's lint); the operator's private corpus may name and describe a client's repos, PRs, commits and changes, on the owner's word (j473, j480).
 - A 2026-12-25 — rules 7, 9: the deploy key's read is a job of its own, `authority`, which runs none of the branch's code (a secret a job references is the whole job's; InterWeave#956 F1 shape); ci-ok needs it.
 - A 2026-12-28 — rule 9: the marker is set by the CI probes and by tests/stripped_run.py's ci_env for every file it runs, not by a probe alone.
+- A 2026-12-30 — rule 8: each distribution first moves engine-ref forward to a commit on the engine's origin/main, by a one-file operator PR under the class engine-pin (no owner word, review kept), judged by the operator's CI before the merge; rollback is a revert; a pin off origin/main holds the engine.
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
   step B, operator/, forge keys, fallback, deploy key,
   authority guard, narrow, step D, engine pin, engine-ref,
-  fabric-ref, operator checks elsewhere,
+  fabric-ref, engine-pin, pin move,
+  operator checks elsewhere,
   AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
@@ -1976,7 +1985,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   required engine; a served divert is named on the review (§5 rules 4, 5).
 - The Codex review's plan declares none; failure class and health stay the
   gateway's (§5 rules 7, 9).
-- Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health.
+- A 2026-12-30 — a route with `failover` holds the alternative for the prompt cache's lifetime where its entry names one, read by a live check; none on the review's model's route, so none for the default session sharing it (§5 rule 10).
+- Keywords: failover, alternatives, plan schema 2, max_attempts, session-level failover, divert, continuity, live check, failover.json, gateway health, hold_idle_seconds, route hold, prompt cache lifetime.
 
 ### ADR-074 — platform-ops: an agent's own ssh keys reach a project's platform hosts; the hypervisor account is fenced with production (Accepted)
 

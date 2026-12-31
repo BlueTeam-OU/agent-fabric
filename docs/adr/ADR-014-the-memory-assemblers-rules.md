@@ -172,7 +172,7 @@ case where it could be — two authors, a contested heading, an older text.
     slice holds. Never on age alone, never another login's memory, never
     an ordinary memory; a report, slice or ref that cannot be read keeps
     the file (exit 1). A dry run unless `--apply`; the file's `MEMORY.md`
-    index line goes first. The 14-day drain bound stays the backstop.
+    index line goes first.
 
 ## 6. Consequences
 

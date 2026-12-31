@@ -143,8 +143,9 @@ that killed the host without privilege and without anything going stale.
    On an account with a rustup pin, tools_install's `~/.local/bin/cargo`
    wrapper, which comes before `/usr/local/bin` on PATH, hands cargo to
    that shim with `AGENT_FABRIC_CPU_TOOLS` set to the account's
-   `~/.cargo/bin`. With its payload in place the shim runs the rustup cargo
-   and not `/usr/bin/cargo` (A 2026-12-09).
+   `~/.cargo/bin`, and the shim runs the rustup cargo, not `/usr/bin/cargo`
+   (A 2026-12-09). With its payload missing the forwarder's own fallback
+   runs the same cargo unleased (A 2026-12-30).
 10. `fabric-lease` fails fast by default (exit 75); every refusal ends with
     `fabric-lease: reason=<r>` on stderr, a contract pinned by
     `tests/test_fabric_lease_cli.py`. It needs no privilege; the directory is
@@ -342,3 +343,4 @@ The body above reads current; each change's full note is in [history/ADR-010-ame
 | 2026-12-19 | the keep for a mapped file is stated for every run | §5 rule 13: a build directory is kept for a file under it open, mapped or running from it, in plain tidy and `switch` as well as `--idle` (#908, #909 round 1 F5) |
 | 2026-12-20 | A host's own operator holds a narrow role | §5 rule 14: the `operator` role, not a coordinator holding; develop-qzapp's sequence is ADR-009 A 2026-12-20 (j1218) |
 | 2026-12-22 | The narrow role is host-operator; the coordinator keeps its own sudo on a host it reaches locally | §5 rule 14: the role's slug is `host-operator`, held by every host's operator, operator-fabric-h2 included in a later job; on the coordinator's own host it keeps its sudo and sends host work by REQUEST (j1218) |
+| 2026-12-30 | The cpu forwarder's fallback runs the account's cargo | §5 rule 9: A 2026-12-09's last accepted bypass is struck; the fallback honours `AGENT_FABRIC_CPU_TOOLS` (#964, j270, j1716) |

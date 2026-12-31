@@ -996,6 +996,53 @@ def case_new_in_an_operator_tree_is_organisational(tmp: str) -> None:
         adr.ROOT = saved
 
 
+def case_new_with_a_root_numbers_past_both_halves(tmp: str) -> None:
+    # j1410: `--root <operator> new` read the operator's numbers alone and
+    # took one the engine already held; the engine's side must see the operator's.
+    root = fixture(tmp)
+    op = split_trees(root)
+    saved_root, saved_env = adr.ROOT, os.environ.get("AGENT_FABRIC_OPERATOR")
+    adr.ROOT, os.environ["AGENT_FABRIC_OPERATOR"] = root, op
+    try:
+        top = max(int(n) for n in adr.record_numbers(adr.adr_dir(root)) | adr.record_numbers(adr.adr_dir(op)))
+        mine = adr.cmd_new(op, "op-thing", "Op thing")
+        assert os.path.basename(mine).startswith(f"ADR-{top + 1:03d}-"), mine
+        theirs = adr.cmd_new(root, "eng-thing", "Eng thing")
+        assert os.path.basename(theirs).startswith(f"ADR-{top + 2:03d}-"), theirs
+    finally:
+        adr.ROOT = saved_root
+        if saved_env is None:
+            os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        else:
+            os.environ["AGENT_FABRIC_OPERATOR"] = saved_env
+
+
+def case_new_with_another_engine_root_numbers_past_the_operator(tmp: str) -> None:
+    # #961 F2: bin/fabric-adr runs the account clone's adr.py, so `--root <job
+    # worktree> new` hands an engine tree that is not adr.ROOT; it must still
+    # number past the operator's records and keep the engine's class.
+    root = fixture(tmp)
+    op = split_trees(root)
+    clone = os.path.join(tmp, "clone")
+    shutil.copytree(os.path.join(root, "docs", "adr"), os.path.join(clone, "docs", "adr"))
+    saved_root, saved_env = adr.ROOT, os.environ.get("AGENT_FABRIC_OPERATOR")
+    adr.ROOT, os.environ["AGENT_FABRIC_OPERATOR"] = clone, op
+    try:
+        top = max(int(n) for n in adr.record_numbers(adr.adr_dir(root)) | adr.record_numbers(adr.adr_dir(op)))
+        mine = adr.cmd_new(op, "op-thing", "Op thing")
+        assert os.path.basename(mine).startswith(f"ADR-{top + 1:03d}-"), mine
+        assert "**Class:** organisational" in open(mine, encoding="utf-8").read(), mine
+        theirs = adr.cmd_new(root, "eng-thing", "Eng thing")
+        assert os.path.basename(theirs).startswith(f"ADR-{top + 2:03d}-"), theirs
+        assert "**Class:** engine" in open(theirs, encoding="utf-8").read(), theirs
+    finally:
+        adr.ROOT = saved_root
+        if saved_env is None:
+            os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        else:
+            os.environ["AGENT_FABRIC_OPERATOR"] = saved_env
+
+
 def case_list_refuses_a_missing_or_empty_tree(tmp: str) -> None:
     for sub in (None, "docs/adr"):
         root = os.path.join(tmp, "bare" if sub is None else "empty")

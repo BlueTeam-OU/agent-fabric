@@ -58,7 +58,7 @@ and is not checked.
 
 A correction or a retired memory stayed in its author's Claude memory
 after the drain had applied it: fabric-status listed it as `obsolete`,
-and nothing removed it but the author's hand or the 14-day drain bound,
+and nothing removed it but the author's hand,
 so every later drain read it again and every session's index carried it.
 The owner agreed on 2026-12-13 that the author deletes such a memory
 once both halves are on origin/main: the committed drain report names it,
