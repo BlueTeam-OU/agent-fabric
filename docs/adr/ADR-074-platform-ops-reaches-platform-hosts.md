@@ -3,7 +3,7 @@
 **Date:** 2026-12-13
 **Status:** Accepted
 **Ratified:** owner, 2026-12-13, in the coordinator's session ("ADR-074 accepted")
-**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account, and devex-tooling's token of it, behind the same fence); drafted by fabric-coordinator
+**Decision Makers:** the owner (the role, its login and host, its hypervisor remit, the production gate as a fence; on 2026-12-14 the hypervisor account, and devex-tooling's token of it, behind the same fence; on 2026-12-30 the one account unscoped, its token held by two holders and not rotated); drafted by fabric-coordinator
 **Scope:** the `platform-ops` role (`identities/roles/platform-ops/`, `identities/roles/catalog.json`); its holders' ssh keys to a project's platform hosts and the hypervisor credential beside them; the exception this makes to ADR-048 §5 rule 8; what a host must hold before such a key or credential is unlocked there
 **Pillar:** P3
 **Class:** engine
@@ -177,13 +177,22 @@ credential is loaded without the word.
    staging work as for production. It is never a way into a
    guest: no command, file, password or key call through the guest
    agent, no console login to administer it, no read of its disks
-   (gzapp's ADR-044 §5 rule 12). Every other credential of that account
-   an agent holds is under the same custody and fence: devex-tooling's
-   API token rests as rule 3 keeps a key, out of its store and never
-   through `fabric-secrets sync`, and is unlocked only behind rules 4
-   and 5 on the host its holder is placed on, for the work an owner's
-   word names; it leaves devex-tooling's store before
-   `platform-ops-<project>` is first launched.
+   (gzapp's ADR-044 §5 rule 12). The account is the only one: no user,
+   token or pool narrower than it is to be had, and its permissions hold
+   none of the rights that would make one, so it cannot be scoped. Its reach is every guest of
+   the node, the agents' host included, with the console, guest-agent
+   and disk-copying rights on each, and "never a way into a guest" is
+   held by this rule and the fence of rules 4 and 5, not by the
+   provider. Its API token has two holders, each with its own copy:
+   `platform-ops-<project>` and devex-tooling, placed on different
+   hosts. Each copy rests as rule 3 keeps a key, out of its holder's
+   store and never through `fabric-secrets sync`, and is unlocked only
+   behind rules 4 and 5 on the host its holder is placed on, for the
+   work an owner's word names. The token is not rotated. What the fence leaves open: a snapshot that keeps
+   memory, or a suspend to disk, of the agents' host writes its memory,
+   with any key or credential unlocked there, to the node's storage, and
+   the account may do either to any guest; this is read from the
+   privileges' documented meaning, not run.
 8. ADR-048 §5 rule 8's exception covers rule 3's keys, by an amendment
    of that record in the same change as this one. The hypervisor
    credential is no ssh key to an account; rule 7 governs it.
@@ -202,8 +211,8 @@ credential is loaded without the word.
 - An unlocked production key on fabric-h2 is a shell on production's
   `op` for whoever runs as that login while it is loaded, and an
   unlocked hypervisor credential is every act its permissions on the
-  node allow, every guest's included, for the same people (rule 4). devex-tooling's token moves out of its store, and
-  a VM on that node is created only on an owner's word. The operator's ADR-069 inventory gains that row in
+  node allow, every guest's included, for the same people (rule 4). devex-tooling's copy of the token moves out of its store
+  once its host passes rule 5, and a VM on that node is created only on an owner's word. The operator's ADR-069 inventory gains that row in
   the change that creates the login (operator-fabric-h2's job j271).
 
 ## 7. Future Evolution
@@ -216,12 +225,20 @@ time-boxed grant the owner signs; that is a change to rule 4.
 ## 8. Decision Status
 
 Accepted (the header names the owner's word), with the owner's answers
-to the role, its remit and the gate given when it was drafted. Not built: the login does not exist, neither
-platform VM has an operating system, fabric-h2 fails rule 5 and
-develop-qzapp is not read against it, and devex-tooling's token is
-still in its store and loaded in its sessions until it moves
-(operator-fabric-h2's job j283), and the hypervisor account's
-effective permissions are not yet read back (rule 7).
+to the role, its remit and the gate given when it was drafted.
+
+Built in part. The login has been launched, and the hypervisor
+account's effective permissions have been read back, after that launch
+rather than before it (rule 7; the operator's live check says so).
+fabric-h2 passes rule 5. `platform-ops-gzapp` holds its copy of the
+token under rule 3, handed over from devex-tooling's.
+
+Not built: neither platform VM has an operating system, and
+devex-tooling's copy of the token is still in its store and loaded in
+its sessions. develop-qzapp, the host it is placed on, fails rule 5 on
+both counts, and the owner chose not to change that host now; the copy
+moves into rule 3 custody once develop-qzapp passes, and stays open
+until then with the owner's knowledge.
 
 ## References
 
@@ -240,3 +257,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 |---|---|---|
 | 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
 | 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
+| 2026-12-30 | one unscopable account, its token held twice | header, §5 rule 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy waits on its host passing rule 5 |

@@ -2005,6 +2005,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-14 — a platform host's keys are pinned in the holder's own
   `known_hosts.platform` from a read on the host, `UpdateHostKeys no`, a
   changed key refused (rule 2).
+- A 2026-12-30 — the hypervisor account cannot be scoped, so rule 7 and
+  the fence hold its reach to every guest; its token has two holders,
+  each copy under rule 3 custody, not rotated; a memory snapshot or
+  suspend of the agents' host is named open (rule 7).
 - Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
 
 ### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)

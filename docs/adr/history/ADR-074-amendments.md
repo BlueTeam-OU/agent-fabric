@@ -59,3 +59,35 @@ that off, as it does for moveto's and `ssh-operator.sh`'s dedicated file
 of fabric hosts, and the rule also says `UpdateHostKeys no` outright. The
 re-review added `GlobalKnownHostsFile none`, so a key in the host's
 system-wide file is not trusted either.
+
+### Amendment 2026-12-30 — one unscopable account, its token held twice
+
+§5 rule 7, §6, §8 and the header. Rule 7 as amended on 2026-12-14 sent
+devex-tooling's API token of the hypervisor account out of its store into
+rule 3 custody before `platform-ops-<project>`'s first launch, and assumed a
+narrower credential could follow. The read of the account's effective
+permissions on 2026-12-17 (the operator's live check of that date) found
+every privilege on `/vms`, the console and the guest-agent file and command
+rights included, and none of the rights that create a user, set an ACL or
+make a pool; the owner answered on 2026-12-30 that no dedicated user or
+token is to be had. So the account cannot be scoped, and rule 7 now says
+what holds "never a way into a guest": the rule and the fence of rules 4 and
+5, not the provider.
+
+The same day the owner chose two holders rather than a move: devex-tooling
+keeps its copy and `platform-ops-gzapp` gets one, each under rule 3 custody,
+and the token is not rotated. The hand-over ran under the status quo the
+owner named ("copy now"), from devex-tooling's store, already decrypted in
+its sessions, over a one-time encrypted transfer to the holder's key, and
+ended on 2026-12-31 with platform-ops-gzapp's copy under rule 3 on fabric-h2
+and nothing of the transfer left on develop-qzapp (GZCoord REPLY
+01a2ca4b-0158 and 01a2ca4b-0ae2). devex-tooling's own copy stays in its
+store: develop-qzapp fails rule 5 on both counts (its read of 2026-12-30,
+REPLY 01a2c863), the owner answered "not now" to changing that host, and its
+custody follows when the host passes. §8 says it.
+
+The residual named in rule 7 is the 2026-12-17 check's: a memory-keeping
+snapshot or a suspend to disk writes a guest's memory to the node's storage,
+the agents' host included, and the account holds both rights on every guest.
+It is read from the privileges' documented meaning, not run, and closing it
+is the owner's at the provider, by dropping those rights on that guest.
