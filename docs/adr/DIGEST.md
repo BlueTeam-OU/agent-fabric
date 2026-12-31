@@ -1919,6 +1919,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   post-review warns on a bad citation and refuses nothing (§5 rule 9).
 - A 2026-12-31 — the fact-check pass and per-path lenses wait on ADR-066
   measures; a dispatcher-sealed `excluded` coverage set is declined (§7).
+- A 2026-12-31 — a `judged` set vouching for out-of-range paths is declined:
+  no wrong closing seen; out-of-range judgements close as before (§7).
 - Keywords: review class, reviewer, Bash guard, pinned tools, MCP,
   read-only, bubblewrap, bwrap, host contract, sandbox, checks, coverage manifest, imported path, imported tip, checkpoint
   marker, coverage default, moved report, re-review, card_base, open

@@ -153,3 +153,9 @@ Per-path lenses (j1341) would bind a lens to a path so the dispatcher cannot for
 The `excluded` coverage set (j1339) would let the dispatcher seal, before dispatch, paths outside the coverage denominator. The request asked first whether `default` `not read` covers it. It does for honesty: a skipped path is said, with its reason. What it does not do is count — and that is deliberate (§5 rule 4): the author does not choose what the review may skip (ADR-000, P3). Where a kind of path needs no reading, code decides it, as imported history (A 2026-12-07) and drain writers files (A 2026-12-23) are decided, each by its own amendment.
 
 ADR-066's Future Evolution carries the one idea of the six that is taken as a measure (harvested defects, j1338); ADR-020 §3 carries the declined severity shape (j1337).
+
+### Amendment 2026-12-31 — Judged out-of-range paths declined
+
+The sixth idea (j1342, now the coordinator's j151) would let a judging review vouch, in a `judged` set of its coverage block, for out-of-range paths it read, so that `not_reviewed` could cover a finding judged `fixed` elsewhere or `not-real` on a path the fix range never touched. Its evidence was python-dev-01's REPLY 01a250de-7a6a, asked for again. The answer (REPLY 01a2ccdd) is that the point was structural, read from `post_review` refusing a coverage block that names a path outside its range, and that no PR or review was seen where an out-of-range judgement closed a finding wrongly or unread; no survey was made.
+
+That structure is what the amendment of 2026-12-07 already settled: a judgement is held absent only when the finding's path is in the judging range and marked `not read`, and an out-of-range path closes as before, because a fix range cannot mark an untouched path read. A `judged` set would add a field every reader parses and a reviewer's claim nothing checks, to cure a failure nobody has seen (ADR-001). It is declined; a case of a wrong out-of-range closing reopens it.

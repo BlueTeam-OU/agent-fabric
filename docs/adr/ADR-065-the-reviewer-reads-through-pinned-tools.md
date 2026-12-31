@@ -382,6 +382,12 @@ means a full review.
   `not read` with its reason already says what was skipped, and a
   kind of path that needs no reading is exempted by code, as imported
   history and drain writers files are (§5 rule 4), by amendment.
+- A `judged` set in the coverage block, letting a judging review vouch
+  for out-of-range paths it read, was declined: no judgement on an
+  out-of-range path has been seen to close a finding wrongly or unread
+  (python-dev-01's REPLY 01a2ccdd, whose earlier point was structural).
+  An out-of-range path closes on its judgement as before (§5 rule 5);
+  a case where that closed one wrongly reopens it.
 
 ## 8. Decision Status
 
@@ -425,3 +431,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-27 | A change to the review machinery is reviewed by main's | §5 rule 8: the brief records the engine root's commit and whether its machinery paths are clean (`engine_commit`); for an agent-fabric PR touching that path set, `post-review` refuses, and gate 4d does not count, a review whose engine is missing, dirty or not on the default branch; only the owner's word arms past it (j1334, the owner's choice of 2026-12-26) |
 | 2026-12-27 | A finding cites the tool results it stands on | §5 rule 9: each `Finding:` line of a Claude review has an `Evidence: F<n> \| obs-<n>` line citing the `review_*` calls it stands on, one showing its path; `post-review` warns on a missing, unknown or failed citation and refuses nothing; a gate only by a later amendment on measured clean citing (j1335, after #818) |
 | 2026-12-31 | Three review ideas declined until a measure asks | §7: the fact-check pass waits on ADR-066 adjudication agreement, per-path lenses on ADR-066 seeded recall; a dispatcher-sealed `excluded` coverage set is declined, `default` `not read` and code-decided exemptions (§5 rule 4) cover it (j151) |
+| 2026-12-31 | Judged out-of-range paths declined | §7: a coverage `judged` set vouching for out-of-range paths is declined, no wrong closing seen; out-of-range judgements close as before (§5 rule 5) until a case shows one (j151, j1342) |
