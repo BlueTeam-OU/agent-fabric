@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,11 @@ def main() -> int:
           rec["id"] == "h-" + w.fix[:12] and "half" not in rec and set(json.load(open(path))) == rc.PIN_KEYS["harvested"])
     check("its half is rule 4's hash over repository, base, head and id",
           pin.half() == rc.half_of("\n".join(("o/r", w.base, w.head, rec["id"]))) == rc.defect_half("o/r", w.base, w.head, rec["id"]))
+    # One agreeing case proves a half only when the coordinates matter: over sixteen, a hash of the id alone disagrees.
+    ids = [f"p{i}" for i in range(16)]
+    check("the half depends on repository, base and head, not on the id alone",
+          all(rc.defect_half("o/r", w.base, w.head, i) == rc.half_of(f"o/r\n{w.base}\n{w.head}\n{i}") for i in ids)
+          and any(rc.defect_half("o/r", w.base, w.head, i) != rc.half_of(i) for i in ids))
     try:
         rh.write_pin(defects, rec)
         again = False
@@ -203,6 +209,15 @@ def main() -> int:
     except rc.Refused:
         refused = True
     check("a stored half is an unknown key: it cannot drift from its coordinates", refused)
+    wrong = dict(rec, fix="e" * 40)                      # the id no longer names the fix it carries
+    with open(path, "w") as f:
+        json.dump(wrong, f)
+    try:
+        rc.read_pins(defects)
+        refused = False
+    except rc.Refused:
+        refused = True
+    check("a harvested pin whose id is not h- and the first twelve of its fix is refused", refused)
     with open(path, "w") as f:
         json.dump(rec, f)
 
@@ -233,6 +248,16 @@ def main() -> int:
           and subprocess.run(["git", "-C", clone, "cat-file", "-e", w.fix], env=GIT_ENV, capture_output=True).returncode != 0)
     check("the replay clone holds one branch, no remote and no commit past head",
           git(clone, "for-each-ref", "--format=%(refname)") == "refs/heads/main" and git(clone, "remote") == "")
+    # A commit past head with no ref left to name it: only the scan of every commit object finds it.
+    stray = os.path.join(tmp, "stray")
+    shutil.copytree(clone, stray)
+    git(stray, "fetch", "-q", "--no-tags", w.dir, w.passing)
+    try:
+        rh.verify_replay(stray, w.head, w.fix)
+        refused = None
+    except rc.Refused as e:
+        refused = str(e)
+    check("a replay clone holding an unreferenced commit past head is refused", refused is not None and "not an ancestor" in refused, refused)
     full = os.path.join(tmp, "full")
     subprocess.run(["git", "clone", "-q", "--no-local", w.dir, full], env=GIT_ENV, check=True, capture_output=True)
     try:
