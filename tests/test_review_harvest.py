@@ -443,6 +443,14 @@ def main() -> int:
             code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
                             json.dumps(TEST_CMD), "--defects", pins2], out=buf)
         check("a repeated run refuses to overwrite a pin", code == 1)
+        views["commits"].pop()
+        views["reviews"] = [{"body": "no marker here"}]
+        buf = io.StringIO()
+        code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
+                        json.dumps(TEST_CMD), "--defects", os.path.join(tmp, "defects4")], out=buf)
+        check("run counts an Answers: commit with no review round as a drop", code == 0
+              and json.loads(buf.getvalue())["dropped"].get("no-review-round") == 1, buf.getvalue())
+        views["reviews"] = [{"body": marker}]
         rh.gh.api = lambda path, **kw: {"private": True}
         with contextlib.redirect_stderr(io.StringIO()):
             code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
@@ -478,6 +486,15 @@ def main() -> int:
     check("a fix touching only blamed text lines proves (control for the next two)", reason3(ok3) is None)
     check("a fix that rewrites a binary file last changed before base is refused", reason3(hid_bin) == "line-outside-range", reason3(hid_bin))
     check("a fix that rewrites a -diff file last changed before base is refused", reason3(hid_cfg) == "line-outside-range", reason3(hid_cfg))
+
+    cfgd = os.path.join(tmp, "cfgd")
+    shutil.copytree(src3, cfgd)
+    ignore = os.path.join(tmp, "ignore-revs")
+    with open(ignore, "w") as f:
+        f.write(h3 + "\n")
+    git(cfgd, "config", "blame.ignoreRevsFile", ignore)
+    check("the clone's own blame.ignoreRevsFile does not change what blame attributes",
+          rh.prove(cfgd, rh.Candidate("o/r", b3, h3, ok3, "fixed-after"), TEST_CMD, 30).blamed == {h3: 3})
 
     # --- F2: a pin's recorded proof is read strictly.
     for label, change in (("a boolean fix exit", {"fix_exit": False}), ("a string head exit", {"head_exit": "no"}),

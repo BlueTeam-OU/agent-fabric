@@ -165,7 +165,7 @@ def old_ranges(repo: str, parent: str, fix: str, path: str) -> list[tuple[int, i
 
 
 def blame_commits(repo: str, parent: str, path: str, first: int, count: int) -> list[str]:
-    out = git(repo, "-c", "blame.ignoreRevsFile=", "-c", "blame.markIgnoredLines=false", "blame", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
+    out = git(repo, "blame", "--ignore-revs-file=", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
     # Porcelain gives every line its own `sha orig final` header; only the first line of a run adds the run's length
     # to it. Counting headers, not summing that length, is what keeps a run of N lines at N (a sum answered 2N-1).
     shas = [m.group(1) for line in out.decode("utf-8", "surrogateescape").split("\n") if (m := BLAME_HEADER.match(line))]
