@@ -295,20 +295,20 @@ account's effective permissions have been read back, after that launch
 rather than before it (rule 7; the operator's live check says so).
 fabric-h2 passes rule 5 but for its hibernation clause (A 2026-12-31),
 whose read is in the history note and reaches the operator's live
-checks before the first keyring load. `platform-ops-gzapp` holds its
-copy of the token as rule 3 kept it before its file-per-secret clause
-(A 2026-12-31), behind an ssh key of its own in the key agent, handed
-over from devex-tooling's.
+checks before the next key or credential is unlocked there (rule 5).
+`platform-ops-gzapp` holds its copy of the token, handed over from
+devex-tooling's, as rule 3 kept it before its file-per-secret clause
+(A 2026-12-31).
 
 Not built: the file-per-secret custody and the keyring hold of rule 3
 (A 2026-12-31); until they are, both volumes' operating slot is the one
-gzapp's ADR-044 §5 rule 13 names as its gap, the token stays as §8 says
-it is held now, and nothing is loaded into
+gzapp's ADR-044 §5 rule 13 names as its gap, the token stays held as
+said above, and nothing is loaded into
 a keyring before the coordinator's reply to the holder's read-back.
 Neither platform VM has an operating system, and
 devex-tooling's copy of the token is still in its store and loaded in
-its sessions. develop-qzapp, the host it is placed on, fails rule 5 on
-both counts, and the owner chose not to change that host now; the copy
+its sessions. develop-qzapp, the host it is placed on, fails rule 5's swap and
+core-dump conditions, its hibernation unread, and the owner chose not to change that host now; the copy
 moves into rule 3 custody once develop-qzapp passes, and stays open
 until then with the owner's knowledge.
 
@@ -330,4 +330,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 | 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
 | 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
 | 2026-12-30 | one unscopable account, its token held twice | header, §2, §4, §5 rules 4, 5, 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy stays in its store, outside the fence, until its host passes rule 5, an exception the rule names; every other credential of the account stays bound; the first-launch read-back clause, spent, is gone |
-| 2026-12-31 | a secret that is no ssh key rests in its own file and is held opened in the kernel keyring | §2, §3, §5 rules 3, 4, 5, §6, §8: the volume key and the hypervisor credential rest each in a file under its fence's passphrase, distinct from every other the owner holds; the owner types it at the holder's terminal only, never through a session; what is held is the opened secret in one `user` keyring entry with the word's timeout (staging's, none: until revoked or a restart), never the passphrase but while a new file is written; removal revokes; the production volume key is behind the fence; a held secret is readable by the login, and expiry takes back no read; rule 5 adds hibernation and a keyring read-back by serial, description and expiry |
+| 2026-12-31 | a secret that is no ssh key rests in its own file and is held opened in the kernel keyring | header, §2, §3, §4, §5 rules 3, 4, 5, 7, §6, §8: the volume key and the hypervisor credential rest each in a file under its fence's passphrase, distinct from every other the owner holds; the owner types it at the holder's terminal only, never through a session; what is held is the opened secret in one `user` keyring entry with the word's timeout (staging's, none: until revoked or a restart), never the passphrase but while a new file is written; removal revokes; the production volume key is behind the fence; a held secret is readable by the login, and expiry takes back no read; rule 5 adds hibernation and a keyring read-back by serial, description and expiry |

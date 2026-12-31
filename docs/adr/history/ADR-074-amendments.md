@@ -115,7 +115,7 @@ exception; they now name it.
 
 ### Amendment 2026-12-31 — a secret that is no ssh key rests in its own file and is held opened in the kernel keyring
 
-§2, §3, §5 rules 3, 4 and 5, §6, §8. gzapp's ADR-080 (Accepted
+The header, §2, §3, §4, §5 rules 3, 4, 5 and 7, §6, §8. gzapp's ADR-080 (Accepted
 2026-12-31) forbids a data-encrypting secret derived from a signature,
 which is what both platform volumes' operating slot was, and gzapp's
 ADR-044 §2.8 (A 2026-12-31) left how a random key is held in memory
@@ -173,8 +173,8 @@ Its re-review (round 7 of #969) found three gaps. F10: rule 3 capped
 every keyring entry's timeout at a word's lifetime, but staging has no
 word and rule 4 lets its volume key stay loaded. The rule now says that a
 fence no word gates sets no timeout: its entry is held as its ssh key
-is, until it is revoked or the agents' host restarts, which is what the
-owner accepted ("as staging's ssh key may be"). F11: §8 said the token is
+is, until it is revoked or the agents' host restarts, as the accepted
+rule 4 lets a staging host's volume key "stay loaded". F11: §8 said the token is
 held "under rule 3" while naming rule 3's new custody as not built; §8
 now says how it is held until then, and rule 7 says "as rule 3 keeps it",
 not "a key". F12: §4, §6 and the DIGEST bullets for rules 4 and 5 did not
@@ -183,3 +183,10 @@ outlasts removal and that the never-rotated token stays good once read.
 Rule 3's typing path also names a recorded terminal beside an agent
 session, as this note's account of the holder's answer does, and the
 header names the owner's decision.
+
+Its next re-review (round 8) found the row and this note's lead line
+missing the header, §4 and rule 7, which round 7's answer edited (F13),
+and §8 deferring fabric-h2's hibernation read to the first keyring load
+while rule 5 asks it before any unlock (F14); both are answered, §8 no
+longer describes the token's interim shape beyond rule 3's earlier
+custody, and develop-qzapp's status names rule 5's three conditions.
