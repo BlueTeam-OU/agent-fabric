@@ -58,7 +58,7 @@ from github import review_coverage  # noqa: E402
 
 SHA = re.compile(r"[0-9a-f]{40}")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
-BLAME_HEADER = re.compile(r"^([0-9a-f]{40}) \d+ \d+(?: (\d+))?$")
+BLAME_HEADER = re.compile(r"([0-9a-f]{40}) \d+ \d+(?: (\d+))?")
 TEST_NAME = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_tests?\.[A-Za-z0-9]+$|\.(test|spec)\.[A-Za-z0-9]+$")
 GIT_TIMEOUT_S = 120
 TEST_TIMEOUT_S = 600
@@ -181,7 +181,7 @@ def blame_commits(repo: str, parent: str, path: str, first: int, count: int) -> 
     out = git(repo, *DIFF_PINS, "blame", "--ignore-revs-file=", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
     # Porcelain gives every line its own `sha orig final` header; only the first line of a run adds the run's length
     # to it. Counting headers, not summing that length, is what keeps a run of N lines at N (a sum answered 2N-1).
-    shas = [m.group(1) for line in out.decode("utf-8", "surrogateescape").split("\n") if (m := BLAME_HEADER.match(line))]
+    shas = [m.group(1) for line in out.decode("utf-8", "surrogateescape").split("\n") if (m := BLAME_HEADER.fullmatch(line))]
     if len(shas) != count:
         raise rc.Refused(f"blame of {path} lines {first}+{count} at {parent[:12]} answered {len(shas)} lines")
     return shas
