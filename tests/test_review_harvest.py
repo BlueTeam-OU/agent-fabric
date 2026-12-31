@@ -410,10 +410,15 @@ def main() -> int:
     rh.gh.pr_view = lambda n, fields, repo=None, timeout=0: views
     rh.gh.api = lambda path, **kw: {"private": False}
     try:
-        got = rh.scan("o/r", src2, 5, "main")
+        got, unmatched = rh.scan("o/r", src2, 5, "main")
         check("scan: the Answers: commit is raised at the round's head, the later commit fixed-after at the merged head",
               [(c.origin, c.base, c.head, c.fix) for c in got] ==
               [("raised", m0, round_head, answers), ("fixed-after", m0, answers, later)], got)
+        check("scan counts no Answers: commit as unmatched when its round is found", unmatched == 0)
+        views["reviews"] = [{"body": "no marker here"}]
+        _, unmatched = rh.scan("o/r", src2, 5, "main")
+        check("an Answers: commit with no review round is counted, not silently skipped", unmatched == 1, unmatched)
+        views["reviews"] = [{"body": marker}, {"body": "no marker here"}]
         views["state"] = "OPEN"
         try:
             rh.scan("o/r", src2, 5, "main")
@@ -445,6 +450,80 @@ def main() -> int:
         check("run on a private repository pins nothing", code == 1 and not os.path.exists(os.path.join(tmp, "defects3")))
     finally:
         rh.gh.pr_view, rh.gh.api = real_view, real_api
+
+
+    # --- F1: a changed file git would diff as binary, or the clone's attributes mark -diff, is still blamed.
+    src3 = os.path.join(tmp, "src3")
+    os.makedirs(src3)
+    git(src3, "init", "-q", "-b", "main")
+    b3 = commit(src3, "base", lib_py=LIB0, cfg_json='{"a": 1}\n')
+    write(src3, ".gitattributes", "cfg.json -diff\n")
+    with open(os.path.join(src3, "data.bin"), "wb") as f:
+        f.write(b"\0\1\2\n\0\3\n")
+    b3 = commit(src3, "base files")
+    h3 = commit(src3, "break", lib_py=LIB_BUG)
+    ok3 = commit(src3, "fix lib", lib_py=LIB_FIX, tests__test_f_py=TEST_F)
+    git(src3, "checkout", "-q", "-b", "hidden", h3)
+    with open(os.path.join(src3, "data.bin"), "wb") as f:
+        f.write(b"\0\9\2\n\0\3\n")
+    hid_bin = commit(src3, "fix lib and rewrite a binary", lib_py=LIB_FIX, tests__test_f_py=TEST_F)
+    git(src3, "checkout", "-q", "-b", "hidden2", h3)
+    hid_cfg = commit(src3, "fix lib and rewrite a -diff file", lib_py=LIB_FIX, cfg_json='{"a": 2}\n', tests__test_f_py=TEST_F)
+    def reason3(fix):
+        try:
+            rh.prove(src3, rh.Candidate("o/r", b3, h3, fix, "fixed-after"), TEST_CMD, 30)
+        except rh.Dropped as e:
+            return e.reason
+        return None
+    check("a fix touching only blamed text lines proves (control for the next two)", reason3(ok3) is None)
+    check("a fix that rewrites a binary file last changed before base is refused", reason3(hid_bin) == "line-outside-range", reason3(hid_bin))
+    check("a fix that rewrites a -diff file last changed before base is refused", reason3(hid_cfg) == "line-outside-range", reason3(hid_cfg))
+
+    # --- F2: a pin's recorded proof is read strictly.
+    for label, change in (("a boolean fix exit", {"fix_exit": False}), ("a string head exit", {"head_exit": "no"}),
+                          ("no test files", {"test_files": []}), ("no test command", {"test_cmd": []}),
+                          ("a test command without {test_files}", {"test_cmd": ["python3", "x.py"]}),
+                          ("a non-sha blamed key", {"blamed": {"nota-sha": 3}}), ("a negative blamed count", {"blamed": {w.head: -3}})):
+        bad_dir = os.path.join(tmp, "badpin")
+        shutil.rmtree(bad_dir, ignore_errors=True)
+        os.makedirs(os.path.join(bad_dir, rec["id"]))
+        with open(os.path.join(bad_dir, rec["id"], "defect.json"), "w") as f:
+            json.dump(dict(rec, **change), f)
+        check(f"a pin with {label} is refused", _refuses(lambda: rc.read_pins(bad_dir)))
+
+    # --- F3: a planted pin cannot be replayed, and a bound that runs out is a refusal.
+    buf, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err):
+        code = rh.main(["replay", planted_ids[0], "--clone", w.dir, "--out", os.path.join(tmp, "pl-out"), "--defects", defects], out=buf)
+    check("replay of a planted pin is a one-line refusal", code == 1 and err.getvalue().count("\n") == 1 and "Traceback" not in err.getvalue(), err.getvalue())
+    real_bound = rh.GIT_TIMEOUT_S
+    rh.GIT_TIMEOUT_S = 0.0001
+    try:
+        rh.is_ancestor(w.dir, w.base, w.head)
+        timed = False
+    except rc.Refused:
+        timed = True
+    finally:
+        rh.GIT_TIMEOUT_S = real_bound
+    check("a git call that outlives its bound is a refusal, not a TimeoutExpired", timed)
+    leak = os.path.join(tmp, "h-" + w.fix[:12])
+    check("a replay directory named after the pin is refused: its path reaches the brief", _refuses(lambda: rh.make_replay(w.dir, pin, leak)))
+
+    # --- F4: the shipped pins read, and re-prove from the repository's own history when it holds them.
+    shipped = rc.read_pins(rc.DEFECTS)
+    check("every pin shipped under tests/review-calibration/defects reads", all(p_.id.startswith("h-") or p_.kind == "planted" for p_ in shipped.values()))
+    for ident, p_ in sorted(shipped.items()):
+        if p_.kind != "harvested":
+            continue
+        have = all(subprocess.run(["git", "-C", ROOT, "cat-file", "-e", x], env=GIT_ENV, capture_output=True).returncode == 0
+                   for x in (p_.base, p_.head, p_.fix))
+        if not have:
+            print(f"  skip {ident}: this checkout holds none of its commits")
+            continue
+        stored = json.load(open(os.path.join(rc.DEFECTS, ident, "defect.json")))
+        again = rh.prove(ROOT, rh.Candidate(p_.repo, p_.base, p_.head, p_.fix, p_.origin), stored["test_cmd"], 300)
+        check(f"the shipped pin {ident} proves again", again.test_files == tuple(stored["test_files"])
+              and dict(again.blamed) == stored["blamed"] and (again.head_exit != 0) and again.fix_exit == 0, again)
 
     # --- the command line and the real entry point.
     with tempfile.TemporaryDirectory(prefix="rh-cli-") as t2:

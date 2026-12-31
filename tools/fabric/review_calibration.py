@@ -34,7 +34,11 @@ CONTRACT.
           joined as repo, PR, review id, finding label, one per line, no trailing newline; the digest's low bit
           is the half: 0 dev, 1 held-out. The record does not say which parity is which; fixing it here is a
           decision of this reader that the first label makes permanent.
-  report  Per configuration (engine, model, effort, `config`), from the ledger and
+  report  A `seeded` run must name a defect pinned under --defects (default tests/review-calibration/defects/), or the
+          whole report refuses: the half is rule 7's hash over the pin's repository, base, head and id, and a
+          pin is planted or harvested (review_harvest.py). Harvested defects are reported apart, one section per
+          origin (raised, fixed-after), and never added to the planted `seeded` counts.
+          Per configuration (engine, model, effort, `config`), from the ledger and
           the runs file: the held-out counts always, a rate only at or above the floor of §5 rule 6 (20 real and
           20 not-real held-out labels behind it), each with its interval. A configuration is never pooled with
           another. It names no author (§5 rule 11). Before anything is computed it reads, through gh, the summary
@@ -411,6 +415,14 @@ PIN_KEYS = {
 }
 
 
+def _strings(value: object) -> bool:
+    return isinstance(value, list) and bool(value) and all(isinstance(v, str) and v for v in value)
+
+
+def _whole(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def defect_half(repo: str, base: str, head: str, ident: str) -> str:
     """Rule 7's half for either kind of defect: rule 4's hash over repository, base sha, head sha and defect id,
     joined by newlines. One function for both kinds, so planted and harvested defects cannot be split apart."""
@@ -458,9 +470,10 @@ def read_pins(directory: str) -> dict[str, Pin]:
         if kind == "harvested":
             ok = (ok and isinstance(rec["fix"], str) and bool(SHA40.fullmatch(rec["fix"]))
                   and rec["id"] == HARVEST_PREFIX + rec["fix"][:12] and rec["origin"] in HARVEST_ORIGINS
-                  and isinstance(rec["test_cmd"], list) and isinstance(rec["test_files"], list)
-                  and isinstance(rec["blamed"], dict) and rec["blamed"] and rec["head_exit"] != 0
-                  and rec["fix_exit"] == 0)
+                  and _strings(rec["test_cmd"]) and "{test_files}" in rec["test_cmd"] and _strings(rec["test_files"])
+                  and _whole(rec["fix_exit"]) and rec["fix_exit"] == 0 and _whole(rec["head_exit"])
+                  and rec["head_exit"] != 0 and isinstance(rec["blamed"], dict) and bool(rec["blamed"])
+                  and all(isinstance(k, str) and SHA40.fullmatch(k) and _count(v) for k, v in rec["blamed"].items()))
         else:
             ok = ok and not rec["id"].startswith(HARVEST_PREFIX) and all(isinstance(rec[k], str) for k in ("patch", "test"))
         if not ok:

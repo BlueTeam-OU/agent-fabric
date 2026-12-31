@@ -64,7 +64,7 @@ GIT_TIMEOUT_S = 120
 TEST_TIMEOUT_S = 600
 DROP_REASONS = ("fix-is-merge", "fix-has-no-test", "fix-no-code-change", "fix-not-after-head", "base-not-ancestor",
                 "no-blamable-line", "line-outside-range", "test-passes-on-head", "test-fails-on-fix",
-                "test-timeout", "test-command-missing")
+                "test-timeout", "test-command-missing", "no-review-round")
 ORIGINS = rc.HARVEST_ORIGINS
 
 
@@ -105,7 +105,10 @@ def _git_env() -> dict[str, str]:
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
 
-def git(repo: str, *args: str, env: dict[str, str] | None = None, ok: tuple[int, ...] = (0,)) -> bytes:
+def git(repo: str, *args: str, env: dict[str, str] | None = None, ok: tuple[int, ...] = (0,),
+        want_status: bool = False) -> bytes | int:
+    """The command's stdout, or with `want_status` its exit status among `ok`; any other status, a timeout or a
+    missing git is a Refused, never a traceback."""
     try:
         done = process.run_bounded(["git", "-C", repo, *args], timeout=GIT_TIMEOUT_S, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**_git_env(), **(env or {})},
@@ -116,7 +119,7 @@ def git(repo: str, *args: str, env: dict[str, str] | None = None, ok: tuple[int,
         raise rc.Refused(f"git {args[0]} did not finish in {GIT_TIMEOUT_S} s") from None
     if done.returncode not in ok:
         raise rc.Refused(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip().splitlines()[-1:] or '?'}")
-    return done.stdout
+    return done.returncode if want_status else done.stdout
 
 
 def _path(raw: bytes) -> str:
@@ -124,11 +127,7 @@ def _path(raw: bytes) -> str:
 
 
 def is_ancestor(repo: str, older: str, newer: str) -> bool:
-    done = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", older, newer], env=_git_env(),
-                          stdin=subprocess.DEVNULL, capture_output=True, timeout=GIT_TIMEOUT_S, check=False)
-    if done.returncode not in (0, 1):
-        raise rc.Refused(f"git merge-base failed for {older[:12]}..{newer[:12]}: {done.stderr.decode(errors='replace').strip()}")
-    return done.returncode == 0
+    return git(repo, "merge-base", "--is-ancestor", older, newer, ok=(0, 1), want_status=True) == 0
 
 
 def check_sha(name: str, value: str) -> str:
@@ -153,7 +152,8 @@ def changed_files(repo: str, parent: str, fix: str) -> list[tuple[str, str]]:
 
 def old_ranges(repo: str, parent: str, fix: str, path: str) -> list[tuple[int, int]]:
     """The old-side line ranges (first, count) the fix removes or rewrites in one file; a hunk that only adds has none."""
-    diff = git(repo, "diff", "-U0", "--no-renames", "--no-color", parent, fix, "--", path)
+    diff = git(repo, "diff", "-U0", "--no-renames", "--no-color", "--text", "--no-ext-diff", "--no-textconv",
+              "--diff-algorithm=myers", parent, fix, "--", path)
     ranges = []
     for line in diff.decode("utf-8", "surrogateescape").split("\n"):
         m = HUNK.match(line)
@@ -165,7 +165,7 @@ def old_ranges(repo: str, parent: str, fix: str, path: str) -> list[tuple[int, i
 
 
 def blame_commits(repo: str, parent: str, path: str, first: int, count: int) -> list[str]:
-    out = git(repo, "blame", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
+    out = git(repo, "-c", "blame.ignoreRevsFile=", "-c", "blame.markIgnoredLines=false", "blame", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
     # Porcelain gives every line its own `sha orig final` header; only the first line of a run adds the run's length
     # to it. Counting headers, not summing that length, is what keeps a run of N lines at N (a sum answered 2N-1).
     shas = [m.group(1) for line in out.decode("utf-8", "surrogateescape").split("\n") if (m := BLAME_HEADER.match(line))]
@@ -309,7 +309,8 @@ def _trailer_answers(message: str) -> bool:
     return any(line.startswith("Answers:") for line in message.split("\n"))
 
 
-def scan(repo: str, clone: str, pr: int, tip: str) -> list[Candidate]:
+def scan(repo: str, clone: str, pr: int, tip: str) -> tuple[list[Candidate], int]:
+    """The candidates, and how many `Answers:` commits matched no review round (counted by `run` as `no-review-round`)."""
     view = gh.pr_view(pr, ["headRefOid", "mergeCommit", "commits", "reviews", "state"], repo=repo)
     if view.get("state") != "MERGED" or not (view.get("mergeCommit") or {}).get("oid"):
         raise rc.Refused(f"{repo}#{pr} is not merged: a harvested defect is read from a finished history")
@@ -317,6 +318,7 @@ def scan(repo: str, clone: str, pr: int, tip: str) -> list[Candidate]:
     final_head = check_sha("headRefOid", view["headRefOid"])
     base = git(clone, "merge-base", final_head, f"{merged}^1").decode().strip()
     out: list[Candidate] = []
+    unmatched = 0
     rounds = []
     for review in view.get("reviews") or []:
         marker = review_coverage.parse_marker(review.get("body") or "")
@@ -332,10 +334,12 @@ def scan(repo: str, clone: str, pr: int, tip: str) -> list[Candidate]:
         if seen:
             latest = max(seen, key=lambda h: int(git(clone, "rev-list", "--count", h).decode()))
             out.append(Candidate(repo, base, latest, fix, "raised"))
+        else:
+            unmatched += 1
     after = git(clone, "rev-list", "--no-merges", "--reverse", f"{merged}..{tip}").decode().split()
     for fix in after:
         out.append(Candidate(repo, base, final_head, fix, "fixed-after"))
-    return out
+    return out, unmatched
 
 
 # ---------------------------------------------------------------- replay
@@ -361,9 +365,7 @@ def verify_replay(clone: str, head: str, fix: str) -> None:
 
 
 def _has_object(clone: str, sha: str) -> bool:
-    done = subprocess.run(["git", "-C", clone, "cat-file", "-e", sha], env=_git_env(), stdin=subprocess.DEVNULL,
-                          capture_output=True, timeout=GIT_TIMEOUT_S, check=False)
-    return done.returncode == 0
+    return git(clone, "cat-file", "-e", sha, ok=(0, 1), want_status=True) == 0
 
 
 REQUEST = """mode: review
@@ -379,6 +381,11 @@ def make_replay(source: str, pin: rc.Pin, out: str) -> str:
     # Absolute: git runs in the new clone, where a relative source would name the clone itself.
     source = os.path.realpath(source)
     out = os.path.abspath(out)
+    # The request carries the clone's path into the brief: a path that names the pin or the harvest would tell the
+    # reviewer what the rule keeps from it.
+    leaks = [w for w in (pin.id, (pin.fix or "")[:12], "harvest", "defect") if w and w in out.lower()]
+    if leaks:
+        raise rc.Refused(f"the replay directory's path holds {leaks[0]!r}, which would reach the reviewer in the brief")
     clone = os.path.join(out, "clone")
     if os.path.exists(out) and os.listdir(out):
         raise rc.Refused(f"{out} is not empty")
@@ -463,19 +470,27 @@ def main(argv: list[str] | None = None, out=None) -> int:
             pin = rc.read_pins(args.defects).get(args.id)
             if pin is None:
                 raise rc.Refused(f"no pinned defect {args.id} under {args.defects}")
+            if pin.kind != "harvested":
+                raise rc.Refused(f"{args.id} is a planted defect; replay builds harvested ones")
             print(make_replay(args.clone, pin, args.out), file=out)
             return 0
         args.repo = args.repo.lower()
         if not rc.REPO.fullmatch(args.repo):
             raise rc.Refused("--repo is lowercase owner/name")
         if args.command == "scan":
-            for cand in scan(args.repo, args.clone, args.pr, args.tip):
+            cands, unmatched = scan(args.repo, args.clone, args.pr, args.tip)
+            for cand in cands:
                 print(json.dumps(cand.as_json(), sort_keys=True), file=out)
+            if unmatched:
+                print(f"fabric-review-harvest: {unmatched} Answers: commit(s) matched no review round (no-review-round)", file=sys.stderr)
             return 0
         if args.command == "run":
             require_public(args.repo)
             pinned, dropped = [], {}
-            for cand in scan(args.repo, args.clone, args.pr, args.tip):
+            cands, unmatched = scan(args.repo, args.clone, args.pr, args.tip)
+            if unmatched:
+                dropped["no-review-round"] = unmatched
+            for cand in cands:
                 try:
                     proof = prove(args.clone, cand, args.test_cmd, args.timeout)
                 except Dropped as e:
