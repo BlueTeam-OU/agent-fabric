@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from typing import NamedTuple
 
 # The harness's session id; tools/fabric/control/sessions.py SESSION_ID is the same pattern. Anything else in a binding is no
@@ -109,10 +110,41 @@ def read(session: object, state_dir: str, proc: str = "/proc") -> Last:
     if alive(entry.get("pid"), entry.get("start"), proc):
         return Last(session, False, f"session {session} is still running (process {as_int(entry['pid'])})")
     marker, _ = _json(os.path.join(state_dir, RESTART_FILE))
-    if isinstance(marker, dict) and marker.get("fresh"):
+    # A marker naming another session is the launcher's kept start for that one (kept_fresh), not an end of this session by fabric-fresh.
+    if isinstance(marker, dict) and marker.get("fresh") and marker.get("session") in (None, session):
         # bin/fabric-fresh stopped the session on purpose and its launcher died before it read the marker (it removes the
         # marker once read): the session finished its job, and resuming it would reopen exactly that conversation.
         return Last(session, False, f"session {session} was ended by fabric-fresh ({RESTART_FILE} says fresh)")
     ended = entry.get("ended")
     how = f"its SessionEnd said {ended!r}" if isinstance(ended, str) and ended else "it sent no SessionEnd"
     return Last(session, True, f"session {session} ended without a clean exit (process {as_int(entry['pid'])} is gone; {how})")
+
+
+def kept_fresh(session: object, state_dir: str) -> dict | None:
+    """The fresh start the launcher kept for this session (launch.py keep_fresh_intent), or None. The marker names the session
+    it ended: fabric-fresh's own marker names none and is read by the launcher that is alive for it, and a marker for another
+    session is stale. `read` above answers "interrupted" for the same file; this answers what to start instead."""
+    if not isinstance(session, str) or not SESSION_RE.fullmatch(session):
+        return None
+    marker, _ = _json(os.path.join(state_dir, RESTART_FILE))
+    if isinstance(marker, dict) and marker.get("fresh") is True and marker.get("session") == session:
+        return marker
+    return None
+
+
+# jobsparts' ids are j<number>. A job or note read from restart.json reaches a jobs.py command line, an environment value
+# and a terminal: a NUL byte is a ValueError the launcher does not catch, and a C0, C1 or DEL byte is a control sequence.
+_JOB_ID = re.compile(r"(j[0-9]{1,9})?")
+
+
+def fresh_fields(marker: dict) -> tuple[str, str]:
+    """(job, note) of a fresh marker as the launcher passes them on: no ':' in the job, the note's whitespace collapsed and cut.
+    One reading for the launcher and for fabric-resume, so the line the second says is what the first does."""
+    job = str(marker.get("job") or "").replace(":", "")
+    note = " ".join(str(marker.get("note") or "").split())[:300]
+    return job, note
+
+
+def fresh_text_ok(job: str, note: str) -> bool:
+    # Cs: a lone surrogate decodes from JSON and cannot be encoded into an environment value, which raises where nobody catches it.
+    return _JOB_ID.fullmatch(job) is not None and not any(unicodedata.category(c) in ("Cc", "Cs") for c in note)

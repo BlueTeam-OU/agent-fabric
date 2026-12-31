@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# bin/fabric-prices — the price table fabric-ctl tokens --usd reads (routing/model-prices.json).
+#
+#   fabric-prices refresh [--dry-run]    rewrite the table from OpenRouter's public model list (no key) and print the
+#                                        diff against the file it replaces; --dry-run writes nothing. Never commits: the
+#                                        owner reviews and commits each refresh. The `overrides` block in the table is
+#                                        what OpenRouter lacks (cache_write_1h, prompt-size tiers) and is never changed.
+#
+# The work and every rule for it: tools/fabric/control/prices_refresh.py.
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+py="${AGENT_FABRIC_PYTHON:-/usr/local/bin/fabric-python}"
+[[ -x "$py" ]] || { echo "fabric-prices: the fleet's pinned Python is not installed at $py; as root: /usr/bin/python3 <agent-fabric>/tools/fabric/python_pin.py install" >&2; exit 127; }
+exec "$py" "$ROOT/tools/fabric/control/prices_entry.py" "$@"

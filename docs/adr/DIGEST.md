@@ -914,6 +914,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   refused; a renamed id cloned under its current one); `job-state` says `closed`
   for done and dropped, and `absent` to any asker but the request's sender,
   whether the job exists or not (rule 4).
+- A 2026-12-29 — `tokens` takes `tiers`, {model: [prompt-size
+  thresholds]}, only on `--usd`: at most 64 models, 1 to 8 strictly
+  ascending positive finite thresholds; else dropped, model unsplit (r3);
+  each day's model counts then carry `tiers`, per-tier buckets (§2).
 - Keywords: fabric-ctl, keys, operator_key, usage, tokens, herdr,
   resume, interweave-evidence, interweave-human, fabric-control,
   control_carrier, break-glass, HOLD_MAX_S, interweave-mode,
