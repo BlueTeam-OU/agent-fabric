@@ -140,8 +140,9 @@ as the owner's exception.
    passphrase, and the key is used from a key agent that holds it in
    memory.
 4. Production is gated on the owner's word, as a fence: the production
-   host's key, and the hypervisor credential (rule 7), are unlocked into
-   memory only for the piece of work an owner's word names, with a
+   host's key, and the hypervisor credential (rule 7, but for the copy
+   it names as the owner's exception), are unlocked into memory only
+   for the piece of work an owner's word names, with a
    lifetime, and removed when that work ends or the lifetime does; the
    word is quoted in the job that used it. A staging host's key may stay
    loaded. What the fence does not stop: between the word and the
@@ -153,8 +154,10 @@ as the owner's exception.
    obtained in that window, which the removal does not revoke.
 5. Before a key or the hypervisor credential is unlocked on a host —
    the agents' host, or develop-qzapp for devex-tooling's token (rule
-   7) — that host has no unencrypted swap and stores no core dump, read back and written to
-   `docs/live-checks/` (gzapp's ADR-044 §2.8).
+   7) — that host has no unencrypted swap and stores no core dump, read
+   back and written to `docs/live-checks/` (gzapp's ADR-044 §2.8). The
+   one exception is devex-tooling's copy, which rule 7 lets stay in its
+   store on develop-qzapp until that host passes.
 6. The key's line on a platform host carries `from=` the narrowest
    network that holds every address the agents' host is leased on the
    network they share, or the one address where that lease is reserved
@@ -265,4 +268,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 |---|---|---|
 | 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
 | 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
-| 2026-12-30 | one unscopable account, its token held twice | header, §5 rule 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy stays in its store, outside the fence, until its host passes rule 5, an exception the rule names; every other credential of the account stays bound; the first-launch read-back clause, spent, is gone |
+| 2026-12-30 | one unscopable account, its token held twice | header, §2, §4, §5 rules 4, 5, 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy stays in its store, outside the fence, until its host passes rule 5, an exception the rule names; every other credential of the account stays bound; the first-launch read-back clause, spent, is gone |

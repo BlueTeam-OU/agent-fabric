@@ -62,16 +62,16 @@ system-wide file is not trusted either.
 
 ### Amendment 2026-12-30 — one unscopable account, its token held twice
 
-§5 rule 7, §6, §8 and the header. Rule 7 as amended on 2026-12-14 sent
-devex-tooling's API token of the hypervisor account out of its store into
-rule 3 custody before `platform-ops-<project>`'s first launch. The read of
-the account's effective permissions on 2026-12-17 (the operator's live check
-of that date) found every privilege on `/vms`, the console and the
-guest-agent file and command rights included, and none of the rights that
-create a user, set an ACL or make a pool; the owner answered on 2026-12-30
-that no dedicated user or token is to be had. So the account cannot be
-scoped, and rule 7 now says what holds "never a way into a guest": the rule
-and the fence of rules 4 and 5, not the provider.
+§2, §4, §5 rules 4, 5 and 7, §6, §8 and the header. Rule 7 as amended on
+2026-12-14 sent devex-tooling's API token of the hypervisor account out of
+its store into rule 3 custody before `platform-ops-<project>`'s first
+launch. The read of the account's effective permissions on 2026-12-17 (the
+operator's live check of that date) found every privilege on `/vms`, the
+console and the guest-agent file and command rights included, and none of
+the rights that create a user, set an ACL or make a pool; the owner answered
+on 2026-12-30 that no dedicated user or token is to be had. So the account
+cannot be scoped, and rule 7 now says what holds "never a way into a guest":
+the rule and the fence of rules 4 and 5, not the provider.
 
 The same day the owner chose two holders rather than a move: devex-tooling
 keeps its copy and `platform-ops-gzapp` gets one, each under rule 3 custody,
@@ -107,3 +107,8 @@ Its re-review (F2, F6) found the same exception missing where the DIGEST
 bullet, §2, §4 and §6 state the custody, the fence and rule 5 without it;
 each now names it. §6 no longer says the owner approved the agents' host's
 change, which no record here cites.
+
+Its next re-review (F7) found §2 and §4 missing from this amendment's
+section list, and rules 4 and 5, with their DIGEST bullets, still stating
+the fence and rule 5's precondition for devex-tooling's token with no
+exception; they now name it.
