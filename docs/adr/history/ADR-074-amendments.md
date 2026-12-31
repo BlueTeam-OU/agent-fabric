@@ -112,3 +112,59 @@ Its next re-review (F7) found §2 and §4 missing from this amendment's
 section list, and rules 4 and 5, with their DIGEST bullets, still stating
 the fence and rule 5's precondition for devex-tooling's token with no
 exception; they now name it.
+
+### Amendment 2026-12-31 — a secret that is no ssh key rests in its own file and is held opened in the kernel keyring
+
+§2, §3, §5 rules 3, 4 and 5, §6, §8. gzapp's ADR-080 (Accepted
+2026-12-31) forbids a data-encrypting secret derived from a signature,
+which is what both platform volumes' operating slot was, and gzapp's
+ADR-044 §2.8 (A 2026-12-31) left how a random key is held in memory
+after the owner's passphrase to the operating role to propose.
+platform-ops-gzapp proposed it to the coordinator in REQUEST
+01a2cb7e: each volume key and the hypervisor token rest as a gpg
+symmetric file under one of three owner passphrases (staging,
+production, hypervisor, the owner's choice), and a kernel keyring
+`user` entry in the holder's user keyring holds what the owner typed,
+its timeout the word's lifetime, reaching gpg only on a pipe with
+symmetric caching off.
+
+Rule 3 said a key "is used from a key agent that holds it in memory",
+and rule 4's fence was drawn around an agent that signs and never hands
+its key out. A keyring entry hands its payload to every process of the
+login, the coordinator through hostexec and the host's sudo holders
+included, and removing it takes back no read. That is a change to the
+record, not a read-back to add, so the coordinator answered it here.
+
+Asked (QUESTION 01a2cc24), the holder agreed in REPLY 01a2cc25 that
+nothing needs the passphrase held after the first open except writing a
+new file under the fence (a re-wrap, a re-encryption's new key, a dump
+the owner seals). So rule 3 holds the opened secret, never the
+passphrase, and the passphrase only while a new file is written: a read
+of an entry is then one secret, not every file of the fence and every
+copy of them in the agents' host's backups. The holder asked for the
+distinctness of each fence's passphrase from every other passphrase and
+key slot the owner holds as a rule: an escrow slot equal to a fence's
+passphrase would let a read open the volume from a disk image without
+the file at all. The owner affirms it at each load, since only the
+owner can. The typing path is rule 3's: the owner at a terminal of the
+holder's login, never a session whose output reaches a transcript; on
+standard input or a pipe, never argv or the environment. Removal is a
+revocation, which ends reads through every link, as gzapp's
+`infra/platform/host/custody.sh` on main already does.
+
+Rule 4 puts the production volume key behind the fence beside the
+production host's ssh key, lets staging's opened volume key stay held
+as staging's ssh key may, and says what a keyring entry gives that an
+agent did not. Rule 5 adds hibernation, because the kernel's key memory
+reaches a disk that way (fabric-h2 on 2026-12-31: `/sys/power/state`
+offers `disk`; `sleep.conf` refuses hibernation, hybrid sleep and
+suspend-then-hibernate; no `resume=` on the kernel command line), and a
+read-back of the keyring by serial, description and expiry, never a
+payload, before and after each load. §3 records the two alternatives
+weighed: the passphrase held, and no holder at all. The P-384 login
+keys gzapp's ADR-080 §2.3 asks for are ssh keys and stay in the key
+agent; the holder makes them under rule 3 as it made the ed25519 ones.
+
+The owner accepted this amendment as written on 2026-12-31, in the
+coordinator's session ("Accept as written"), before the agreeing REPLY
+to 01a2cb7e and before staging's first load.

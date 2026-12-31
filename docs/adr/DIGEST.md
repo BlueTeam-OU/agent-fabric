@@ -1999,9 +1999,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   edge-hosting's; one holder per project, `platform-ops-<project>` (§5 rule 1).
 - A platform host is reached, not placed: no registry row, nothing of
   the fabric on it (§5 rule 2).
-- One key per platform host, made in the holder's account, at rest only
-  under the owner's off-node passphrase, never in its store or `fabric-secrets
-  sync`; used from a memory-only key agent (§5 rule 3; gzapp's ADR-044 r13).
+- One key per platform host, made in the holder's account, under the
+  owner's off-node passphrase, never in its store; used from a memory-only
+  key agent. A volume key or the hypervisor credential is held opened in a
+  kernel keyring entry, never its passphrase (§5 rule 3).
 - Production is a fence: its key, and the hypervisor account's
   credential (one copy excepted, rule 7), are unlocked only for work an
   owner's word names, with a
@@ -2026,7 +2027,11 @@ its record disagree, the record wins. Look it up, never read it whole:
   copy is under rule 3 but devex-tooling's, in its store outside the
   fence until its host passes rule 5. A guest memory snapshot or suspend
   is open (rule 7).
-- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, production gate, swap, core dump.
+- A 2026-12-31 — a secret that is no ssh key rests in a file per secret
+  under a distinct fence passphrase, typed at the holder's terminal only;
+  the opened secret is held in a revocable keyring entry, readable by the
+  login while held; rule 5 adds hibernation and a keyring read-back (rules 3, 4, 5).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
 
 ### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)
 

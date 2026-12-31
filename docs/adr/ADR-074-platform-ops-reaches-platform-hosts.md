@@ -53,10 +53,15 @@ them.
 
 The holder makes one ssh key per platform host in its own account. A key
 rests only as gzapp's ADR-044 §5 rule 13 says, and is used from a key
-agent that holds it in memory. Staging is free. Production is gated on
-the owner's word, and the gate is a fence, not only a rule: the
-production host's key is added to the agent for the piece of work the
-word names, and removed when it ends. The hypervisor account reaches
+agent that holds it in memory. A secret that is no ssh key, a platform
+host's volume key or the hypervisor credential, rests as a file of its
+own under the owner's passphrase for its fence, and after the owner
+opens it once, what is held is the opened secret, never the passphrase,
+in the holder's kernel keyring (rule 3). Staging is free. Production is
+gated on the owner's word, and the gate is a fence, not only a rule: the
+production host's key is added to the agent, and its volume key to the
+keyring, for the piece of work the word names, and removed when it
+ends. The hypervisor account reaches
 production too, and the agents' host, so its credential is behind the
 same fence, for staging work as for production, but for one copy the
 owner has let stay outside it for now (rule 7).
@@ -88,6 +93,18 @@ owner has let stay outside it for now (rule 7).
 - **The coordinator's key, as on fabric-h2 (ADR-048 §5 rule 1).** Lost:
   the coordinator does not own what a project builds, and gzapp's rule
   10 names the operating role as the one that enters.
+- **The passphrase held in the keyring, not the opened secret.** One
+  entry per fence opens every file under it whenever it is wanted.
+  Lost (A 2026-12-31): a read of the entry is then every file of the
+  fence, and every copy of them the agents' host's backups keep, until
+  the owner changes the passphrase and every file is made again; only
+  writing a new file needs the passphrase, and that is done with the
+  owner present.
+- **No holder: the owner types the passphrase at every use.** Nothing
+  readable stays in memory between uses. Lost: a staging host's reboot,
+  and every call a piece of work makes through the hypervisor
+  credential, would wait for the owner, which the fence's lifetime
+  already bounds.
 
 ## 4. Rationale
 
@@ -136,26 +153,54 @@ as the owner's exception.
    rests only encrypted under a passphrase the owner holds off the node
    that carries the platform host (gzapp's ADR-044 §5 rule 13): never in
    the holder's store, never through `fabric-secrets sync`, never in a
-   message, a commit or a log. After a reboot the owner supplies the
-   passphrase, and the key is used from a key agent that holds it in
-   memory.
+   message, a commit or a log, an agent session's transcript included.
+   After a reboot the owner supplies the passphrase, and an ssh key is
+   used from a key agent that holds it in memory. Every other secret,
+   the volume key and the hypervisor credential (rule 7), rests as a
+   file of its own, encrypted under the passphrase of its fence; the
+   fences are the owner's to choose (for gzapp: staging, production,
+   hypervisor), and each fence's passphrase is distinct from every
+   other passphrase and disk-encryption key slot the owner holds, which
+   the owner affirms at each load. The owner types a passphrase only at
+   a terminal of the holder's login, never through an agent session; it
+   reaches the kernel or the decrypting program on standard input or a
+   pipe, never as an argument or in the environment, and nothing caches
+   it. What stays held after the owner opens a file is the opened
+   secret, never the passphrase: one entry of the kernel's `user` key
+   type in the holder's own user keyring, its timeout no longer than
+   the lifetime of the word it was opened for. A passphrase is held only
+   while a new file is written under its fence, and dropped as soon as
+   that file is written and proven to open. An entry is removed by
+   revoking it, which ends a read through every link to it, not by
+   unlinking it alone.
 4. Production is gated on the owner's word, as a fence: the production
-   host's key, and the hypervisor credential (rule 7, but for the copy
+   host's key, its volume key, and the hypervisor credential (rule 7, but for the copy
    it names as the owner's exception), are unlocked into memory only
    for the piece of work an owner's word names, with a
    lifetime, and removed when that work ends or the lifetime does; the
-   word is quoted in the job that used it. A staging host's key may stay
-   loaded. What the fence does not stop: between the word and the
+   word is quoted in the job that used it. A staging host's key, and its
+   volume key, may stay loaded; a passphrase never does (rule 3). What
+   the fence does not stop: between the word and the
    removal, the session the word was given to, and whoever can act as the
    login that holds it on the host it is unlocked on — that host's
    operator, who holds sudo there (on develop-qzapp the coordinator's own
    login), and the coordinator through hostexec (ADR-048 §5 rule 1);
    and an account's secret, or a ticket made from it, that a session
-   obtained in that window, which the removal does not revoke.
+   obtained in that window, which the removal does not revoke. A key
+   agent signs and never hands its key out; a keyring entry hands the
+   secret itself to every process of the login that reads it while it
+   is held, and neither its expiry nor its revocation takes back a
+   read. A secret read is ended only by a new one, and a passphrase
+   read only by a new passphrase with every file under it made again.
 5. Before a key or the hypervisor credential is unlocked on a host —
    the agents' host, or develop-qzapp for devex-tooling's token (rule
-   7) — that host has no unencrypted swap and stores no core dump, read
-   back and written to `docs/live-checks/` (gzapp's ADR-044 §2.8). The
+   7) — that host has no unencrypted swap, stores no core dump and
+   cannot hibernate (no resume device, hibernation refused by its
+   power manager), read back and written to `docs/live-checks/`
+   (gzapp's ADR-044 §2.8). Each load into a keyring is read back as
+   well: the holder's user keyring before and after it, by each
+   entry's serial, description and expiry, never its payload, and the
+   coordinator is sent the new entry's serial and timeout. The
    one exception is devex-tooling's copy, which rule 7 lets stay in its
    store on develop-qzapp until that host passes.
 6. The key's line on a platform host carries `from=` the narrowest
@@ -223,7 +268,9 @@ as the owner's exception.
   node allow, every guest's included, for the same people (rule 4).
   devex-tooling's copy of the token moves out of its store once its host
   passes rule 5, and a VM on that node is created only on an owner's
-  word. The operator's ADR-069 inventory gains that row in the change
+  word. A volume key or the hypervisor credential held in the keyring
+  is the secret itself to the same people, not a signature on request,
+  for as long as it is held (rules 3, 4). The operator's ADR-069 inventory gains that row in the change
   that creates the login (operator-fabric-h2's job j271).
 
 ## 7. Future Evolution
@@ -244,7 +291,11 @@ rather than before it (rule 7; the operator's live check says so).
 fabric-h2 passes rule 5. `platform-ops-gzapp` holds its copy of the
 token under rule 3, handed over from devex-tooling's.
 
-Not built: neither platform VM has an operating system, and
+Not built: the file-per-secret custody and the keyring hold of rule 3
+(A 2026-12-31); until they are, both volumes' operating slot is the one
+gzapp's ADR-044 §5 rule 13 names as its gap, and nothing is loaded into
+a keyring before the coordinator's reply to the holder's read-back.
+Neither platform VM has an operating system, and
 devex-tooling's copy of the token is still in its store and loaded in
 its sessions. develop-qzapp, the host it is placed on, fails rule 5 on
 both counts, and the owner chose not to change that host now; the copy
@@ -269,3 +320,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 | 2026-12-14 | the hypervisor account is behind the production fence | Scope, §1, §2, §3, §4, §5 rules 1, 4, 5, 7, 8, §6, §8: the hypervisor credential, whose reach is its effective permissions on the node (read back before the next word), is unlocked only behind rule 4's fence and rule 5's precondition, and so is devex-tooling's API token of the same account; who else reaches a loaded key or credential |
 | 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
 | 2026-12-30 | one unscopable account, its token held twice | header, §2, §4, §5 rules 4, 5, 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy stays in its store, outside the fence, until its host passes rule 5, an exception the rule names; every other credential of the account stays bound; the first-launch read-back clause, spent, is gone |
+| 2026-12-31 | a secret that is no ssh key rests in its own file and is held opened in the kernel keyring | §2, §3, §5 rules 3, 4, 5, §6, §8: the volume key and the hypervisor credential rest each in a file under its fence's passphrase, distinct from every other the owner holds; the owner types it at the holder's terminal only, never through a session; what is held is the opened secret in one `user` keyring entry with the word's timeout, never the passphrase but while a new file is written; removal revokes; the production volume key is behind the fence; a held secret is readable by the login, and expiry takes back no read; rule 5 adds hibernation and a keyring read-back by serial, description and expiry |
