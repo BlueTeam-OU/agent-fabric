@@ -202,7 +202,12 @@ label's half fixed.
    followed by a commit (an `Answers:` commit in the PR, or a fix on
    the default branch) that adds or changes a test; that test fails on
    `head` and passes on the fix; and blame at the fix's parent
-   attributes every line the fix changes to a commit of the range. It
+   attributes every line the fix changes to a commit of the range.
+   Those lines are the lines of `head` the fix removes or rewrites,
+   outside its test's files, comments and blank lines included; a fix
+   that removes or rewrites none, such as one that only adds a missing
+   check, is not harvested, because blame of the lines beside an
+   insertion names whoever last touched them, not who left it out. It
    is pinned as a planted one is, the fix's sha in place of the patch,
    and split by the same hash. Its range is reviewed from a clone that
    holds no object past `head`, with a brief that names no PR, so
@@ -304,3 +309,4 @@ The body above reads current; each change's full note is in [history/ADR-066-ame
 |---|---|---|
 | 2026-12-31 | Harvested defects proposed for seeded recall | §7: a real defect proved by a later test and attributed by blame to the range is proposed as a seeded-recall stratum apart from planted ones; in force in §5 rule 7 only on the owner's acceptance (j151) |
 | 2026-12-31 | Harvested defects accepted into seeded recall | §5 rule 7: a real defect a later fix's test proves and blame attributes to the range is a seeded defect, reviewed blind from a clone holding nothing past `head`, reported as its own stratum split by origin; the owner accepted it 2026-12-31; the harvester is python-dev's (j151, j1338) |
+| 2026-12-31 | A fix that only adds lines is not harvested | §5 rule 7: the lines blame must attribute are those of `head` the fix removes or rewrites outside its test's files; a fix with none, such as an added missing check, is not harvested (j275, j572) |
