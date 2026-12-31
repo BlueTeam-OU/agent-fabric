@@ -454,13 +454,16 @@ def jobs_line(doc: dict, working_copy: str | None, cleared: list[str] | None = N
     # Paused is the agent's own choice to set a job aside (ADR-037 rule 2): listed apart from blocked,
     # which is a wait it does not control, so the start says what is set aside as well as what waits.
     paused = sum(1 for j in jobs if j.get("state") == "paused")
+    # Handing-over is still the giver's open job until the taker answers (jobsparts/handover.py): a giver whose
+    # only open job is one handed over would otherwise start with no jobs line at all (#845 F2).
+    handing = sum(1 for j in jobs if j.get("state") == "handing-over")
     held = (f" FLEET HOLD: {hold_view().words(hold)}. Take no new job: carry the active one to its artifact, "
             f"`fabric-jobs switch` then settles it and starts nothing, and the session ends idle (ADR-037 rule 13)."
             if hold else "")
-    if not active and not queued and not blocked and not paused:
+    if not active and not queued and not blocked and not paused and not handing:
         return [f"agent-fabric: jobs — none open.{held}"] if hold else []
-    waiting = ", ".join(f"{n} {what}" for n, what in ((queued, "queued"), (paused, "paused"), (blocked, "blocked"))
-                        if n) or "nothing waiting"
+    counts = ((queued, "queued"), (paused, "paused"), (blocked, "blocked"), (handing, "handing-over"))
+    waiting = ", ".join(f"{n} {what}" for n, what in counts if n) or "nothing waiting"
     if cleared:
         # Bounded: this line is read at every start, however many jobs cleared.
         more = f", +{len(cleared) - 3} more" if len(cleared) > 3 else ""

@@ -243,3 +243,45 @@ interruption.
 
 The pid condition is new (6e7e19155); the prune by the next write was always in the code, and the record now says both. Recorded by
 fabric-coordinator, job j1680.
+
+### Amendment 2026-12-31 — A refused fresh relaunch keeps its fresh start; a moved target is pulled again
+
+§5 rule 4. On 2026-12-09 about 20:15Z devex-tooling's relaunch after a
+finished job (j395, next j397) was refused, and the next start reopened
+the finished conversation. Two defects, both in the launcher.
+
+The pull. The first pass fast-forwarded the engine to `900903b54`; the
+re-exec, marked `AGENT_FABRIC_PULLED=1`, fetched again, judged a
+different target and died "still 5 behind". The second target was then
+read from `.agent-fabric/fabric-ref`, a pin ADR-045 A 2026-12-09 has
+since ruled is never the engine's (`engine-ref` is), but any target
+that moves between two passes did the same: the marker allowed one pull
+and could not tell a loop from progress. `AGENT_FABRIC_PULLED` now
+carries `<pulls>:<commit reached>` (a bare `1` reads as one pull, commit
+unrecorded); a relaunch pulls again while each pull moved HEAD, at most
+`MAX_PULL_PASSES` = 3 pulls, each said ("pull 2 of at most 3"). A pull
+that reports success and leaves HEAD where it was, the bound spent, and
+a marker that cannot be read refuse the launch.
+
+The fresh start. `restart()` removed `restart.json` and carried
+`fresh:<job>` only in the relaunch's environment, so a refused relaunch
+lost it, and `fabric-resume` resumed `binding.session` either way. The
+refused path now writes the marker back (`fresh` true, job, note,
+`requested_at`, and `session`: the finished session's id). A plain
+launch that finds a fresh marker naming the bound session consumes it
+and starts the job fresh through the code `restart()` uses
+(`relaunch_fresh`); `fabric-resume` reads the same marker
+(`last_session.kept_fresh`) and plans no `--resume`. The session field
+keeps `fabric-fresh`'s own marker, which names none and is read by the
+launcher alive for it, and another session's marker out of this rule.
+An explicit `--resume <id>` overrides the marker for that launch only:
+the marker stays while it names the bound session, so resuming the
+finished session itself leaves it for the next plain launch, and it is
+removed at a session's end once the binding has moved to another
+session.
+
+Built by python-dev-02 on REQUEST 01a2c7e1 (j271,
+BlueTeam-OU/agent-fabric#967, merged 2026-12-30 as `8688a5444`), with
+tests in `test_operator_checkout`, `test_last_session`,
+`test_fabric_resume` and `test_launch_cli`. Not yet read back: a live
+relaunch against a moved pin. Recorded by fabric-coordinator, job j1407.

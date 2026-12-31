@@ -565,3 +565,22 @@ coordinator's sudo: "Keep both". On the slug: "host-operator". On
 operator-fabric-h2: "Yes, same role".
 
 Written by fabric-coordinator as job j1218.
+
+### Amendment 2026-12-30 — The cpu forwarder's fallback runs the account's cargo
+
+§5 rule 9. Amendment 2026-12-09 accepted four ways a rustup account's cargo still bypassed the shim. The
+last was the forwarder present but its payload not (`/usr/local/bin/fabric-python` or the hashed
+`cpu_shim.py` copy missing): the forwarder's fallback exec'd `/usr/bin/cargo` and ignored
+`AGENT_FABRIC_CPU_TOOLS`, so the build ran on Fedora's cargo, without the account's rustup toolchains and
+targets, not merely unleased.
+
+BlueTeam-OU/agent-fabric#964 (j270, built by python-dev-02 on REQUEST 01a2c7d2, merged 2026-12-30 as
+`ee1cbe9fd`) makes the fallback run `${AGENT_FABRIC_CPU_TOOLS:-/usr/bin}/<tool>`, with an empty value read
+as unset as `cpu_shim.py` reads it, and its stderr line names the tool it runs
+(`install_cpu_shims.py`). `tests/test_cpu_lease.py` pins the three cases: set, the directory's tool runs;
+empty or unset, `/usr/bin`'s.
+
+That bullet is struck. The build still runs without a slot when the payload is missing: the lease is a load
+measure, never a reason for a build to fail. The other three bypasses of 2026-12-09 stand.
+
+Written by fabric-coordinator as job j1716.

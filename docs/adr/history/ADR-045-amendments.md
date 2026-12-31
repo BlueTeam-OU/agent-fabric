@@ -307,3 +307,27 @@ fabric-coordinator's alone (`policies/AUTHORITY.md`) and moves the pin in
 What changed: rule 9, the 2026-12-12 row, its DIGEST bullet and its note said a CI probe sets `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`. Two things set it. The CI probes in `ci.yml` and `stripped-nightly.yml` do, as before. `tests/stripped_run.py`'s `ci_env` does too, on every file it runs: its copy of the tree holds no instance data and no operator tree by design, and `NOT_CI` strips every `AGENT_FABRIC_*` the workflow exported, so the marker is set there.
 
 Why: a case that reads the operator's committed data (`instance_fixtures.live()`) went red on a runner with no operator clone from 2026-12-23 on, until `ci_env` set the marker (j343). The record said the probe alone sets it, and a reader would have looked for the marker in the workflow. The marker's one reader, `roots.operator_checks_elsewhere`, is unchanged: exactly `1` and no operator tree. A present operator is still checked.
+
+### Amendment 2026-12-30 — Each distribution moves engine-ref first, by an engine-pin pull request
+
+What changed: rule 8 said `engine-ref` is not committed until a rule says how the pin moves on each distribution. This
+is that rule. After an engine pull request merges, fabric-coordinator opens a pull request in
+`BlueTeam-OU/blueteam-fabric` that changes `engine-ref` alone, to a commit on the engine's `origin/main` that descends
+from the pin in force. The operator's arming policy gains a class, `engine-pin`, whose every file is `engine-ref`: it
+arms below the floor without the owner's word, and the review gate stays. The operator's CI (rule 9) runs its checks
+against the engine the pin names on that pull request, so the operator's data is judged against the new engine before
+any account can move to it; `fabric-ctl all upgrade fabric` runs after the merge. Several engine merges may ride one
+move. The reader holds the engine at a pin that is not on the engine's `origin/main`, as it does at a pin it lacks. An
+operator change that needs the new engine rides the pin's pull request, which is then not an `engine-pin` pull request
+and takes every gate. The first `engine-ref` is committed once the class and that check are on their mains.
+
+Why: the owner's choice on 2026-12-30 (j1396), between three ways. The owner's word on every pin pull request, which
+sits below the floor of eight, costs a round trip on every distribution. A `direct` entry for `engine-ref` lets the
+pin reach `main` before the operator's CI has judged it, so an upgrade could run first. The class keeps the operator's
+CI ahead of the fleet and asks for no word. The pin moves forward only, because `engine_plan` leaves an engine that is
+ahead of the pin where it is: a rollback is a revert on the engine's `main` and the pin moved to the revert, as the
+InterWeave 0.5.0 cutover plan's rollback rows already assume. The `origin/main` check closes a gap found while
+designing this rule. The reader asked only that the pin be in the checkout and descend from `HEAD`, so a pin naming
+an unmerged commit that the checkout held would have been followed.
+
+Written by fabric-coordinator as job j1396.

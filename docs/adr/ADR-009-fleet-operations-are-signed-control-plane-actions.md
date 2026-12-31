@@ -138,6 +138,18 @@ revertable one-line change.
    one. The launcher decides before the new session's SessionStart
    rewrites the record, and `fabric-resume` takes the same reading
    (`tools/fabric/last_session.py`) (A 2026-12-27) (A 2026-12-28).
+   A relaunch refused after a restart that asked for a fresh start
+   writes the `fresh` marker back, naming the finished session; the
+   next plain launch whose bound session that marker names starts the
+   job fresh, as the restart would have, and `fabric-resume` plans the
+   same, never `--resume`. A marker naming no session or another one
+   is not this rule's; an explicit `--resume <id>` overrides it. A
+   launcher behind its target (ADR-045 §5 rule 8) fast-forwards and
+   relaunches, and pulls again while each pull moved HEAD and the
+   target moved on, at most three pulls in all, each said; a pull that
+   leaves HEAD where it was, the bound spent, or a pull count it cannot
+   read refuses the launch (`MAX_PULL_PASSES` in
+   `tools/fabric/launch.py`) (A 2026-12-31).
 5. `upgrade fabric` sends `origin/main`'s sha, never HEAD; an account whose
    fetch lacks it refuses. Fast-forward or nothing: a checkout on a branch
    is refused by name, a `main` that cannot fast-forward fails; neither is
@@ -217,3 +229,4 @@ The body above reads current; each change's full note is in [history/ADR-009-ame
 | 2026-12-20 | The coordinator signs beside the operators | §5 rule 10: a registry `coordinator` entry; its key accepted for all `ACTION_OPS`; account switch, Codex sign-in, pool and queued REQUESTs follow it, the host follows its operator |
 | 2026-12-27 | A plain launch resumes an interrupted session | §5 rule 4: no resume flag and the last session interrupted (entry kept, process gone, no `fresh` marker) resumes it; an unclean SessionEnd keeps the entry; unknown never resumes; `--fresh` |
 | 2026-12-28 | A kept entry is readable only until another session writes | §5 rule 4: an unclean SessionEnd keeps the entry only when it names a pid, and the next write by any session prunes it; with no pid it is removed, so the next launch reads a clean end |
+| 2026-12-31 | A refused fresh relaunch keeps its fresh start; a moved target is pulled again | §5 rule 4: a refused relaunch writes the `fresh` marker back naming the finished session, and the next plain launch starts the job fresh; a launcher pulls again while its target moves, at most three pulls |
