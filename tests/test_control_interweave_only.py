@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(HERE, "tools", "fabric"))
 sys.path.insert(0, os.path.join(HERE, "tests"))
 import test_gzcoord_carrier_control_link as base  # noqa: E402
 from control import agentd, gzcoord, pool, presence, queue  # noqa: E402
+from gzcoord import paths as gz_paths  # noqa: E402
 from gzcoord.carrier import control_link as cc  # noqa: E402
 from instance_fixtures import own_instance_tree  # noqa: E402
 own_instance_tree()
@@ -171,10 +172,12 @@ class Cli(Net):
             json.dump({"hosts": {"h": {"operator": "user"}}, "placement": {"alice": "h", "bob": "h", "user": "h"}}, fh)
         agentd_stub = SimpleNamespace(control_config=lambda: CFG, new_id=lambda: f"q{next(IDS)}", state_dir=lambda: d, operator_addresses=lambda registry=None: ["h/user"])
         lines: list[str] = []
-        env = {"HOME": d, "AGENT_FABRIC_ROOT": os.path.join(d, "ws", "fabric")}
+        env = {"HOME": d}
         if token:
             env["CLAUDE_BRIDGE_AUTH_TOKEN"] = token
-        with mock.patch.dict(os.environ, env), mock.patch.object(gzcoord, "synced_token", lambda: None):
+        # the workspace token is read beside the engine root (ADR-045 rule 1: the code's own, never the environment's)
+        with mock.patch.dict(os.environ, env), mock.patch.object(gzcoord, "synced_token", lambda: None), \
+                mock.patch.object(gz_paths, "fabric_root", lambda: os.path.join(d, "ws", "fabric")):
             if not token:
                 os.environ.pop("CLAUDE_BRIDGE_AUTH_TOKEN", None)
             cwd = os.getcwd()
