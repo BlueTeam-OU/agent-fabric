@@ -352,6 +352,15 @@ class Pin(unittest.TestCase):
         self.assertEqual(oc.sync(f.op).state, "offline")
         self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
 
+    def test_a_clone_whose_refspec_omits_main_still_gets_the_pin_from_sync(self):
+        f = Fx(self)
+        f.pin(f.first)
+        git(f.op, "config", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/other")
+        git(f.op, "update-ref", "-d", oc.PIN_REF)
+        self.assertEqual(oc.read_pin(f.op).kind, "malformed")                  # control: the ref really is gone
+        oc.sync(f.op)
+        self.assertEqual(oc.read_pin(f.op), oc.Pin("pinned", f.first))
+
     def test_commits_but_no_origin_main_is_refused_and_says_so(self):
         f = Fx(self)
         git(f.op, "update-ref", "-d", oc.PIN_REF)

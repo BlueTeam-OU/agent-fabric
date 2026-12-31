@@ -126,7 +126,9 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
     if not is_checkout(op):
         return Sync("not-a-checkout", f"operator checkout {op} exists but is not a git checkout of its own; left as it is")
     try:
-        r = git.run(op, "fetch", "-q", "origin", "main", check=False, env=_noninteractive(), timeout=fetch_timeout)
+        # An explicit destination: `fetch origin main` updates origin/main only through the clone's configured
+        # refspec, and a single-branch or hand-narrowed clone would fetch successfully and still have no pin to read.
+        r = git.run(op, "fetch", "-q", "origin", f"+refs/heads/main:{PIN_REF}", check=False, env=_noninteractive(), timeout=fetch_timeout)
     except git.GitError as e:
         return Sync("offline", f"operator checkout {op}: {e.reason}; not refreshed")
     if r.returncode != 0:
