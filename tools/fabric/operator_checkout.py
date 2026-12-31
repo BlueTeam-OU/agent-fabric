@@ -11,13 +11,15 @@ THE PIN (the owner's decision, 2026-11-12; its file named by ADR-045 §5 rule 8)
 repository's root, one line, the full 40-hex engine commit. Never `.agent-fabric/fabric-ref`: that is ADR-011's CI
 pin, which the drain writes, and reading it held three accounts at a stale engine. One reader, `engine_plan`,
 serves the control agent's `upgrade fabric`, the launcher's pull and moveto's entry refresh: the engine
-fast-forwards TO the pin and never past it. The pin is read from the operator checkout's committed HEAD,
-never from its working tree, so an edit left uncommitted is not a pin.
+fast-forwards TO the pin and never past it. The pin is read from the operator checkout's refs/remotes/origin/main
+as its last fetch left it, whatever branch is checked out (ADR-045 rule 8, 2026-12-31): never HEAD, a local
+branch, an unpushed commit or the working tree, so none of those is a pin. Offline, the pin last fetched holds.
 
-  absent          no checkout, no commit, or no engine-ref in HEAD: behaviour is today's (the engine tracks
-                  origin/main) with one line saying no pin is in force. An absent pin that froze the engine
+  absent          no checkout, no commit and no origin/main, or no engine-ref on origin/main: behaviour is
+                  today's (the engine tracks origin/main) with one line saying no pin is in force. An absent pin that froze the engine
                   would stop every upgrade until step D, so absence never holds anything back.
-  malformed       present but unreadable, not a regular file, or not exactly one 40-hex id: REFUSED, said.
+  malformed       present but unreadable, not a regular file, or not exactly one 40-hex id: REFUSED, said;
+                  so is a checkout with commits and no origin/main, which cannot tell whether a pin exists.
                   Unknown is not absent: a pin nobody can read is a pin somebody meant.
   pinned          the engine moves to the pin when HEAD is an ancestor of it and the pin is on origin/main.
                   A pin the engine does not have after its fetch, one not on origin/main, one behind HEAD, or
@@ -124,7 +126,9 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
     if not is_checkout(op):
         return Sync("not-a-checkout", f"operator checkout {op} exists but is not a git checkout of its own; left as it is")
     try:
-        r = git.run(op, "fetch", "-q", "origin", "main", check=False, env=_noninteractive(), timeout=fetch_timeout)
+        # An explicit destination: `fetch origin main` updates origin/main only through the clone's configured
+        # refspec, and a single-branch or hand-narrowed clone would fetch successfully and still have no pin to read.
+        r = git.run(op, "fetch", "-q", "origin", f"+refs/heads/main:{PIN_REF}", check=False, env=_noninteractive(), timeout=fetch_timeout)
     except git.GitError as e:
         return Sync("offline", f"operator checkout {op}: {e.reason}; not refreshed")
     if r.returncode != 0:
@@ -134,7 +138,7 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
     try:
         branch = git.out(op, "symbolic-ref", "-q", "--short", "HEAD", check=False)
         # A clone made while the remote was empty has an unborn HEAD, and rev-list on it fails: left alone it
-        # would stay empty for ever (the pin is read from HEAD, so an empty clone also reads "absent").
+        # would stay empty for ever (its working tree; the pin is read from origin/main, which this fetch just set).
         if git.run(op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False).returncode != 0:
             return _fill_unborn(op, branch)
         behind = int(git.out(op, "rev-list", "--count", "HEAD..origin/main"))
@@ -187,26 +191,32 @@ class Pin:
     why: str = ""      # for absent and malformed: the reason, in the words a line carries
 
 
+PIN_REF = "refs/remotes/origin/main"
+
+
 def read_pin(op: str) -> Pin:
     if not os.path.lexists(op):
         return Pin("absent", why=absent_line(op))
     if not is_checkout(op):
         return Pin("absent", why=f"operator checkout {op} is not a git checkout of its own; no engine pin is in force, the engine tracks origin/main")
     try:
-        if git.run(op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False).returncode != 0:
-            return Pin("absent", why=f"operator checkout {op} has no commits; no engine pin is in force, the engine tracks origin/main")
-        entry = git.out(op, "ls-tree", "HEAD", "--", PIN_PATH)
+        if git.run(op, "rev-parse", "-q", "--verify", f"{PIN_REF}^{{commit}}", check=False).returncode != 0:
+            if git.run(op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False).returncode != 0:
+                return Pin("absent", why=f"operator checkout {op} has no commits; no engine pin is in force, the engine tracks origin/main")
+            # Unknown is not absent: a checkout with history and no origin/main may be hiding a pin it never fetched.
+            return Pin("malformed", why=f"{PIN_PATH} in {op} cannot be read: the checkout has commits and origin/main is missing")
+        entry = git.out(op, "ls-tree", PIN_REF, "--", PIN_PATH)
         if not entry:
-            return Pin("absent", why=f"operator checkout {op} has no {PIN_PATH}; no engine pin is in force, the engine tracks origin/main")
+            return Pin("absent", why=f"operator checkout {op} has no {PIN_PATH} on origin/main; no engine pin is in force, the engine tracks origin/main")
         mode = entry.split(None, 1)[0]
         if mode not in ("100644", "100755"):
             return Pin("malformed", why=f"{PIN_PATH} in {op} is not a regular file (mode {mode})")
-        size = int(git.out(op, "cat-file", "-s", f"HEAD:{PIN_PATH}"))
+        size = int(git.out(op, "cat-file", "-s", f"{PIN_REF}:{PIN_PATH}"))
         # The byte count is checked beside the text: git.run decodes in text mode, which folds a CRLF into a
         # newline, so only the size tells "sha\r\n" from "sha\n".
         if size not in (40, 41):
             return Pin("malformed", why=f"{PIN_PATH} in {op} is not one full 40-hex commit id ({size} bytes)")
-        raw = git.run(op, "cat-file", "blob", f"HEAD:{PIN_PATH}", errors="replace").stdout
+        raw = git.run(op, "cat-file", "blob", f"{PIN_REF}:{PIN_PATH}", errors="replace").stdout
     except (git.GitError, ValueError) as e:
         return Pin("malformed", why=f"{PIN_PATH} in {op} cannot be read ({e})")
     line = raw[:-1] if raw.endswith("\n") else raw

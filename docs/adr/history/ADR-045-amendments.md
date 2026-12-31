@@ -332,6 +332,26 @@ an unmerged commit that the checkout held would have been followed.
 
 Written by fabric-coordinator as job j1396.
 
+### Amendment 2026-12-31 — The pin is read from the operator's origin/main, never its HEAD
+
+What changed: rule 8 said the pin is read from the committed HEAD of the account's operator checkout. It is read from
+that checkout's `origin/main`, as its last fetch left it, whatever branch is checked out. Every caller syncs the
+operator checkout first, so that is the operator's latest unless the remote is unreachable, and then the pin last
+fetched holds. A local branch, a commit not yet pushed and the working tree are never the pin. A checkout with no
+`origin/main` and no commit of its own has no pin, as an empty clone had none before; one that has commits but no
+`origin/main` is refused, because unknown is not absent.
+
+Why: the live check of 2026-12-31 after the first pin (BlueTeam-OU/blueteam-fabric#65, read back in #67, j1724) found
+two operator clones, develop-qzapp/user's and operator-develop-qzapp's, on merged branches older than `engine-ref`.
+HEAD had no pin, `read_pin` said absent, and both engines tracked `origin/main` to 49 commits past the pin. HEAD stood
+for the pin only on a clean, current `main`. The pin is what a merged `engine-pin` pull request put on the operator's
+`main` after its CI judged it (the 2026-12-30 amendment), so a branch carrying another `engine-ref`, the pin pull
+request's own branch included, or an unpushed edit on a local `main` would have pinned too. The owner's choice on
+2026-12-31, over refusing the move while the checkout is off `main`, which stops that account's upgrades until someone
+switches the clone, and over saying it in one line while the engine still runs past the pin.
+
+Written by fabric-coordinator as job j1725.
+
 ### Amendment 2026-12-31 — The engine root is the code's own; the transition ends
 
 What changed: rule 1 let `engine_root()` honour `AGENT_FABRIC_ROOT` until stage 4, as a transition while the
