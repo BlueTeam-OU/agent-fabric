@@ -283,6 +283,16 @@ def main() -> int:
     silent("SessionEnd with a channel prompt is silent", fire("SessionEnd", "plan", prompt=bell))
     fire("UserPromptSubmit", "default")
 
+    fire("UserPromptSubmit", "default")
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "wb") as closed:
+        p = subprocess.run([ENTRY], input=payload("UserPromptSubmit", "plan", prompt=bell).encode(), env=environment(), stdout=closed,
+                           stderr=subprocess.PIPE, timeout=h.TIMEOUT_S)
+    t.check("a doorbell block whose reader is gone: exit 0, nothing on stderr, marker written",
+            p.returncode == 0 and p.stderr == b"" and held(), f"{p.returncode} {p.stderr!r}")
+    fire("UserPromptSubmit", "default")
+
     t.group("never loud")
     for label, text in (("malformed", "not json"), ("empty", ""), ("an event-less object", "{}")):
         silent(f"{label} input is silent", h.run(ENTRY, text, environment()))

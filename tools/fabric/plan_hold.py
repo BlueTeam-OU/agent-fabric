@@ -196,10 +196,10 @@ def main() -> int:
         try:
             answer = handle(raw)
             if answer:
-                sys.stdout.write(answer + "\n")
-                # Flushed here, inside the try: a pipe flushes at interpreter exit otherwise, where a closed
-                # reader would print a traceback and exit 120 instead of the contract's 0.
-                sys.stdout.flush()
+                # Straight to fd 1, not through sys.stdout: a buffered writer keeps the bytes a closed reader
+                # refused and flushes them again at interpreter exit, where the failure is exit 120 and a
+                # traceback instead of the contract's 0.
+                os.write(1, (answer + "\n").encode())
         except OSError:
             # A hold that cannot be written or cleared leaves the inbox as it was before this hook existed.
             pass
