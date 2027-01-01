@@ -180,6 +180,19 @@ judged.
    line in review either: a listed tip also counts its paths as covered,
    by ADR-065 §5 rule 4 (A 2026-12-07), so adding one is a review
    decision as much as a signing one.
+11. While rule 1 is deferred, provisioning carries the shared key's
+   secret half to an account that lacks it, on the owner's standing word
+   (A 2026-12-31): a new account (`new-agent` step 11) and a moved one
+   (`move_agent`, beside its own key) alike. It travels only from the
+   coordinator's keyring, exported there and imported as the account on
+   one pipe, never a file, a store entry or a message; ownertrust is set;
+   and the account is proved by `fabric-sign ready` run as it. The carry
+   runs unattended only while the coordinator's copy has no passphrase
+   (gpg-agent's `keyinfo` protection `C` on every keygrip of the key), and
+   then the account's copy has none either. With a passphrase on it (`P`, whether
+   cached or not) it stops, naming the one line the owner runs at a
+   terminal. The carry never sets, strips or reads a passphrase. A move
+   or a new account that cannot sign is said, never finished silently.
 
 ## 6. Consequences
 
@@ -228,3 +241,4 @@ The body above reads current; each change's full note is in [history/ADR-057-ame
 | 2026-12-03 | One shared key for now, staged by host | §5 rule 1 deferred, rule 2, rule 9, §6, §8: every account signs with the owner's key through `fabric-sign` in OpenPGP; a repository is listed per host once its client is installed, bootstrap switching only copies that pass the check; fabric-h2 and InterWeave first; gzapp's wrapper goes once develop-qzapp signs through `fabric-sign` |
 | 2026-12-06 | An imported history | §5 rule 10 (new), rule 1: a history a rewrite brought in unsigned is left unjudged by the tip `policies/signing.json` `imported` lists for its repository; the commit that brings it in is judged |
 | 2026-12-07 | An imported tip also covers review | §5 rule 10: a path only a listed tip brings in counts as read in a review's coverage (ADR-065 §5 rule 4), so adding a tip is a review decision too |
+| 2026-12-31 | Provisioning carries the shared key | §5 rule 11 (new): new-agent and move carry the shared key's secret half from the coordinator's keyring by pipe while the coordinator's copy has no passphrase, proved by `fabric-sign ready`; a protected copy is the owner's one step |

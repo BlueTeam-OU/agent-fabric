@@ -329,8 +329,8 @@ at 3876ffb45.
 falls back to the account's operator clone, `<home>/projects/blueteam-fabric`, beside
 `account_clone`. `home` is the home directory of the login the process runs as, as
 `checkout_root` already takes it. It is never read from the session's environment. Rule 1's transition ends here as
-the record says: `engine_root()` stops honouring `AGENT_FABRIC_ROOT`. Whether that lands in
-step D or in a pull request right after it is the owner's choice. Engine CI reads its
+the record says: `engine_root()` stops honouring `AGENT_FABRIC_ROOT`. The owner chose a pull
+request of its own right after step D (2026-12-10; ADR-045 A 2026-12-31, j1429). Engine CI reads its
 instance data from the operator's `main` (§4). The checks that read operator data (the corpus lint's operator rules, `routing.py check`'s review grade, the
 live-data tests) run from then on in blueteam-fabric's CI against `engine-ref`, agent-fabric's CI probes (`ci.yml`, `stripped-nightly.yml`), finding no
 operator tree on `origin/main` or the head under test, set `AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE=1`, as does `tests/stripped_run.py`'s `ci_env` for every file it runs, so each says it was skipped

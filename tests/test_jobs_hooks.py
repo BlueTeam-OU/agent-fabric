@@ -4,8 +4,10 @@ ensure_hooks, j180). A linked worktree shares its clone's config, so a registere
 hygiene clone: bootstrap step 5 reaches only projects/*) with no core.hooksPath ran no commit-msg, stamped no Fabric-Role, and a
 pull request failed its ban checks in CI alone.
 
-The engine is a scratch fabric that is a git repository (githook_fixtures.Fabric.itself), so the hooks are the copy under test and
-"the engine's main checkout" is a directory the case controls; the hook run by a real `git commit` in the job's worktree is the
+The engine is a scratch fabric that is a git repository (githook_fixtures.Fabric.itself) holding a COPY of this checkout's code
+(tests/engine_copy.py), and jobs.py is loaded from that copy: the engine root is the code's own checkout (agent-fabric ADR-045
+§5 rule 1), so the hooks are the copy under test and "the engine's main checkout" is a directory the case controls, never this
+tree; the hook run by a real `git commit` in the job's worktree is the
 evidence, not a read of the config. Plain script: prints ok/FAIL, exit 1 on any failure."""
 from __future__ import annotations
 
@@ -24,17 +26,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import jobs_world  # noqa: E402
 from git_env import git_env, scrub_process_env  # noqa: E402
+from engine_copy import engine_copy  # noqa: E402
 from githook_fixtures import Fabric  # noqa: E402
 from instance_fixtures import own_instance_tree, write_operator_projects  # noqa: E402
 from test_jobs_switch import GH  # noqa: E402 — the fake gh the switch suite answers with
 scrub_process_env()
 own_instance_tree()
-ROOT = os.path.dirname(HERE)
 PID = "fixture-proj"
 
 
-def load_jobs():
-    spec = importlib.util.spec_from_file_location("jobs_hooks_under_test", os.path.join(ROOT, "tools", "fabric", "jobs.py"))
+def load_jobs(engine: str):
+    spec = importlib.util.spec_from_file_location("jobs_hooks_under_test", os.path.join(engine, "tools", "fabric", "jobs.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -51,9 +53,11 @@ def main() -> int:
     def git(path: str, *args: str, ok: bool = True) -> subprocess.CompletedProcess:
         return subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, env=git_env(), check=ok, timeout=120)
 
-    fab = Fabric(owner_role="fabric-coordinator")
+    fab = Fabric(owner_role="fabric-coordinator", link_tools=False)
     with tempfile.TemporaryDirectory(prefix="jobs-hooks-") as tmp:
         try:
+            # Copied, not linked: a linked module's real path is this checkout, and its engine_root() with it.
+            engine_copy(fab.fabric, only=(".gitignore", "bin/", "runtime/", "routing/", "tools/"))
             fab.itself()
             fab.bind("python-dev")
             hooks = os.path.join(os.path.realpath(fab.fabric), "policies", "githooks")
@@ -84,12 +88,12 @@ def main() -> int:
                     fh.write(".agent-fabric-project\n")
 
             register(registered)
-            os.environ.update(jobs_world.identity_env(), HOME=home, AGENT_FABRIC_ROOT=fab.fabric, AGENT_FABRIC_OPERATOR=operator,
+            os.environ.update(jobs_world.identity_env(), HOME=home, AGENT_FABRIC_OPERATOR=operator,
                               AGENT_FABRIC_STATE_DIR=fab.state, FAKE_DIR=fake, GH_REPO=jobs_world.GH_REPO,
                               PATH=os.path.join(fake, "bin") + os.pathsep + os.environ.get("PATH", ""), CLAUDE_CODE_SESSION_ID="sess-A",
                               CLAUDE_BRIDGE_URL="http://127.0.0.1:9", CLAUDE_BRIDGE_AUTH_TOKEN="tok",
                               AGENT_FABRIC_HOSTS_REGISTRY=os.path.join(tmp, "none.json"), AGENT_FABRIC_SECRET_STORE=store)
-            jobs = load_jobs()
+            jobs = load_jobs(fab.fabric)
             sweep = sys.modules["fabric_jobs"].leave_sweep
             quiet = os.path.join(tmp, "quiet-branches.py")
             open(quiet, "w").close()

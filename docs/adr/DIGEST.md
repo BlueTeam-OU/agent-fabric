@@ -1012,10 +1012,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — a REPLY section starting ACCEPTED or DECLINED is a
   verdict on a request, read only from the verified addressee; a
   convention, not a field (SEMANTICS).
+- A 2026-12-31 — a cut delivery's notice names fabric-history --thread
+  <MESSAGE-ID> --full, not a relay --replay line (SEMANTICS prose).
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
   extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
-  addressing, ACCEPTED, DECLINED, verdict.
+  addressing, ACCEPTED, DECLINED, verdict, cut delivery.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
@@ -1389,6 +1391,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-28 — rule 9: the marker is set by the CI probes and by tests/stripped_run.py's ci_env for every file it runs, not by a probe alone.
 - A 2026-12-30 — rule 8: each distribution first moves engine-ref forward to a commit on the engine's origin/main, by a one-file operator PR under the class engine-pin (no owner word, review kept), judged by the operator's CI before the merge; rollback is a revert; a pin off origin/main holds the engine.
 - A 2026-12-31 — rule 8: the pin is read from the operator checkout's origin/main as last fetched, on any branch, never its HEAD; a local branch, an unpushed commit or the working tree is no pin; commits but no origin/main is refused.
+- A 2026-12-31 — rule 1's transition ends: engine_root() is the code's own checkout and reads no AGENT_FABRIC_ROOT, nor does identity.py; an engine fixture is a copy of the code or an explicit engine; checkout_root() and sibling_checkout() keep the variable (§5 rule 1).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1396,7 +1399,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   authority guard, narrow, step D, engine pin, engine-ref,
   fabric-ref, engine-pin, pin move,
   operator checks elsewhere,
-  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE.
+  AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE, AGENT_FABRIC_ROOT,
+  engine root, transition end.
 
 ### ADR-046 — Fleet views: the fleet's state read on demand; a view acts on nothing (Accepted)
 
@@ -1691,7 +1695,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — one shared key for now, the owner's, in OpenPGP through fabric-sign; rollout staged by host, only copies passing the check switch; fabric-h2 and InterWeave first; gzapp's wrapper goes when develop-qzapp signs through fabric-sign (§5 r1, r2, r9, §6).
 - A 2026-12-06 — an imported history: what a tip under signing.json `imported` reaches is judged by neither the unsigned refusal nor rule 5; the commit bringing it in is; a tip the clone lacks refuses (§5 rule 10, rule 1).
 - A 2026-12-07 — a listed imported tip also counts the paths only it brings in as read in review coverage (§5 rule 10, ADR-065 rule 4).
-- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots, imported history, filter-repo, unsigned import.
+- A 2026-12-31 — new-agent and move carry the shared key's secret half from the coordinator's keyring by pipe while the coordinator's copy has no passphrase, the owner's standing word; proved by fabric-sign ready; a protected copy stops with the owner's one step (§5 rule 11).
+- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots, imported history, filter-repo, unsigned import, carry, move_agent, new-agent step 11, secret half.
 
 ### ADR-058 — A reflection pass turns an agent's own messages into memory candidates (Accepted)
 
@@ -2064,3 +2069,21 @@ its record disagree, the record wins. Look it up, never read it whole:
   held and no longer holds is held, its memory recorded obsolete;
   `merge_target` is the escape (§5 rule 7).
 - Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.
+
+### ADR-076 — A secret reaches another login sealed to its key, through the stores, never in a message (Accepted)
+
+- A sender seals a value to the recipient's committed key in the process
+  that minted it, into its own store's `outbox/`; never printed, never a
+  file in clear; a failed seal after a mint revokes it; the clear
+  record stays in `grants/` (§5 rules 1–2).
+- ADR-038 rule 3 (`outbox/`) and rule 10 (a granter's minting key, a
+  relayed client token) change, amended with the build (§5 rules 2, 8).
+- The parent relays the ciphertext byte for byte into the recipient's
+  store after checking it is sealed to that key alone and that the
+  operator's grant policy allows sender, recipient and name; never over
+  another writer's entry; the recipient's sync is the take (§5 rules 3–4).
+- The GZCoord `INFO` `TO` the recipient carries the record only: id,
+  name, scope, expiry, reason; never value or ciphertext (§5 rule 5).
+- Mint new or widen in place; `sweep` narrows and revokes at expiry;
+  who may grant what is the operator's policy (§5 rules 6–8).
+- Keywords: grant, handoff, seal, relay, outbox, edge token, minting token, delegate access, secret to another login, sweep, expiry, architect-cto.

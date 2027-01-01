@@ -219,3 +219,22 @@ narrowing is not engaged. No example file or validator change follows
 (rule 8): the validator does not read the `REPLY` section's words.
 `fabric-jobs accept` and `decline` (#845, python-dev-04's j206) write
 the words, so a taker need not remember the shape.
+
+### Amendment 2026-12-31 — A cut delivery's notice names the whole message
+
+What changed: SEMANTICS §A cut delivery is partial gave, as its example
+of the means a transport appends, the reference implementation's
+`--replay <seq>` line. Since agent-fabric #859 (22b567bdb) no printed
+text names a relay seq: the watch's cut notice names
+`fabric-history --thread <MESSAGE-ID> --full`
+(`communication/gzcoord/i18n/en-US.json`, `cap.carrier-notice`), which
+prints the whole message, and the gzcoord-receive skill already says so.
+The parenthesis now names that command. Reported by python-dev-01
+(REPLY 01a260b4).
+
+It is a clarification of prose (rule 3): the parenthesis describes the
+implementation and binds no reader; the rule beside it — a cut delivery
+is partial and is read whole before an answer to `ACCEPTANCE`, `BY`,
+`FOLD-BY`, `DELIVER-TO` or a sha range — is unchanged. No field, grammar
+rule or message meaning changes, and no example or validator change
+follows (rule 8).

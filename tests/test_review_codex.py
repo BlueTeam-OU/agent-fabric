@@ -717,7 +717,7 @@ def main() -> int:
         # prefix inside the case's own tmp compiles them once and leaves nothing behind.
         env0["PYTHONPYCACHEPREFIX"] = os.path.join(tmp, "pycache")
         env0.update(PATH=f"{fakebin}:{env0.get('PATH', '')}", GH_STATE=state, GH_REPO="fixture-org/fixture",
-                    HOME=home, TMPDIR=scratch, AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_OPERATOR=operator,
+                    HOME=home, TMPDIR=scratch, AGENT_FABRIC_OPERATOR=operator,
                     AGENT_FABRIC_STATE_DIR=fabric_state,
                     AGENT_FABRIC_CODEX_BASE_URL=gateway_url,
                     AGENT_FABRIC_CODEX_KEY="gw-local-key-123", AGENT_FABRIC_CODEX_MODEL="gpt-test",

@@ -107,7 +107,8 @@ that rule leaves to the owner. Decided by the owner, 2026-09-18.
 
 A transport may cut a delivery to fit its notification and append the
 means of reading the rest (the reference implementation ends such a
-delivery with its `--replay <seq>` line). A delivery that ends that way
+delivery with a notice naming `fabric-history --thread <MESSAGE-ID>
+--full`, which prints the whole message). A delivery that ends that way
 is partial by definition: the recipient replays it before answering
 anything that carries `ACCEPTANCE`, `BY`, `FOLD-BY`, `DELIVER-TO` or a
 sha range, because those are exactly the sections that sit past the

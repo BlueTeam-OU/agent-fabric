@@ -54,7 +54,7 @@ WHERE THE PORT DIFFERS ON PURPOSE
     LEASE_GRACE_S: a fabric-lease that never answers is a refused lease, not
     an upgrade that never replies.
   * The lease holder's stdout and stderr pipes are closed on release.
-  * An empty AGENT_FABRIC_ROOT counts as unset (roots.engine_root does the
+  * An empty AGENT_FABRIC_ROOT counts as unset (roots.checkout_root does the
     same), where the Node's `??` kept the empty string and read a pin from
     the working directory.
 
