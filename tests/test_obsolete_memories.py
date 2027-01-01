@@ -252,7 +252,12 @@ def world(tmp: str) -> tuple[dict, str, str, str]:
 
 
 def listed(ctx: dict, root: str, home: str) -> list[dict] | None:
-    with mock.patch.dict(os.environ, {"HOME": home}):
+    # The operator is pinned to an empty tree of the fixture's: an operator clone beside the engine, as on an agent's
+    # host and not in CI, has a registry that keeps agent-fabric's corpus in the operator, so the control plane's report
+    # is read there and never at `root`. With no registry to say so, the report is the root's own, where put_report puts it.
+    operator = os.path.join(os.path.dirname(root), "operator")
+    os.makedirs(operator, exist_ok=True)
+    with mock.patch.dict(os.environ, {"HOME": home, "AGENT_FABRIC_OPERATOR": operator}):
         return status.obsolete_memories(ctx, root)
 
 
