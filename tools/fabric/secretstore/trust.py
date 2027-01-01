@@ -675,6 +675,20 @@ def operator_clients(fabric: str | None = None) -> set[str]:
     return _PathFacts("", None, fabric).clients()
 
 
+def operator_files(*rels: str, required: tuple[str, ...] = (), fabric: str | None = None) -> dict[str, bytes | None]:
+    """Each of `rels` as the operator's origin/main stores it, all from the one commit main names when the first is
+    read: None for a file main does not have, a StoreError for one in `required` (saying where to fetch) and for a
+    main that cannot be read. The reader a command uses for a fact that judges another login, as the verifier reads
+    clients.json and lineage.json."""
+    og = _main_source(fabric)
+    out: dict[str, bytes | None] = {}
+    for rel in rels:
+        out[rel] = _show(og, rel)
+        if out[rel] is None and rel in required:
+            raise StoreError(f"{rel} is not {_at(og)}: {_fetch(og)}")
+    return out
+
+
 def _context_reason(path: str, facts: _PathFacts) -> str | None:
     """Why a path _STORE_PATH_RE admits is still not this store's, or None."""
     m = _CLIENT_OF_PATH_RE.fullmatch(path)
