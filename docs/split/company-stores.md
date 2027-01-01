@@ -22,10 +22,16 @@ acceptance a contributor builds to, and it is engine: it names no company.
   templates and their assignment records, the keys that mint other keys). The backup's
   Proton Drive session is not one of them: it stays in the backing-up login's own store,
   readable by that login alone (ADR-038 §6), and never enters a company store. Never granted, never put; a command may put what it derives from one, as a
-  fleet name.
+  fleet name. One exception (ADR-076 rule 8): a minting key the operator's grant policy
+  (`policies/handoff-grants.json`) names for a granter role is put, in the client form,
+  into that granter's store alone, by `company put` run by the granter's parent, with the
+  policy in place of a `grants.json` row; no agent but the granter holds it.
 - **Client names**: every other granted name, the operator's own included. Put into an
   agent's store as `client/<client>/<NAME>.gpg`, beside `env/`, never inside it; `<client>`
-  a key of `clients.json`, `<NAME>` matching `NAME_RE`.
+  a key of `clients.json`, `<NAME>` matching `NAME_RE`. A token relayed to an agent for a
+  client's work (ADR-076) is a client name too, whose source is its relay, not a company
+  store: it is in no company store, `company put` never writes it, and its rotation is a
+  new grant, never a `--replace`.
 - **Holders**: the logins `policies/authority.json` lists as fabric-coordinator holders —
   that list, never a login's name (the guards' `fabric-coordinator(-N)?` pattern is not
   this definition). The holders *now* are read as the account's fabric checkout has
@@ -51,7 +57,7 @@ rows or names, never a value; a value enters only on stdin.
 | `company set <client> NAME` / `rm <client> NAME` | writes or removes an entry, value on stdin; one signed commit each. |
 | `company names <client> [--json]` | the entries, by name, with their grants. |
 | `company grant <client> NAME <login…\|all>` / `revoke …` | edits `grants.json` (`{"NAME": ["login", …] \| "all"}`), one signed commit. |
-| `company put <client> [--name NAME]… [<login…>] [--replace]` | decrypts each granted name and `put`s it into each granted login's own store: a fleet name as itself, a client name as `client/<client>/<NAME>`; a holder-only name is refused. Only into a login whose recorded parent (`lineage.json`) is the running holder, since ADR-042 rule 2 admits no other writer; any other login's row is refused, naming its parent. With no login, every granted one. Rows as `provision share`'s: written, present, skipped, failed. |
+| `company put <client> [--name NAME]… [<login…>] [--replace]` | decrypts each granted name and `put`s it into each granted login's own store: a fleet name as itself, a client name as `client/<client>/<NAME>`; a holder-only name is refused, except a minting key the grant policy names for a granter role, which goes only into that granter's store (Terms). Only into a login whose recorded parent (`lineage.json`) is the running holder, since ADR-042 rule 2 admits no other writer; any other login's row is refused, naming its parent. With no login, every granted one. Rows as `provision share`'s: written, present, skipped, failed. |
 | `company import <client> NAME` | moves an entry of the running holder's own store into the company store, decrypting only inside the process; the own entry is removed only by a separate `store rm`, after the owner's review. |
 
 `provision share` reads the fleet names from the operator's store once it holds them,
@@ -64,14 +70,20 @@ them.
 **Sync.** An agent's `client/<client>/<NAME>.gpg` entries go to
 `~/.config/agent-fabric/clients/<client>.env` (0600, one file per client), never to
 `secrets.env` or `env.sh`; a file for a client the store no longer holds is removed.
+Sync never reads `outbox/`, `grants/` or `relays/` (ADR-076 rule 2).
 `fabric-secrets status` reports each client's names, never values, and reports by path
 any entry it does not recognise — a sync that does not know `client/` must not drop one
 silently, so this lands before the first `put`.
 
-**Use.** `fabric-secret-run` adds a client's file to the command's environment only when
-the working copy resolves to that client (`workingcopy.resolve_client`); elsewhere it
-refuses a client-namespaced name by name. The SessionStart scrub (ADR-038 rule 9) covers
-the client files too.
+**Use.** `fabric-secret-run client/<client>/<NAME> -- <command>` decrypts the entry from
+the login's own store, as it does an `env/` name, and gives it to the command as `NAME`,
+only when the working copy resolves to that client (`workingcopy.resolve_client`);
+elsewhere, and in a working copy that resolves to no client, it refuses the name by name
+and runs nothing. A reserved `NAME` is refused in that form as in the bare one, and by
+`put --client`; one variable named twice (an `env/` entry and a client's, or two
+clients') is refused. The SessionStart scrub (ADR-038 rule 9) unsets every name in the
+client files too, and the secret-value guard searches their values as it does
+`secrets.env`'s.
 
 **Signed and verified.** ADR-042 holds for a company store as for an agent's, with the
 holders as its only writers in place of rule 2's agent and parent: every commit is signed
@@ -227,8 +239,13 @@ as the company store; the suite passes with `AGENT_FABRIC_OPERATOR` unset and se
   the `operator` field of `projects/clients.json` and its lint, and the branch setting on
   each company store.
 - python-dev also owns the store's name handling: `NAME_RE` and `names()` (`core.py`,
-  `entries.py`) read only `env/<NAME>.gpg` today; client entries are a second, separate
-  reader of `client/<client>/<NAME>.gpg`, and `reserved.py` learns the prefix.
+  `entries.py`) read only `env/<NAME>.gpg`; client entries are a second, separate
+  reader of `client/<client>/<NAME>.gpg`, and `reserved.py` learns the `client/`,
+  `outbox/`, `grants/` and `relays/` prefixes. This side is built as the first slice of
+  [sealed-handoffs.md](sealed-handoffs.md), before the commands here.
+- **fabric-coordinator** also writes the SessionStart scrub
+  (`runtime/claude-code/hooks/session-seal.py`) and the secret-value guard
+  (`tools/fabric/guards/secret_values.py`), which read the client files as `secrets.env`.
 - **The owner**: the names to move ([company-store-names.md](company-store-names.md)) and
   any rotation of values the move exposes.
 
