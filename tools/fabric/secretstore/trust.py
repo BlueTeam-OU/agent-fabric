@@ -644,14 +644,17 @@ class _PathFacts:
         except ValueError as e:
             raise StoreError(f"{rel} {_at(og)} is not JSON: {e}; nothing applied") from None
 
-    def client_listed(self, client: str) -> bool:
+    def clients(self) -> set[str]:
         if self._clients is None:
             doc = self._json("projects/clients.json")
             listed = doc.get("clients") if isinstance(doc, dict) else None
             if not isinstance(listed, dict):
                 raise StoreError(f"projects/clients.json {_at(self._source())} has no `clients` object; nothing applied")
             self._clients = set(listed)
-        return client in self._clients
+        return self._clients
+
+    def client_listed(self, client: str) -> bool:
+        return client in self.clients()
 
     def is_parent(self) -> bool:
         if self._parent is None:
@@ -663,6 +666,13 @@ class _PathFacts:
                 raise StoreError(f"identities/keys/lineage.json {_at(self._source())} is not an object; nothing applied")
             self._parent = any(isinstance(r, dict) and r.get("parent") == aid for r in doc.values())
         return self._parent
+
+
+def operator_clients(fabric: str | None = None) -> set[str]:
+    """The keys of projects/clients.json at the operator's main: the one list the verifier, `put --client` and sync
+    all read, so an entry that verified is never reported unrecognised because a checkout lags. StoreError when it
+    cannot be read."""
+    return _PathFacts("", None, fabric).clients()
 
 
 def _context_reason(path: str, facts: _PathFacts) -> str | None:

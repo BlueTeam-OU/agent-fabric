@@ -214,17 +214,52 @@ def main() -> int:
               os.path.exists(os.path.join(cdir, "notes.txt")) and os.path.exists(os.path.join(cdir, "Not_A_Client.env")))
         with open(os.path.join(cdir, "gone.env"), "w") as fh:
             fh.write("export X=1\n")
-        blind = os.path.join(tmp, "blind-operator")
-        shutil.copytree(fabric, blind)
-        os.remove(os.path.join(blind, "projects", "clients.json"))
+        def variant(name: str, main_clients: dict | None, checkout_clients: dict | None) -> str:
+            """A copy of the operator whose origin/main holds `main_clients` as projects/clients.json (None: no such
+            file) and whose checkout holds `checkout_clients` there, uncommitted (None: as main has it)."""
+            path = os.path.join(tmp, name)
+            shutil.copytree(fabric, path)
+            vgit = ["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+            target = os.path.join(path, "projects", "clients.json")
+            if main_clients is None:
+                os.remove(target)
+            else:
+                with open(target, "w") as fh:
+                    json.dump({"version": 1, "clients": main_clients}, fh)
+            for a in (["add", "-A"], ["commit", "-q", "--allow-empty", "-m", "main"],
+                      ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+                subprocess.run(vgit + a, check=True, capture_output=True, env=fixture)
+            if checkout_clients is not None:
+                with open(target, "w") as fh:
+                    json.dump({"version": 1, "clients": checkout_clients}, fh)
+            return path
+
+        print("sync: the client list is the operator's main, the verifier's source, never the checkout's")
         before = open(cfile).read()
+        blind = variant("blind-operator", None, {CLIENT: {}})
         p = sync({**child, "AGENT_FABRIC_OPERATOR": blind}, "--json")
         err = json.loads(p.stdout).get("error", "")
-        check("projects/clients.json unreadable while the store holds client entries: exit 1, said, and no client file "
-              "written or removed (unknown is not 'no clients')",
+        check("main holds no projects/clients.json (the checkout's file says otherwise) while the store holds client "
+              "entries: exit 1, said, and no client file written or removed (unknown is not 'no clients')",
               p.returncode == 1 and "clients.json" in err and open(cfile).read() == before
               and os.path.exists(os.path.join(cdir, "gone.env")), (p.returncode, err))
-        os.remove(os.path.join(cdir, "gone.env"))
+        lagging = variant("lagging-checkout", {CLIENT: {}}, {"someone-else": {}})
+        p = sync({**child, "AGENT_FABRIC_OPERATOR": lagging}, "--json")
+        doc = json.loads(p.stdout)
+        check("a checkout that lags main (its list omits the client main lists): the entry that verified is applied, "
+              "not reported unrecognised, its file kept",
+              p.returncode == 0 and doc.get("clients") == {CLIENT: ["ACME_TOKEN"]} and not doc.get("unrecognised")
+              and open(cfile).read().splitlines()[1:] == before.splitlines()[1:], (p.returncode, doc.get("unrecognised"), doc.get("error")))
+        ahead = variant("ahead-checkout", {"someone-else": {}}, {CLIENT: {}})
+        p = sync({**child, "AGENT_FABRIC_OPERATOR": ahead}, "--json")
+        doc = json.loads(p.stdout)
+        check("a checkout ahead of main (its list has the client main lacks): main decides, the entry is unrecognised "
+              "and no file is written for it",
+              doc.get("unrecognised") == [f"client/{CLIENT}/ACME_TOKEN.gpg"] and doc.get("clients") == {}
+              and not os.path.exists(cfile), (p.returncode, doc.get("unrecognised"), doc.get("clients")))
+        p = sync(child)
+        check("control: against the operator's own main the file is written again", p.returncode == 0 and os.path.exists(cfile),
+              p.stdout + p.stderr)
 
         print("sync: an entry that does not decrypt is reported by its path and stops no other step")
         before = open(cfile).read()

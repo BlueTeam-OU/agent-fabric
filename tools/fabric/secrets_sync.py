@@ -73,8 +73,8 @@ applied, and status and sync fail on them.
 The contract (ADR-038 §5 rule 7), frozen when this moved from the bash
 heredoc and its Doppler reader retired: the exit codes — 0 applied, 1
 unreadable, 2 applied with required names missing (or gh refusing
-GH_TOKEN, the login's kind unreadable, or an agent's names withheld from a
-human), 3 the store names another login and nothing is applied; the JSON report's `error` and
+GH_TOKEN, the login's kind unreadable, an agent's names withheld from a
+human, or a client's entry that could not be applied, named by its path in `error`), 3 the store names another login and nothing is applied; the JSON report's `error` and
 `missing`, which the control agent reads (tools/fabric/control/secrets.py);
 the `--quiet` line on stderr, which moveto's shell entry shows. status
 exits 0 or 1; its JSON lists `refused` and `no_trusted_base` per store
@@ -113,8 +113,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chatgpt_signin  # noqa: E402
 import gateway_token  # noqa: E402
 import roots  # noqa: E402
-from secretstore.core import CLIENT_RE  # noqa: E402
+from secretstore.core import CLIENT_RE, StoreError  # noqa: E402
 from secretstore.entries import client_entries, client_strays, client_values  # noqa: E402
+from secretstore.trust import operator_clients  # noqa: E402
 from secretstore.reserved import (  # noqa: E402
     ENV_NAMES, GIT_NAMES, STORE_ONLY, CODEX_NAMES, ALL_NAMES, RegistryUnreadable, registry_agent_env, reserved,
 )
@@ -353,18 +354,13 @@ def clients_file_dir() -> str:
 
 
 def listed_clients() -> tuple[set[str] | None, str | None]:
-    """The keys of projects/clients.json as this checkout has it. Unknown is unknown: a file that cannot be read says
-    so, and sync then writes and removes no client file, rather than treat every client as gone."""
-    path = roots.clients_registry()
+    """The keys of projects/clients.json at the operator's main, read as the verifier reads them (trust.operator_clients).
+    Unknown is unknown: a main that cannot be read says so, and sync then writes and removes no client file, rather
+    than treat every client as gone."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-        listed = doc["clients"]
-        if not isinstance(listed, dict):
-            raise TypeError("clients is not an object")
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        return None, f"{path} could not be read as the list of clients ({type(e).__name__})"
-    return set(listed), None
+        return operator_clients(), None
+    except StoreError as e:
+        return None, str(e)
 
 
 def fetch_clients() -> tuple[dict[str, list[str]], list[str], str | None]:
