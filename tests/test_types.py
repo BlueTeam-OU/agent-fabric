@@ -22,7 +22,8 @@ from gzcoord import gzmsg  # noqa: E402
 from secretstore import mirrors, trust  # noqa: E402
 import jobs as jobs_mod  # noqa: E402
 from assembler import core as asm_core  # noqa: E402
-from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+import roots  # noqa: E402
+from instance_fixtures import OPERATOR, OperatorAbsent, live_json, own_instance_tree, skip_line  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 CASES: list[tuple[str, Callable[[], None]]] = []
@@ -173,10 +174,8 @@ def _():
 def _():
     # What certify() writes for a root and for a child, through the one
     # builder it uses, so an entry written tomorrow is held as well. The file
-    # is a scratch fabric's: the committed one is the operator's, read by
-    # lint's key-lineage rule, and absent from a checkout without its instance data.
-    # Lint does not reject a key the type does not declare, so an undeclared key in the
-    # committed file is no longer held anywhere; what certify() writes still is.
+    # is a scratch fabric's: the committed one is the operator's, held by the
+    # case after this one.
     root = "01a111d3-7e46-744b-8159-5131b5598f4d"
     child = "01a111d3-e2a5-7817-8019-35e185dcad48"
     fabric = scratch()
@@ -189,6 +188,19 @@ def _():
         holds(entry, mirrors.LineageEntry, f"lineage[{aid}]")
     holds(mirrors.lineage_entry(root, "user", "A" * 40, None), mirrors.LineageEntry, "a root's entry")
     holds(mirrors.lineage_entry(child, "dev-01", "B" * 40, root), mirrors.LineageEntry, "a child's entry")
+
+
+@case("secretstore: every entry of the operator's committed lineage file is a LineageEntry")
+def _():
+    # The operator's own data, read through live_json so that the operator
+    # repository's CI runs it (ADR-045 step D) and agent-fabric's skips it.
+    # Lint's key-lineage rule verifies the keys, never an undeclared key in an
+    # entry: without this case nothing holds the committed file to the type.
+    doc = live_json(os.path.join(roots.keys_dir(root=OPERATOR), "lineage.json"))
+    if not isinstance(doc, dict) or not doc:
+        raise Failed(f"the operator's lineage file holds no entries: {doc!r}")
+    for aid, entry in doc.items():
+        holds(entry, mirrors.LineageEntry, f"operator lineage[{aid}]")
 
 
 @case("every job fabric-jobs writes, through each state it can take, is a Job")
@@ -355,11 +367,14 @@ def jobs_login() -> str:
 
 
 def main() -> int:
-    fails = 0
+    fails = skipped = 0
     for name, fn in CASES:
         try:
             fn()
             print(f"  ok   {name}")
+        except OperatorAbsent as e:
+            skipped += 1
+            print(skip_line(name, e))
         except Exception as e:  # noqa: BLE001 — a case that raises is a failure, reported
             fails += 1
             print(f"  FAIL {name}: {e}")
@@ -367,7 +382,8 @@ def main() -> int:
                 traceback.print_exc()
     for d in SCRATCH:
         shutil.rmtree(d, ignore_errors=True)
-    print(f"test_types: {'OK' if not fails else f'FAILED — {fails}'} ({len(CASES)} cases)")
+    # A skipped case is counted apart: "OK" over a skip reads as checked (#875 F3).
+    print(f"test_types: {'OK' if not fails else f'FAILED — {fails}'} ({len(CASES)} cases, {skipped} skipped)")
     return 1 if fails else 0
 
 

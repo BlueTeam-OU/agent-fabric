@@ -65,6 +65,7 @@ THROUGH_ROOTS = {
     "tests/test_memory_expected_hits.py": "the offline expected-hit set is run against the operator's own committed corpus (ADR-049 rule 7: the hits are a fact of that corpus)",
     "tests/test_roots_readers.py": "lint over a copy of the operator's data prints what it prints without one, and reads the role files an engine lacks from it: the operator's roles",
     "tests/test_adr.py": "the decision records are checked as the corpus they are (the records are instance data, ADR-045 §5 rule 2)",
+    "tests/test_types.py": "the committed identities/keys/lineage.json holds only LineageEntry values, which lint does not check: the operator's own data",
 }
 
 # The files whose operator-data cases a stripped run (tests/stripped_run.py) does not run: the deliberate files, the
@@ -87,11 +88,8 @@ STRIPPED_RED = {
 # in a loop, a root handed to a tool — so the scan cannot hold them; reviewed
 # by hand, and moved like the rest (review of #128). A deliberate case stays.
 UNSCANNABLE = {
-    "tests/test_model_profile.py": "links every top-level entry of the checkout and copies routing/: reads routing/profiles.json",
-    "tests/test_routing.py": "copies the checkout's routing/: reads routing/profiles.json and routing/policies/",
     "tests/test_roots_readers.py": "two cases on purpose: lint over a copy of the operator's data prints what it prints without one, "
                                    "and lint reads the role files an engine lacks from the operator (the checkout)",
-    "tests/test_types.py": "the committed identities/keys/lineage.json holds only LineageEntry values: a fact of the operator's data",
 }
 ALLOWED = dict(DELIBERATE)
 
