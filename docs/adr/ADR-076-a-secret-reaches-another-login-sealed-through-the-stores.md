@@ -1,0 +1,256 @@
+# ADR-076 — A secret reaches another login sealed to its key, through the stores, never in a message
+
+**Date:** 2027-01-01
+**Status:** Proposed
+**Decision Makers:** the owner; drafted by fabric-coordinator
+**Scope:** how a secret one login holds or mints reaches another login's own store: the seal and relay verbs of `tools/fabric/secretstore/`, the handoff record a GZCoord message carries, the grant ledger and its expiry sweep, and where the policy of who may grant what is written; not which role may grant at which provider, which is the operator's
+**Pillar:** P1
+**Class:** engine
+
+## 1. Context and Problem
+
+A secret has one way into a login's store that is not the login itself:
+its parent's `store put`, encrypted to the login's committed key (ADR-038,
+A 2026-10-15). Every login in the fleet is a direct child of the root
+account (36 of 36 in `identities/keys/lineage.json`, read 2027-01-01),
+and only an agent and its parent may commit to a store, each commit
+signed and verified before it is applied (ADR-042 §5 rules 1–2). No path
+exists for a value one working login produces to reach another's store.
+
+Two independent cases need one:
+
+- **architect-cto grants edge access** (REQUEST 01a2a853, 2026-12-24).
+  It holds an account-level token at the edge provider that may edit and
+  create the account's tokens (an edit verified 2026-12-24, a create
+  never tried). It is to grant a role a narrower token when it judges
+  the need inside that role's job. The trigger: edge-hosting could apply
+  a cache rule only after the owner widened its credential by hand, and
+  edge-hosting's next token is to go through this path.
+- **edge-hosting mints access service tokens** for other logins (INFO
+  01a2b371, 2026-12-26): a client id and a secret the provider shows
+  once, for two other roles' logins. It holds creation until a path
+  exists.
+
+The request proposed that the value travel in a GZCoord message to the
+one grantee, encrypted to that login's key. It observed why the
+transport alone is not enough: the inbox watch prints a delivered body
+into the session, and the journal replays a message by its id, so a
+clear value would sit in the grantee's transcript and at rest.
+
+Measured 2027-01-01: a login that has the operator clone encrypts to
+another login's committed key `identities/keys/<id>.asc` with
+`gpg --recipient-file` in an empty keyring, with no import, and the
+result names only that key's encryption subkey. A sender can seal; what
+it cannot do is write the recipient's store. Nor can its own store hold
+the seal today: a verified store admits only the paths
+`_STORE_PATH_RE` (`tools/fabric/secretstore/trust.py`) lists, every
+`env/` entry is decrypted by its own agent, and no cycle of the parent
+refreshes its children's mirrors; each piece below that needs one says
+it is new.
+
+## 2. Decision
+
+A secret reaches another login's store sealed to that login's committed
+key, in the process that produced it, and travels only through the two
+stores and their common parent:
+
+1. **Seal.** The sender's command encrypts the value to the recipient's
+   committed key in the process that minted or read it, and writes the
+   ciphertext into the sender's *own* store, under `outbox/`, in a
+   commit signed and pushed as any of its own.
+2. **Relay.** The parent, which already mirrors and may write every
+   child's store, copies that ciphertext byte for byte from the sender's
+   mirror into the recipient's, after checking that it is sealed to the
+   recipient's key alone and that the operator's grant policy allows
+   that sender this recipient and this entry name; the parent never
+   decrypts and cannot. The relay, not the sender's command, is where
+   the policy holds, since a sender's command is the one part a
+   compromised sender can skip.
+3. **Take.** The recipient's next `fabric-secrets sync` applies the
+   parent's signed commit as it applies every `put` today; no new
+   command is needed on the recipient's side.
+
+The GZCoord message carries the handoff's record, never the value and
+never its ciphertext: SPEC §17 keeps no exception.
+
+Which role may grant what, at which provider and for which project, is
+the operator's policy, not this record's. The engine reads it, and the
+first entry, architect-cto at the edge provider for gzapp, is written
+there.
+
+## 3. Alternatives Considered
+
+- **The value in a direct message, encrypted to the grantee** (the
+  request's point 2). Rejected, with the owner's agreement
+  (INFO 01a2a85a): a protocol exception for a well-formed block is the
+  precedent every later shortcut would cite, and the ciphertext would
+  still sit in a transcript and in the journal, at rest, for as long as
+  the grantee's key lives.
+- **The sender writes the recipient's store.** Rejected: ADR-042 admits
+  only an agent's and its parent's keys as writers, and a second writer
+  per store would make every store's writer set as wide as the fleet.
+  Giving each login write access to another's store repository would
+  also give it read access, against "only that login can read" (ADR-038).
+- **A hostexec drop into the grantee's account.** Rejected: hostexec is
+  the host operator's tool, run through sudo locally or over ssh as the
+  target host's operator (`runtime/hostexec/README.md`), not a working
+  login's; a drop would put an operator with root over the recipient's
+  home in every grant's path, and an operation on accounts is a signed
+  control-plane action, not a hostexec call (ADR-009). The store remotes
+  are cross-host by construction and need no operator.
+- **A shared drop repository or directory for sealed blobs.** Rejected:
+  a second place ciphertext lives at rest, readable by more than its
+  recipient, with its own access and cleanup to keep.
+- **The parent as the sender.** The parent minting on request, as
+  `assign` does for Claude accounts, was not taken: the minting
+  credential stays with the role that judges the need, and the parent
+  only carries bytes it cannot read.
+
+## 4. Rationale
+
+The committed key, the signed store commit, the parent's mirror and its
+`put`, and the recipient's verified sync exist and are verified today.
+New are the outbox paths a store admits, the relay with its cycle, and
+two checks the parent can make without reading the value: the
+ciphertext's only public-key packet names the recipient's committed
+encryption subkey, and the operator's policy allows the sender, the
+recipient and the name. ADR-042 rule 2 keeps its letter and its intent:
+the parent remains the only second writer, and it writes a sibling's
+bytes only where the policy says it may. No value, sealed or clear,
+reaches any session, message or journal; the only copies are ciphertext
+in the two stores' histories, readable by the recipient's key alone.
+The cost is latency, one push, one relay and one sync, and a dependency
+on the parent's control agent being up, which a handoff shows by staying
+undelivered, never by going somewhere else.
+
+## 5. Binding Rules
+
+1. **Seal in the producing process.** A command that hands a secret to
+   another login obtains the value (by minting it at a provider, or from
+   the sender's own store) and encrypts it in the same process to the
+   recipient's committed key, read from the operator repository at its
+   `origin/main` as `put` reads it. The value is never printed, logged,
+   passed as an argument, written in clear to a file, or put in a
+   message. A failure after a mint and before the seal is pushed revokes
+   the minted token at the provider, and the command says which, by name.
+2. **The outbox.** The ciphertext is written as
+   `outbox/<handoff-id>/<NAME>.gpg` in the sender's own store, signed by
+   the sender's key and pushed; `<handoff-id>` is a UUIDv7 the command
+   mints and `<NAME>` the entry name the recipient will hold, under the
+   store's name rule. Beside it, in clear, `outbox/<handoff-id>.json`
+   holds the handoff's record: recipient login and agent id, `<NAME>`,
+   scope, expiry, reason, the message id of the request it answers. The
+   store's path set (`_STORE_PATH_RE`) admits these two forms and
+   `grants/<handoff-id>.json` (rule 6), and nothing that reads `env/`
+   reads them: a sender's sync, `names` and `values` never try to
+   decrypt its outbox, which it cannot.
+3. **The relay.** `fabric-secrets store relay` runs in the parent, on a
+   cycle of its control agent that is new with this record and that
+   first refreshes, verified, the mirror of every child with an outbox.
+   For each handoff it checks, and refuses on any failure, leaving the
+   handoff in the outbox and reported by `fabric-secrets status` on the
+   parent and by `fabric-ctl keys`:
+   - the ciphertext has exactly one public-key encrypted session packet,
+     whose key id is the encryption subkey of the recipient's committed
+     key, and the recipient's store is encrypted to that same key (the
+     check `put` makes);
+   - the operator's grant policy names the sender's role for this
+     recipient's role and for `<NAME>`; a name the policy does not list
+     is refused, whatever the record says;
+   - `<NAME>` is absent from the recipient's store, or was put there by
+     an earlier relay from the same sender, as the parent's own ledger of
+     relays records; a name another writer holds is never replaced.
+   It then writes the bytes unchanged as `env/<NAME>.gpg` in the
+   recipient's mirror in a commit signed by the parent, records the
+   relay in its own store, and removes the two outbox files from the
+   sender's mirror in another commit. The root's own handoffs, as sender
+   or recipient, use its own store where a child would use a mirror.
+4. **The take is the sync.** The recipient's `fabric-secrets sync`
+   applies the relayed commit under ADR-042; `fabric-secrets store names`
+   lists it by name. No command on the recipient's side reads a handoff
+   out of a message.
+5. **The record in a message.** The sender sends one GZCoord `INFO`
+   `TO` the recipient's address, never `TO-ROLE` and never a broadcast,
+   whose body names the handoff id, `<NAME>`, the scope, the expiry, the
+   reason and, in `IN-REPLY-TO`, the request it answers. It carries no
+   value and no ciphertext. The message is the visible record; the
+   outbox record is what the sweep reads.
+6. **Two grant forms.** A grant either *mints new*, which is a handoff
+   under rules 1–5, or *widens in place*, editing at the provider a token
+   the recipient already holds: no value moves and no handoff is made,
+   but the sender's store keeps the same record under
+   `grants/<handoff-id>.json` and sends the same message. A provider
+   token that can carry an expiry is minted with it.
+7. **The way back.** A widening has no expiry of its own at the
+   provider. The grant command's `sweep` verb narrows every widening and
+   revokes every minted token whose recorded expiry has passed, then
+   marks its record closed; the granter runs it before each new grant.
+   What holds it is the relay: on each cycle it reads the clear records
+   in every mirror and reports, by `fabric-secrets status` and
+   `fabric-ctl keys`, each grant past its expiry and not closed, until
+   it is.
+8. **Who may grant what is the operator's.** The grant policy is an
+   operator file: for each entry a granter role, a provider, a project,
+   the recipient roles and the entry names they may receive. The relay
+   enforces it (rule 3) and the grant command refuses early under it. A
+   minting credential lives only in its granter's own store. Which
+   roles' jobs may receive a grant in a project is also that project's
+   own rule, in its records.
+9. **The guard.** The relay's checks are the enforcement, and the suite
+   has a case for each refusal: a ciphertext sealed to another key, to
+   two keys, or to the sender's own; a recipient store on another key
+   than the committed one; a sender, recipient or name the policy does
+   not list; a name another writer holds; a replacement of a name an
+   earlier relay from another sender put. Two more: a relay that never
+   holds a decrypted byte (a fake gpg that fails on any decrypt), and a
+   seal command that writes nothing of the value anywhere (a fake
+   provider whose value is a marker the test looks for in every stream
+   and file the command touched). The store verifier's case admits the
+   new outbox and grant paths and still refuses every other.
+
+## 6. Consequences
+
+A role with a minting credential can give another login a narrower one
+without the owner's hands and without the value passing through any
+session, including its own and the parent's. The parent's control agent
+becomes a carrier of sealed bytes: while it is down, a handoff waits in
+the outbox, visible. The two stores' histories keep ciphertext of values
+that may have expired; a compromised recipient key exposes them, which
+is why rule 7 revokes at expiry rather than relying on the entry's
+removal. The operator's auto-mode policy gets one entry naming only the
+committed grant command, not any script, so a granter's session is not
+refused for doing what this record allows (the refusal INFO 01a2ac71
+reports).
+
+## 7. Future Evolution
+
+A second provider with a minting credential is a new operator policy
+entry, not a new record. A login whose parent is not the common parent
+of sender and recipient (a deeper lineage) reopens rule 3: the relay
+would run in the nearest common ancestor. If the grammar ever gains an
+automated transport, nothing here changes: the message still carries
+only the record.
+
+## 8. Decision Status
+
+Proposed. The owner agreed that no value travels in a message, not
+even encrypted (INFO 01a2a85a); the record waits on the owner's acceptance
+of the seal, relay and take path and of rules 1–9. After acceptance:
+python-dev builds the seal, relay and sweep verbs, the relay cycle and the
+store's new paths under this record's contract, the path set reviewed as
+the security boundary it is; fabric-coordinator writes the operator's
+grant policy file, its first entry and the auto-mode entry;
+architect-cto writes gzapp's sentence on which roles may receive an
+edge grant. The first real grant, edge-hosting's
+read-only token, is the live check of the mint and of the relay, written
+to the operator's `docs/live-checks/`.
+
+## References
+
+- ADR-038 — each login's own store; the parent's `put`.
+- ADR-042 — store commits signed by their writer and verified.
+- ADR-009 — operations are signed control-plane actions, not hostexec loops.
+- `communication/gzcoord/protocol/SPEC.md` §17 — never a secret value.
+- `tools/fabric/secretstore/mirrors.py` — `put`, `refresh_mirror`, `resolve`.
+- `tools/fabric/secretstore/accounts.py` — `assign`, the parent writing a child's entry.
+- GZCoord: REQUEST 01a2a853, REPLY 01a2a855, INFO 01a2a855-518a, INFO 01a2a85a, INFO 01a2a85f, REPLY 01a2cfc2-e388 (architect-cto-01); INFO 01a2b371, INFO 01a2ac71 (operator-fabric-h2).

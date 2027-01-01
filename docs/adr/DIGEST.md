@@ -2069,3 +2069,18 @@ its record disagree, the record wins. Look it up, never read it whole:
   held and no longer holds is held, its memory recorded obsolete;
   `merge_target` is the escape (§5 rule 7).
 - Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.
+
+### ADR-076 — A secret reaches another login sealed to its key, through the stores, never in a message (Proposed)
+
+- A sender seals a value to the recipient's committed key in the process
+  that minted it, into its own store's `outbox/`; never printed, never a
+  file in clear; a failed seal after a mint revokes it (§5 rules 1–2).
+- The parent relays the ciphertext byte for byte into the recipient's
+  store after checking it is sealed to that key alone and that the
+  operator's grant policy allows sender, recipient and name; never over
+  another writer's entry; the recipient's sync is the take (§5 rules 3–4).
+- The GZCoord `INFO` `TO` the recipient carries the record only: id,
+  name, scope, expiry, reason; never value or ciphertext (§5 rule 5).
+- Mint new or widen in place; `sweep` narrows and revokes at expiry;
+  who may grant what is the operator's policy (§5 rules 6–8).
+- Keywords: grant, handoff, seal, relay, outbox, edge token, minting token, delegate access, secret to another login, sweep, expiry, architect-cto.
