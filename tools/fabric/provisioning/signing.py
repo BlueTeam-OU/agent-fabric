@@ -2,9 +2,9 @@
 account's keyring (carried from tools/fabric/new_agent.py): exported by this
 login's gpg, imported by the account's on a pipe, never a file; the passphrase
 is pinentry's, never read, echoed or passed here. With a person at this
-terminal pinentry asks; without one the carry runs only while this login's
-gpg-agent already holds the key's passphrase (ADR-057 §5 rule 11), and a cold
-cache stops it, naming the one line the owner runs at a terminal. move_agent
+terminal pinentry asks; without one the carry runs only for a key stored
+without a passphrase (ADR-057 §5 rule 11), and a protected key stops it,
+naming the one line the owner runs at a terminal. move_agent
 step 2b carries the same key by the same import_key, and never a second exporter."""
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ import re
 import subprocess
 import sys
 import tempfile
-import json
 
+from guards import signing_policy
 from provisioning import config as cfg
 from provisioning.bounded import run_bounded, stop_tree
 from provisioning.new_agent_args import say
@@ -28,7 +28,6 @@ SIGN_TEST = ('t="$(tty)" || t=""; printf "%s\\n" "new-agent: a test signature" '
              '| GPG_TTY="$t" gpg --batch --local-user "$1" --detach-sign >/dev/null')
 
 
-FINGERPRINT = re.compile(r"[0-9A-F]{40,64}")
 TERM_VALUE = re.compile(r"[A-Za-z0-9._+-]{1,64}")
 
 
@@ -74,23 +73,14 @@ def ask(cmd: list[str], *, stdin=subprocess.DEVNULL, data: bytes | None = None, 
 
 
 def policy_key(policy_path: str) -> tuple[str, str]:
-    """(fingerprint, "") the policy's `default.key`; ("", "") when it names none; ("", why) when the file cannot be
-    read or the value is not a fingerprint. A bad policy is a refusal, never "no key": unknown stays unknown."""
+    """(fingerprint, "") the policy's `default.key`; ("", "") when it names none; ("", why) when the file is absent or fails the
+    project's one reader (guards/signing_policy.py: the shape and the 40-hex fingerprint it checks). A bad or missing policy is
+    a refusal, never "no key": a fleet that signs has one, and unknown stays unknown."""
     try:
-        with open(policy_path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError) as exc:
-        return "", f"{policy_path}: {exc}"
-    default = doc.get("default") if isinstance(doc, dict) else None
-    if not isinstance(default, dict):
-        return "", f"{policy_path} has no `default` mapping"
-    key = default.get("key")
-    if key is None:
-        return "", ""
-    if not isinstance(key, str) or not FINGERPRINT.fullmatch(key):
-        return "", f"{policy_path}: `default.key` is not a full fingerprint"
-    return key, ""
-
+        doc = signing_policy.load(policy_path, required=True)
+    except signing_policy.PolicyError as exc:
+        return "", str(exc)
+    return doc["default"].get("key") or "", ""
 
 
 def keygrips(fpr: str, gpg: str = "gpg") -> tuple[list[str], str]:
@@ -110,10 +100,11 @@ def keygrips(fpr: str, gpg: str = "gpg") -> tuple[list[str], str]:
     return grips, "" if grips else f"this keyring lists no keygrip with a secret part for {fpr[-16:]}"
 
 
-def cache_cold(fpr: str, *, gpg: str = "gpg", agent: str = "gpg-connect-agent") -> str:
-    """"" when gpg-agent needs no passphrase to use every secret part of `fpr` — each keygrip cached (`keyinfo
-    --list`: the cached column is 1 on gpg 2.4, and a key with no passphrase reads clear), else why it does not.
-    A keygrip the agent does not list, or an agent that does not answer, is cold: unknown is not warm."""
+def needs_passphrase(fpr: str, *, gpg: str = "gpg", agent: str = "gpg-connect-agent") -> str:
+    """"" when every secret part of `fpr` is stored without a passphrase, else why not. Read from gpg-agent's `keyinfo --list`,
+    the protection column (`C` clear, `P` protected): never the cached column, which says only that a passphrase was typed
+    lately and which the secret-key export does not consult (gpg 2.4.9, measured). A keygrip the agent does not list, a
+    column that is anything but `C`, and an agent that does not answer all count as protected: unknown is not clear."""
     grips, why = keygrips(fpr, gpg)
     if not grips:
         return why
@@ -121,21 +112,13 @@ def cache_cold(fpr: str, *, gpg: str = "gpg", agent: str = "gpg-connect-agent") 
     lines = out.splitlines()
     if rc != 0 or not lines or not lines[-1].startswith("OK"):
         return f"gpg-agent did not answer keyinfo --list ({out.strip().splitlines()[-1] if out.strip() else 'no output'})"
-    state: dict[str, tuple[str, str]] = {}
+    protection: dict[str, str] = {}
     for line in lines:
         f = line.split()
         if len(f) >= 8 and f[0] == "S" and f[1] == "KEYINFO":
-            state[f[2]] = (f[6], f[7])
-    cold = [g[:8] for g in grips if g not in state or not (state[g][0] in ("1", "C") or state[g][1] == "C")]
-    return f"gpg-agent holds no passphrase for keygrip(s) {', '.join(cold)}" if cold else ""
-
-
-def warm_line(fpr: str) -> str:
-    """The one line the owner runs at a terminal: each use asks pinentry once and leaves the passphrase in the
-    agent for every secret part the carry exports (a signature for the primary, a decryption for the
-    encryption subkey)."""
-    return (f"echo warm | gpg --local-user {fpr} --clearsign >/dev/null && "
-            f"echo warm | gpg --trust-model always -r {fpr} --encrypt | gpg --decrypt >/dev/null")
+            protection[f[2]] = f[7]
+    held = [g[:8] for g in grips if protection.get(g) != "C"]
+    return f"keygrip(s) {', '.join(held)} of the key are stored with a passphrase (or unknown to gpg-agent)" if held else ""
 
 
 def account_holds(login: str, host: str, fpr: str) -> bool:
@@ -157,19 +140,19 @@ def signing_fpr() -> tuple[str, str]:
     return fpr, ""
 
 
-def cache_warm() -> bool:
-    """Whether step 11 can run with no terminal: the key this login signs with has every passphrase cached."""
+def key_unprotected() -> bool:
+    """Whether step 11 can run with no terminal: the key this login signs with is stored without a passphrase."""
     fpr, _ = signing_fpr()
-    return bool(fpr) and not cache_cold(fpr)
+    return bool(fpr) and not needs_passphrase(fpr)
 
 
 def signing_key(login: str, host: str, *, via: str = "") -> int:
     """11. The fleet's signing key into the account's keyring: exported by
     this login's gpg and imported by the account's on a pipe, never a file;
     the passphrase is pinentry's (GPG_TTY names this terminal for it), never
-    read, echoed or passed here. With no terminal the carry runs only while
-    this login's gpg-agent holds every passphrase of the key (ADR-057 §5 rule
-    11); a cold cache fails the step, naming the owner's one line. Its
+    read, echoed or passed here. With no terminal the carry runs only for a
+    key stored without a passphrase (ADR-057 §5 rule 11); a protected key
+    fails the step, naming the owner's one terminal line. Its
     ownertrust set, then proved by a signature made as the account and
     `fabric-sign ready openpgp` as it — on every run: a key already there skips
     only the import, so a re-run repairs an ownertrust an earlier run did not
@@ -178,11 +161,9 @@ def signing_key(login: str, host: str, *, via: str = "") -> int:
     step alone exits 1."""
     terminal = on_tty()
 
-    def failed(why: str, line: str = "") -> int:
+    def failed(why: str) -> int:
         say(f"11. the signing key: FAILED — {why}")
-        if line:
-            say(f"    the owner warms gpg-agent with one line, at a terminal: {line}")
-        say(f"    once that is fixed, step 11 alone, in a terminal: {SIGNING_KEY_ONLY.format(login=login)}")
+        say(f"    the owner's one line, at a terminal (pinentry asks the passphrase there): {SIGNING_KEY_ONLY.format(login=login)}")
         say("    or by hand, as this login, in a terminal (the key has a passphrase):")
         for text in signing_key_lines(login, via):
             print(f"new-agent: {text}", file=sys.stderr)
@@ -198,9 +179,9 @@ def signing_key(login: str, host: str, *, via: str = "") -> int:
         say(f"11. the signing key {fpr[-16:]}: already in {login}'s keyring; its ownertrust and a test signature follow")
     else:
         if not terminal:
-            cold = cache_cold(fpr)
-            if cold:
-                return failed(f"no terminal, and the passphrase is not cached: {cold}", warm_line(fpr))
+            held = needs_passphrase(fpr)
+            if held:
+                return failed(f"no terminal, and the key is not stored without a passphrase: {held}")
         why = import_key(login, fpr, as_account, terminal=terminal)
         if why:
             return failed(why)

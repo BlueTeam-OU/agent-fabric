@@ -70,9 +70,9 @@ imports it: this login's gpg exports the key its git config signs with
 and the account's gpg imports it on a pipe — the passphrase is asked by
 gpg's own pinentry, never read, echoed or passed here — its ownertrust is
 set, and a test signature and `fabric-sign ready openpgp` as the account
-prove it. With no terminal the step runs while gpg-agent holds the passphrase;
-with the cache cold it stops, naming the owner's one line, and the run ends
-with exit 3 (the account cannot sign yet). With --no-signing-key, the closing
+prove it. With no terminal the step runs only for a key stored without a passphrase
+(gpg-agent's protection column, never its cache); a protected key stops it,
+naming the owner's one terminal line, and the run ends with exit 3 (the account cannot sign yet). With --no-signing-key, the closing
 prints the two lines a person runs.
 A human never gets it (ADR-044 rule 3).
 
@@ -156,7 +156,7 @@ from provisioning.carrier_step import OPEN_EXIT  # noqa: E402
 from provisioning.new_agent_args import HELP, Exit, die, parse, parse_signing_key_only, say  # noqa: E402
 from provisioning.github_signing_key import scope_notice  # noqa: E402
 from provisioning.verify import SIGNING_KEY_ONLY  # noqa: E402
-from provisioning.signing import account_holds, cache_warm, on_tty, signing_fpr, signing_key, warm_line  # noqa: E402
+from provisioning.signing import account_holds, key_unprotected, on_tty, signing_fpr, signing_key  # noqa: E402
 from provisioning.steps import Steps  # noqa: E402
 from provisioning import surname as persona_surname  # noqa: E402
 from provisioning.store_step import HUMAN_SHARED, claude_template, login_kind, secrets_step  # noqa: E402
@@ -304,9 +304,9 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
             "account reports drift until it is there)")
     dry_arg = ["--dry-run"] if dry else []
     who = ["--human"] if human else [role]
-    # Step 11 needs a person at a terminal (pinentry asks there) or a gpg-agent that already holds the
-    # key's passphrase (ADR-057 §5 rule 11).
-    signing_next = not human and not o["no-signing-key"] and (on_terminal() or cache_warm())
+    # Step 11 needs a person at a terminal (pinentry asks there) or a key stored without a passphrase
+    # (ADR-057 §5 rule 11).
+    signing_next = not human and not o["no-signing-key"] and (on_terminal() or key_unprotected())
 
     # ---- 0-4 on the host ---------------------------------------------------
     claude = ["--claude", o["claude"]] if o["claude"] else []
@@ -357,24 +357,22 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
     if not human:
         register_signing_key(s, login, dry)
 
-    # ---- 11. the signing key, at a terminal or from a warm gpg-agent --------
+    # ---- 11. the signing key, at a terminal or for an unprotected key --------
     if dry and signing_next:
         say(f"would: 11. export this login's signing key and import it as {login} (gpg's pinentry asks its "
-            "passphrase at a terminal; with none, gpg-agent must already hold it), set its ownertrust, sign once "
+            "passphrase at a terminal; with none, the key must be stored without one), set its ownertrust, sign once "
             "as it, and run fabric-sign ready openpgp as it")
     elif signing_next:
         rc = signing_key(login, host, via=host if host != local_host else "")
         return rc or (OPEN_EXIT if left_open else 0)
     elif not human and not dry and not o["no-signing-key"]:
-        # No terminal and a cold cache (ADR-057 §5 rule 11): the run is not finished silently. An account that
+        # No terminal and a protected key (ADR-057 §5 rule 11): the run is not finished silently. An account that
         # already holds the key can sign, so only one that lacks it opens the exit.
         fpr, why = signing_fpr()
         if not fpr or not account_holds(login, host, fpr):
-            say(f"11. the signing key: NOT carried — no terminal, and gpg-agent does not hold its passphrase"
+            say(f"11. the signing key: NOT carried — no terminal, and the key is protected by a passphrase"
                 + (f" ({why})" if why else "") + f"; {login} cannot sign commits until it is")
-            if fpr:
-                say(f"    the owner warms gpg-agent with one line, at a terminal: {warm_line(fpr)}")
-            say(f"    then step 11 alone: {SIGNING_KEY_ONLY.format(login=login)}")
+            say(f"    the owner's one line, at a terminal: {SIGNING_KEY_ONLY.format(login=login)}")
             return OPEN_EXIT
     return OPEN_EXIT if left_open else 0
 
@@ -402,8 +400,8 @@ def claim_surname(login: str, surname: str | None, dry: bool) -> None:
 def signing_key_only(login: str) -> int:
     """`--signing-key-only <login>`: step 11 and nothing else, for an account that exists — when new-agent ran
     without a terminal, with --no-signing-key, or its step 11 failed, only printed lines were left (2026-10-15).
-    Runs at a terminal, or with none while gpg-agent holds the key's passphrase (ADR-057 §5 rule 11; with the cache cold
-    the step itself fails, naming the owner's line); refused for a human (ADR-044 rule 3).
+    Runs at a terminal, or with none for a key stored without a passphrase (ADR-057 §5 rule 11; a protected key
+    makes the step itself fail, naming the owner's line); refused for a human (ADR-044 rule 3).
     The host is the registry's placement, else this host, as for the run that made the account."""
     hosts_path = roots.hosts_registry()
     reg = hosts_registry(hosts_path)

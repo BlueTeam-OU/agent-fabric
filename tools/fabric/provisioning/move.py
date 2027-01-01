@@ -332,7 +332,7 @@ class Move:
 
     def shared_ready(self) -> list[str]:
         """ADR-057 §5 rule 11, refused first: the coordinator's keyring must hold the shared key's secret, and the carry must be
-        able to run without a person (every keygrip cached in gpg-agent) or with one (a terminal for pinentry). Nothing is asked of
+        able to run without a person (every keygrip stored without a passphrase: gpg-agent's protection column) or with one (a terminal for pinentry). Nothing is asked of
         either when the account on the target already holds the key: no export will happen."""
         if not self.e.policy_path:
             return []
@@ -353,10 +353,10 @@ class Move:
             return [f"the shared signing key {key[-16:]} cannot be carried to {self.target}: {why}"]
         if self.e.terminal():
             return []
-        cold = signing.cache_cold(key, gpg=self.e.gpg, agent=self.e.agent)
-        if cold:
+        held = signing.needs_passphrase(key, gpg=self.e.gpg, agent=self.e.agent)
+        if held:
             return [f"the shared signing key {key[-16:]} must be carried to {self.login} on {self.target}, and there is no terminal for "
-                    f"pinentry and {cold}; the owner warms gpg-agent with one line, at a terminal: {signing.warm_line(key)}"]
+                    f"pinentry and {held}; the owner's one line, at a terminal: python3 tools/fabric/move_agent.py {self.login} --to {self.target}"]
         return []
 
     def source_ready(self) -> list[str]:
@@ -588,9 +588,17 @@ class Move:
         trust = self.hx.run(self.target, ["gpg", "--batch", "--import-ownertrust"], login=self.login, stdin=f"{key}:6:\n".encode())
         if not trust.ok:
             raise Refused(f"the shared signing key's ownertrust as {self.login} on {self.target}: {trust.why()}")
-        ready = self.hx.run(self.target, [cfg.ACCOUNT_SIGN, "ready", "openpgp", key], login=self.login, timeout=300)
-        if not ready.ok:
-            raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp): {ready.why()}")
+        # The key keeps its passphrase in the account, so proving it may need pinentry: with a person at this terminal the proof runs
+        # on the terminal (as step 11's test signature does); with none it is captured, and a passphrase it cannot ask is the refusal.
+        ready_cmd = [cfg.ACCOUNT_SIGN, "ready", "openpgp", key]
+        if self.e.terminal():
+            rc = self.hx.through(self.target, ready_cmd, login=self.login, timeout=300, tty=True)
+            if rc != 0:
+                raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp exit {rc}, above)")
+        else:
+            ready = self.hx.run(self.target, ready_cmd, login=self.login, timeout=300)
+            if not ready.ok:
+                raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp): {ready.why()}")
         self.say(f"2b. the shared signing key {key[-16:]} is in {self.login}'s keyring on {self.target}, trusted, and fabric-sign ready passes there")
 
     # ---- 3. the store -----------------------------------------------------------------------------------------------------

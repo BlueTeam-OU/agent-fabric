@@ -61,8 +61,9 @@ def shared_listing(*, stub: bool = False) -> str:
     return colon("sec", SHARED, "scESC", tok) + f"grp:::::::::{GRIPS[0]}:\n" + colon("ssb", "F" * 40, "e", tok) + f"grp:::::::::{GRIPS[1]}:\n"
 
 
-def agent_keyinfo(cached: tuple[bool, bool] = (True, True), protection: str = "P") -> str:
-    return "".join(f"S KEYINFO {g} D - - {'1' if c else '-'} {protection} - - -\n" for g, c in zip(GRIPS, cached)) + "OK\n"
+def agent_keyinfo(protection: tuple[str, str] = ("C", "C"), cached: tuple[bool, bool] = (False, False)) -> str:
+    """gpg-agent's `keyinfo --list` for the two keygrips: field 5 is the cached flag, field 6 the protection (C clear, P protected)."""
+    return "".join(f"S KEYINFO {g} D - - {'1' if c else '-'} {pr} - - -\n" for g, pr, c in zip(GRIPS, protection, cached)) + "OK\n"
 
 
 def listing(secret: bool, *, drop: str = "", stub: str = "", extra: str = "", revoked: str = "") -> str:
@@ -91,12 +92,14 @@ def save(): json.dump(w, open(os.path.join(state, "world.json"), "w"))
 if argv[:1] == ["--resolve"]:
     sys.exit(0 if argv[1] in w["resolvable"] else 2)
 host, rest = argv[0], argv[1:]
+tty = rest[0] == "--tty"
+if tty: rest = rest[1:]
 login = None
 if rest[0] == "--as": login, rest = rest[1], rest[2:]
 assert rest[0] == "--", argv
 cmd = rest[1:]
 with open(os.path.join(state, "calls.log"), "a") as fh:
-    fh.write(json.dumps({"host": host, "as": login, "argv": cmd}) + "\n")
+    fh.write(json.dumps({"host": host, "as": login, "argv": cmd, "tty": tty}) + "\n")
 def out(s="", rc=0): sys.stdout.write(s); sys.exit(rc)
 def err(s, rc): sys.stderr.write(s + "\n"); sys.exit(rc)
 if cmd[0] in w.get("fail", {}).get(host, {}) or " ".join(cmd[:2]) in w.get("fail", {}).get(host, {}):
@@ -406,48 +409,60 @@ def main() -> int:
     check("the shared key is never asked of the source's account: its export is not a host call", not any(c["argv"][:1] == ["gpg"] and "--export-secret-keys" in c["argv"] and SHARED in c["argv"] for c in calls))
 
     lab2 = fresh(accounts=[SRC, DST], shared_has={SRC: True, DST: True})
-    lab2.write(lab2.agent_out, agent_keyinfo((False, False)), 0o644)
+    lab2.write(lab2.agent_out, agent_keyinfo(("P", "P")), 0o644)
     rc2b, said2b = lab2.move()
     calls2b = lab2.calls()
-    check("already on the target: no export, no import of the shared key, and the cache is not even asked; ownertrust and ready still run",
+    check("already on the target: no export, no import of the shared key, and the protection is not even asked; ownertrust and ready still run",
           rc2b == 0 and not os.path.exists(os.path.join(lab2.state, "dest", DST + ".shared")) and "already in" in said2b and "the shared signing key" in said2b
           and any(c["argv"][0].endswith("fabric-sign") for c in calls2b), (rc2b, said2b))
 
+    owner_line = f"python3 tools/fabric/move_agent.py {LOGIN} --to {DST}"
+    for label, answer in (("one keygrip protected", agent_keyinfo(("C", "P"))), ("the other keygrip protected", agent_keyinfo(("P", "C"))),
+                          ("both protected", agent_keyinfo(("P", "P"))),
+                          ("protected but cached (the reading of `1 P` as usable that this replaces)", agent_keyinfo(("P", "P"), (True, True))),
+                          ("protected, one cached, one not", agent_keyinfo(("P", "C"), (True, False)))):
+        lab2 = fresh()
+        lab2.write(lab2.agent_out, answer, 0o644)
+        rc2b, said2b = lab2.move()
+        check(f"{label}, no terminal: refused before any account is made, naming the owner's terminal line",
+              rc2b == 1 and "no terminal for pinentry" in said2b and owner_line in said2b and "stored with a passphrase" in said2b
+              and not any(c["argv"][1:2] == ["prepare"] for c in lab2.calls()) and mutating(lab2.calls()) == [], said2b)
     lab2 = fresh()
-    lab2.write(lab2.agent_out, agent_keyinfo((True, False)), 0o644)
+    lab2.write(lab2.agent_out, agent_keyinfo(("C", "P")), 0o644)
     rc2b, said2b = lab2.move()
-    check("a cold cache (one keygrip uncached) with no terminal is refused before any account is made, naming the owner's line",
-          rc2b == 1 and "no terminal for pinentry" in said2b and f"echo warm | gpg --local-user {SHARED} --clearsign" in said2b
-          and GRIPS[1][:8] in said2b and GRIPS[0][:8] not in said2b.split("keygrip(s)")[1].split(";")[0] and mutating(lab2.calls()) == [], said2b)
+    check("…and only the protected keygrip is named", GRIPS[1][:8] in said2b and GRIPS[0][:8] not in said2b.split("keygrip(s)")[1].split(" of the key")[0], said2b)
     lab2 = fresh()
     lab2.write(lab2.agent_out, "OK\n", 0o644)
     rc2b, said2b = lab2.move()
-    check("a keygrip the agent does not list is cold, not warm", rc2b == 1 and "holds no passphrase for keygrip(s)" in said2b and mutating(lab2.calls()) == [], said2b)
+    check("a keygrip the agent does not list is not clear", rc2b == 1 and "stored with a passphrase (or unknown to gpg-agent)" in said2b and mutating(lab2.calls()) == [], said2b)
     lab2 = fresh()
-    lab2.write(lab2.agent_out, agent_keyinfo((False, False), protection="C"), 0o644)
+    lab2.write(lab2.agent_out, agent_keyinfo(("C", "C"), (False, False)), 0o644)
     rc2b, said2b = lab2.move()
-    check("a key with no passphrase (protection clear) needs no cache", rc2b == 0, said2b)
+    check("positive control: both keygrips clear, never cached, no terminal: carried (the cached column is not read)", rc2b == 0 and lab2.load()["shared_has"][DST], said2b)
     lab2 = fresh()
     lab2.write(lab2.agent_out, "ERR 67109139 Unknown IPC command\n", 0o644)
     rc2b, said2b = lab2.move()
-    check("an agent that does not answer keyinfo is cold: unknown is not warm", rc2b == 1 and "did not answer keyinfo" in said2b and mutating(lab2.calls()) == [], said2b)
+    check("an agent that does not answer keyinfo refuses: unknown is not clear", rc2b == 1 and "did not answer keyinfo" in said2b and mutating(lab2.calls()) == [], said2b)
     lab2 = fresh()
-    lab2.write(lab2.agent_out, agent_keyinfo((False, False)), 0o644)
+    lab2.write(lab2.agent_out, agent_keyinfo(("P", "P")), 0o644)
     lab2.terminal = True
     rc2b, said2b = lab2.move()
-    check("positive control: the same cold cache with a terminal present goes on (pinentry asks there), and carries", rc2b == 0 and lab2.load()["shared_has"][DST]
+    check("positive control: protected keygrips with a terminal present go on (pinentry asks there), and carry", rc2b == 0 and lab2.load()["shared_has"][DST]
           and "pinentry asks" in said2b, said2b)
     lab2 = fresh(); lab2.extra_env = {"FAKE_GPG_SECRET_RC": "2"}
     rc2b, said2b = lab2.move()
     check("the coordinator's keyring without the key's secret is refused first, before any account is made", rc2b == 1 and "cannot be carried" in said2b
           and "holds no secret key" in said2b and mutating(lab2.calls()) == [], said2b)
-    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"key": "not-a-fingerprint"}}), 0o644)
+    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp", "since": None, "key": "not-a-fingerprint"}}), 0o644)
     rc2b, said2b = lab2.move()
-    check("a policy whose key is no fingerprint is refused, not read as no key", rc2b == 1 and "not a full fingerprint" in said2b and mutating(lab2.calls()) == [], said2b)
+    check("a policy whose key is no fingerprint is refused, not read as no key", rc2b == 1 and "not a full uppercase 40-hex OpenPGP fingerprint" in said2b and mutating(lab2.calls()) == [], said2b)
     lab2 = fresh(); os.remove(lab2.policy)
     rc2b, said2b = lab2.move()
     check("an unreadable policy is refused, not read as no key", rc2b == 1 and "could not be read from the policy" in said2b and mutating(lab2.calls()) == [], said2b)
-    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp"}}), 0o644)
+    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp", "since": None, "key": "E" * 41}}), 0o644)
+    rc2b, said2b = lab2.move()
+    check("a 41-digit key is refused as the policy's one reader refuses it", rc2b == 1 and "40-hex" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp", "since": None}}), 0o644)
     rc2b, said2b = lab2.move()
     check("a policy that names no key carries none, and says so", rc2b == 0 and "the policy names none" in said2b and not lab2.load()["shared_has"][DST]
           and not any(c["argv"][0].endswith("fabric-sign") for c in lab2.calls()), said2b)
@@ -463,6 +478,15 @@ def main() -> int:
     rc2b, said2b = lab2.move()
     check("an import that fails is refused, naming the import side and the account", rc2b == 1 and f"the import as {LOGIN}: gpg: import failed (injected)" in said2b
           and not any(c["argv"][0].endswith("fabric-secrets") for c in lab2.calls()), said2b)
+    lab2 = fresh(); lab2.terminal = True
+    rc2b, said2b = lab2.move()
+    tty_calls = [c for c in lab2.calls() if c["argv"][0].endswith("fabric-sign")]
+    check("with a terminal, the account's ready runs through the person's terminal (hostexec --tty); without one it does not",
+          rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
+    lab2 = fresh(ready_rc=1, )
+    lab2.terminal = True
+    rc2b, said2b = lab2.move()
+    check("…a ready that fails on the terminal is the same refusal, exit 1, its status named", rc2b == 1 and f"{LOGIN} cannot sign on {DST}" in said2b and "exit 1, above" in said2b, said2b)
     lab2 = fresh(ready_rc=1)
     rc2b, said2b = lab2.move()
     check("a ready that fails after the carry is refused: the account cannot sign", rc2b == 1 and f"{LOGIN} cannot sign on {DST}" in said2b

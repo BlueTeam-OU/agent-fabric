@@ -64,15 +64,15 @@ identities/personas/surnames.json, for fabric-coordinator to commit with
 identities/keys/. The agent chooses its first name itself (rule 5).
 
 On a terminal, an agent's last step imports the fleet's signing key
-(gpg's pinentry asks its passphrase); with none it runs while gpg-agent
-already holds the passphrase, and with the cache cold it stops, naming
-the owner's one line, and the run exits 3. With --no-signing-key the
+(gpg's pinentry asks its passphrase); with none it runs only for a key
+stored without a passphrase, and a protected key stops it, naming the
+owner's one terminal line, and the run exits 3. With --no-signing-key the
 closing names the command that runs that step alone, later:
 
   python3 tools/fabric/new_agent.py --signing-key-only <login>
 
 step 11 and nothing else, for an account that exists, on the host the
-registry places it; refused for a human, and with no terminal and a cold gpg-agent. The
+registry places it; refused for a human, and with no terminal for a protected key. The
 two gpg lines a person runs by hand follow it as the fallback.
 
 The Claude account it starts on is a template in this login's store

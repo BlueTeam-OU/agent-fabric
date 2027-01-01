@@ -36,7 +36,8 @@ THE MOVE, in order (the plan's section 3.5; each step is idempotent, so a re-run
      secret: from the coordinator's own keyring, exported here and imported as the account on one pipe (provisioning/signing.py
      import_key, the exporter new-agent step 11 uses), ownertrust 6, then `fabric-sign ready openpgp` as the account there.
      Refused first (step 0): the coordinator's keyring lacks the secret, or there is no terminal and some keygrip of it is
-     not cached in gpg-agent (the refusal names the one line the owner runs at a terminal). A failed export, import or ready
+     protected by a passphrase (gpg-agent's keyinfo protection column; its cached column is never read). The refusal
+     names the one line the owner runs at a terminal. A failed export, import or ready
      is exit 1, the failing side named.
   3. the store, its key ids unchanged: git pack-objects on the source streamed into index-pack on the target, its remote and
      trust anchors the source's; then fabric-secrets sync there.
