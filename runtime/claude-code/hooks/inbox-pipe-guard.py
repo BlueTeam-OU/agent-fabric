@@ -131,9 +131,6 @@ COPROC_WORD = re.compile(rf"\b{COPROC}\b")
 # What the lexer takes off a word, so `co""proc` and `co\proc` are coproc to the cheap test that gates it. bash runs
 # neither as the reserved word (`coproc: command not found`): the lexer's reading refuses them closed.
 UNQUOTED = str.maketrans("", "", "\"'\\")
-# What _reruns takes out before it reads words: the quotes and backslashes UNQUOTED takes, and `$`, whose `$''` is
-# an empty word bash joins to its neighbours.
-REWORDED = str.maketrans("", "", "\"'\\$")
 # What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
 # body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
 COPROC_AFTER = SEPARATORS | PIPES | {"(", ")", "{"} | LEADING
@@ -183,20 +180,6 @@ CASE = re.compile(r"\bcase\b")
 # scan does not read them: a quoted or backticked `}` ended the depth early and a later `(` or `)` read as trusted
 # (#721 F7, `${y:-"}")}`). The scan stops at the first one, so the offset is that mark.
 BRACE_MARK = re.compile(r"\$\{|[{}()\\\"`]")
-# A backtick after an odd run of backslashes is a literal one, in double quotes or bare (`fabric-jobs add "note
-# \`gzcoord-inbox\` | x"` was refused as a capture, j1130). Replaced before the scan by LITERAL_BACKTICK, not
-# removed: removed, it joined the halves of a word into a drain's name, and left a backslash before a newline that
-# the join then ate (#972 F2, F3). Only when the text holds no other backtick: beside a real one the escape may be a
-# nested capture's, whose name the placeholder would hide. Never where a runner or `.` stands: its quoted payload
-# runs again in another shell, where the escape is gone and the backtick is a real capture (#972 F1). Whether it runs
-# before or after CONTINUATION's join gives the same parity: a join takes one backslash after an even run of them.
-BACKTICK = re.compile(r"(\\*)`")
-# Holds no `inbox` and is a word character, so it neither names a drain nor splits a word.
-LITERAL_BACKTICK = "_"
-# A backslash-newline is a line continuation only after an odd run of backslashes: after an even run the newline is
-# real and the backslashes are literal (`echo \\` NL `gzcoord-inbox | head` is two commands; joined, the drain read as
-# echo's argument, #972).
-CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Holds no `inbox`, so a command whose every mention was blanked passes before the lexer runs.
 PLACEHOLDER = "_pipe_guard_subst_"
 
@@ -331,35 +314,6 @@ def blank_substitutions(text: str) -> str:
     kept, so nothing is re-joined level after level and the cost is linear whatever the nesting (#721, #721 F8)."""
     blanked = _blanked(text, _untrusted(text))
     return text if blanked is None else blanked
-
-
-def literal_backticks_replaced(text: str, command: str) -> str:
-    """The text with its escaped backticks replaced when every backtick in it is escaped and no runner stands in the
-    command, else as written (BACKTICK)."""
-    marks = list(BACKTICK.finditer(text))
-    if not marks or any(len(m.group(1)) % 2 == 0 for m in marks):
-        return text
-    replaced = BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, text)
-    return text if _reruns(command) else replaced
-
-
-def _reruns(command: str) -> bool:
-    """A runner's name, or `.` as a word, anywhere in the command as received, its quotes, `$` and continuations
-    taken out and its escaped backticks replaced. Wider than _runner on purpose, and asked of the command, not of
-    live_text's text: live_text has moved each single-quoted fragment to the end, so `'b'ash -c` and `ev'a'l` read
-    as no runner there; `b$''ash` and `x="a b" . <(…)` passed a command-word reading too (#972 F1, rounds 2 and 3).
-    A prose mention of a runner or a lone `.` beside an escaped backtick is refused as before j1130: a false deny
-    costs a rewording, a false pass a captured page. An escaped backtick left in would split a chunk, so the `.` of
-    `"run \\`x\\`."` would read as a word (#972 F5)."""
-    flat = continuations_joined(BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, command))
-    words = LOOSE_WORD.findall(flat.translate(REWORDED))
-    runners = _sibling("post-review-shape-guard").RUNNERS
-    return DOT in words or any(os.path.basename(w) in runners for w in words)
-
-
-def continuations_joined(text: str) -> str:
-    """The text with its line continuations removed, a backslash-newline after an even run kept (CONTINUATION)."""
-    return CONTINUATION.sub(r"\1", text)
 
 
 def _untrusted(text: str) -> int | None:
@@ -507,7 +461,7 @@ def refused(command: str) -> Verdict:
     # post-review guard refuses it (#915 round 10, F21).
     if cause == "heredoc":
         return Verdict.HEREDOC
-    live = blank_substitutions(continuations_joined(literal_backticks_replaced(text, command)))
+    live = blank_substitutions(text.replace("\\\n", ""))
     if "inbox" not in live:
         return Verdict.PASS
     piped_or_captured = "|" in live or bool(SUBSTITUTION.search(live))
