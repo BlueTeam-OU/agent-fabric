@@ -230,12 +230,16 @@ def main() -> int:
         before = open(cfile).read()
         with open(os.path.join(cstore, "client", CLIENT, "BAD.gpg"), "wb") as fh:
             fh.write(b"not a gpg message")
+        with open(os.path.join(cdir, "gone.env"), "w") as fh:
+            fh.write("export X=1\n")
         p = sync(child, "--json", "--force")
         doc = json.loads(p.stdout)
         check("sync: exit non-zero, the error names the entry's path, and the steps after the client files still ran",
               p.returncode != 0 and f"client/{CLIENT}/BAD" in (doc.get("error") or "") and "SSH_PRIVATE_KEY" in doc["applied"], (p.returncode, doc.get("error"), doc["applied"]))
-        check("…and the client's file is as it was, never half-written; no value in any stream",
-              open(cfile).read() == before and "canary" not in p.stdout + p.stderr)
+        check("…and the client's file is as it was, never half-written; the stale file of a client not held still goes; "
+              "no value in any stream",
+              open(cfile).read() == before and not os.path.exists(os.path.join(cdir, "gone.env"))
+              and "canary" not in p.stdout + p.stderr)
         os.remove(os.path.join(cstore, "client", CLIENT, "BAD.gpg"))
         print("fabric-secret-run: a client's credential only in that client's working copy")
         marker = os.path.join(tmp, "ran")
