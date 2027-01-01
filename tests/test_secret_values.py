@@ -10,8 +10,8 @@ Mutations each case fails on: _check_secret_values removed from pre_commit (stag
 placed after the owner's return (the owner case); a needle form dropped from needles() (the form cases); _base64_runs at one
 alignment only (the base64 offsets); a value under MIN_CHARS searched (the short case); IGNORE ignored (the ignored case); the path
 printed with a name hit (the name case); a missing file raising (no-file case); a value read line by line (the multi-line case), or an unclosed quote
-swallowing the entries after it (the unclosed case), the line-wise reading dropped (the apostrophe case) or the one-line value of a name
-the two readings disagree on (the same case); an unreadable one admitting (unreadable case); the
+swallowing the entries after it (the unclosed case), the line-wise reading dropped (the apostrophe case), or any but the first value of one
+name (the same case and the three-values case); an unreadable one admitting (unreadable case); the
 scissors' tail searched or comment lines dropped (the message cases); scan_objects reading blobs only (the history message case); a
 gitlink read (the submodule case); the history capped at twenty (the many-findings case); _cat joining its feeder before it ends
 git (the hang case, which then hangs), or the feeder's broken pipe uncaught (the same case, by its stderr); the unread count
@@ -131,12 +131,20 @@ class Load(unittest.TestCase):
         got = sv.load(self.fabric.home)
         self.assertEqual(got["FAKE_TOKEN"], VALUE)
         self.assertEqual(got["BROKEN"], f"oops\nexport FAKE_TOKEN={VALUE}\n# dont")
-        self.assertEqual(got["BROKEN (as one line)"], other)
+        self.assertEqual(got["BROKEN #2"], other)
         self.assertEqual(sv.find(VALUE.encode(), sv.needles(got)), [("FAKE_TOKEN", "as written")])
 
     def test_an_unclosed_quote_skips_its_entry_alone(self):
         write_client(self.fabric.home, "acme", f"export BROKEN='unterminated\nexport ACME_KEY={VALUE}\n")
         self.assertEqual(sv.load(self.fabric.home), {"client/acme/ACME_KEY": VALUE})
+
+    def test_every_value_of_a_name_exported_more_than_once_is_searched(self):
+        # The shell keeps the last: the live value is the third here, and the one a commit would carry.
+        values = [f"{VALUE}-first", f"{VALUE}-second", f"{VALUE}-third"]
+        write_secrets(self.fabric.home, "".join(f"export FAKE_TOKEN={v}\n" for v in values) + f"export FAKE_TOKEN={values[0]}\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got, {"FAKE_TOKEN": values[0], "FAKE_TOKEN #2": values[1], "FAKE_TOKEN #3": values[2]})
+        self.assertEqual(sv.find(values[2].encode(), sv.needles(got)), [("FAKE_TOKEN #3", "as written")])
 
     def test_no_clients_directory_is_nothing_to_search(self):
         write_secrets(self.fabric.home, f"export FAKE_TOKEN={VALUE}\n")

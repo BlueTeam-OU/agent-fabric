@@ -6,11 +6,14 @@ it searches for the account's ACTUAL values, not for shapes that look like keys,
 CONTRACT
   values    the `export NAME=value` lines of $HOME/.config/agent-fabric/secrets.env and of every
             $HOME/.config/agent-fabric/clients/*.env, the files `fabric-secrets sync` writes for this login (ADR-038),
-            parsed as the shell reads them, so a quoted value may span lines. A value under MIN_CHARS, a name in IGNORE,
-            and an entry whose quote never closes are not searched. No file or no directory: nothing to search, every
-            check admits. A file that exists but cannot be read: the check cannot judge and REFUSES. A client file's
-            variable is reported as `client/<client>/<NAME>`, so two clients holding one NAME with different values
-            are both searched.
+            each read twice, as the shell reads it (a quoted value may span lines) and line by line (an entry a
+            hand-broken quote swallows in the first is its own in the second), and every entry either reading yields is
+            searched. A value under MIN_CHARS, a name in IGNORE, and an entry neither reading parses are not searched.
+            Every distinct value of one name is searched: the first under NAME, the next under `NAME #2`, `NAME #3`, ...,
+            since the shell keeps the last and a file may name one variable more than once. No file or no directory:
+            nothing to search, every check admits. A file that exists but cannot be read: the check cannot judge and
+            REFUSES. A client file's variable is reported as `client/<client>/<NAME>`, so two clients holding one NAME
+            with different values are both searched.
   needles   each value as written, percent-encoded, JSON-escaped and base64-encoded (standard and URL-safe, at each of
             the three byte alignments, so a value inside a longer base64 run is found too).
   searched  staged      every staged path that differs from HEAD: the staged blob's bytes and the path's name; a gitlink
@@ -83,13 +86,18 @@ def _read_exports(path: str, label: str = "") -> dict[str, str]:
     except OSError as e:
         raise CannotJudge(f"cannot read {path} to check for this account's secret values ({e.strerror})") from None
     out: dict[str, str] = {}
+    seen: dict[str, set[str]] = {}
     for name, value in _exports(text.split("\n")):
         if name in IGNORE or len(value) < MIN_CHARS:
             continue
         key = label + name
-        if out.setdefault(key, value) != value:
-            # One name, two values: the two readings of _exports disagree on it. Keyed by name alone, one would go unsearched.
-            out.setdefault(f"{key} (as one line)", value)
+        values = seen.setdefault(key, set())
+        if value in values:
+            continue
+        # A name exported twice, or read differently by the two readings: the shell keeps the last, which is the live
+        # value and not always the first. Keyed by name alone, every value but one would go unsearched.
+        values.add(value)
+        out[key if len(values) == 1 else f"{key} #{len(values)}"] = value
     return out
 
 
