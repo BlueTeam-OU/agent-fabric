@@ -44,11 +44,13 @@ from .trust import (
     _clear_refusal,
     _verify_incoming,
     require_tree,
+    _PathFacts,
     FIRST_CONTACT_KEY,
     on_main,
     _take_verified,
 )
 from .lock import write_lock
+from .reserved import RegistryUnreadable, reserved
 from .entries import (
     _require_clean,
     _check_name,
@@ -250,7 +252,7 @@ def seed_child(agent_id: str, remote: str, text: str) -> dict:
             # the checkout names the one ref the id was read from.
             _run(["git", "clone", "-q", "--no-checkout", path, mirror], label="git clone")
             try:
-                require_tree(mirror, "refs/remotes/origin/main")
+                require_tree(mirror, "refs/remotes/origin/main", agent_id=agent_id)
             except StoreError as refused:
                 # Not left behind: the next call would find a mirror and take it as one.
                 lost = _keep_refusal(mirror)
@@ -276,7 +278,7 @@ def _seed_take(mirror: str, path: str, remote: str, agent_id: str) -> None:
     # mirror's trusted base. Only from a bundle, and only for a mirror
     # with none: a fetch never sets a base.
     if trusted_base(mirror) is None:
-        require_tree(mirror, "refs/first-contact/main")   # the base is taken unsigned: its tree is judged instead
+        require_tree(mirror, "refs/first-contact/main", agent_id=agent_id)   # the base is taken unsigned: its tree is judged instead
         _set_base(mirror, _full(mirror, "refs/first-contact/main"))
     # Whatever the remote already has, then the child's commit, each only
     # as a verified fast-forward — a fresh clone included: a mirror deleted
@@ -338,7 +340,7 @@ def take_bundle(text: str) -> dict:
                         raise StoreError(f"agent {own} is not yet on the fabric's main, and this store has had its "
                                          "first contact: nothing more is taken until its keys are merged — fetch the fabric")
                     tip = _full(store, "refs/agent-fabric/incoming")
-                    require_tree(store, tip)   # no signature is checked here, so the tree must be
+                    require_tree(store, tip, agent_id=own)   # no signature is checked here, so the tree must be
                     git(store, "merge", "-q", "--ff-only", tip)
                     _set_base(store, tip)
                     git(store, "config", FIRST_CONTACT_KEY, tip)
@@ -383,16 +385,31 @@ def resolve(who: str, doc: dict | None = None, fabric: str | None = None) -> tup
 
 
 def put(child: str, name: str, value: bytes, store: str | None = None, fabric: str | None = None,
-        *, exact: bool = False) -> dict:
+        *, exact: bool = False, client: str | None = None) -> dict:
     """The parent writes an entry into a child's store: encrypted to the
     child's COMMITTED key (never imported), which must be the key the
-    store says it is encrypted to. The parent cannot read what it wrote."""
+    store says it is encrypted to. The parent cannot read what it wrote.
+    client: a credential of that client's work, client/<client>/<NAME>.gpg
+    (ADR-038 rule 10), for a client projects/clients.json lists at the
+    operator's main: the child's verifier refuses the whole mirror over any
+    other, so the write is refused here first, before it can block every put."""
     aid, rec = resolve(child, fabric=fabric)
     key_file = os.path.join(keys_dir(fabric), f"{aid}.asc")
     if not os.path.exists(key_file):
         raise StoreError(f"no committed key for {rec.get('login')} ({key_file})")
     store = store or os.path.join(children_dir(), aid)
     _check_name(name)
+    if client is not None:
+        if not _PathFacts(store, aid, fabric).client_listed(client):
+            raise StoreError(f"{client!r} is no key of projects/clients.json at the operator's main; nothing written")
+        # The relay refuses a name the store reserves whatever the record says (ADR-076 rule 3), and a client's file
+        # must not carry a name sync or the fabric owns: the same refusal here, before anything is written.
+        try:
+            who = reserved(name)
+        except RegistryUnreadable as e:
+            raise StoreError(f"cannot tell whether {name} is managed ({e}); nothing written") from None
+        if who:
+            raise StoreError(f"{name} is managed by {who}, and is no client's name; nothing written")
     with write_lock(store):
         # Brought up to date FIRST: a mirror still naming the old key must not
         # pass the check and then receive a re-keyed .gpg-id with the pull.
@@ -402,13 +419,14 @@ def put(child: str, name: str, value: bytes, store: str | None = None, fabric: s
         if key_of_store(store) != committed:
             raise StoreError(f"{rec.get('login')}'s store is encrypted to another key than the committed one; "
                              "a store and its key must agree before anything is written")
-        _write_entry(store, name, value if exact else _one_line_off(value), ["--recipient-file", key_file])
+        _write_entry(store, name, value if exact else _one_line_off(value), ["--recipient-file", key_file],
+                     client=client)
         changed = git(store, "diff", "--cached", "--quiet", check=False).returncode != 0
         if changed:
             try:
                 # A failed commit puts the mirror back to what it held itself
                 # (_commit; review of #69, and the reset's failure said, #70).
-                _commit(store, f"parent {login()}: put {name}")
+                _commit(store, f"parent {login()}: put {name if client is None else f'client/{client}/{name}'}")
             except StoreError as failed:
                 raise StoreError(f"{rec.get('login')}: {failed}") from failed
             try:
@@ -427,7 +445,7 @@ def put(child: str, name: str, value: bytes, store: str | None = None, fabric: s
                         raise StoreError(f"{rec.get('login')}: {pushed}; and the mirror could not be reset to its remote "
                                          f"({store}: {why}) — reset it before the next put") from pushed
                 raise
-        return {"child": rec.get("login"), "agent_id": aid, "name": name, "changed": changed}
+        return {"child": rec.get("login"), "agent_id": aid, "name": name, "client": client, "changed": changed}
 
 
 def certify(child: str | None, key_file: str | None, fabric: str | None = None) -> dict:

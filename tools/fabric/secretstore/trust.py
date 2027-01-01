@@ -12,6 +12,7 @@ from typing import TypedDict
 import roots  # noqa: E402
 from .core import (
     UID_DOMAIN,
+    CLIENT_PATTERN,
     StoreError,
     login,
     AGENT_ID_RE,
@@ -576,11 +577,28 @@ def verify_signed_by(store: str, commit: str, keys: dict[str, bytes], *, unknown
 
 # What a store holds (entries.py, statecopy.py, backup.py, the store's own two
 # id files); settings/ takes any name settings_put can commit (_settings_ok).
+#
+# The last four alternatives are ADR-076's and ADR-038 rule 10's: a client's
+# credential, a sender's sealed outbox, its grant records, and the parent's relay
+# records. This expression is the shape only; what it cannot say (the client is
+# one clients.json lists, relays/ only in a parent's store) is _context_reason's,
+# and both are one boundary: a path is a store's when _tree_reason says so.
+# Every id is a UUIDv7 as the commands mint it, so a path that is not one is
+# refused rather than guessed at. The client segment carries no dot, so no `..`
+# or `.git` part can be spelt by it.
+_V7 = r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+_CLIENT = CLIENT_PATTERN
+_NAME = r"[A-Z][A-Z0-9_]{0,63}"
 _STORE_PATH_RE = re.compile(
     r"\.gpg-id|\.agent-id"
     r"|env/[A-Z][A-Z0-9_]{0,63}\.gpg"
     r"|state/[0-9a-f-]{36}\.(?:tar\.gpg|meta)"
-    r"|recovery/[0-9a-f-]{36}\.(?:key\.gpg|recipient)")
+    r"|recovery/[0-9a-f-]{36}\.(?:key\.gpg|recipient)"
+    rf"|client/{_CLIENT}/{_NAME}\.gpg"
+    rf"|outbox/{_V7}/client/{_CLIENT}/{_NAME}\.gpg"
+    rf"|grants/{_V7}\.json"
+    rf"|relays/{_V7}/{_V7}\.json")
+_CLIENT_OF_PATH_RE = re.compile(rf"(?:outbox/{_V7}/)?client/({_CLIENT})/{_NAME}\.gpg")
 # A tree judged from the root is diffed against the empty tree; `--root` is no
 # substitute: it compares a non-root commit with its first parent, and a merge
 # with nothing. The empty tree's id is the store's own object format's (a
@@ -597,14 +615,79 @@ def _settings_ok(path: str) -> bool:
         p in ("", ".", "..") or p.startswith(".git") for p in parts)
 
 
-def _tree_reason(store: str, base: str | None, tip: str) -> str | None:
+class _PathFacts:
+    """What the operator's main says about a path that the expression alone cannot:
+    the clients projects/clients.json lists, and whether the store's agent is a
+    parent in lineage.json. Read once, and only when a path asks (a store of
+    the old layout never reads either). A fact that cannot be read is a StoreError
+    saying so, never a refusal of the path: the operator's main not fetched yet
+    shows nothing wrong with a commit, as _writers's own failure does not."""
+
+    def __init__(self, store: str, agent_id: str | None, fabric: str | None):
+        self.store, self.agent_id, self.fabric = store, agent_id, fabric
+        self._og: roots.OperatorGit | None = None
+        self._clients: set[str] | None = None
+        self._parent: bool | None = None
+
+    def _source(self) -> roots.OperatorGit:
+        if self._og is None:
+            self._og = _main_source(self.fabric)
+        return self._og
+
+    def _json(self, rel: str) -> object:
+        og = self._source()
+        raw = _show(og, rel)
+        if raw is None:
+            raise StoreError(f"{rel} is not {_at(og)}, so the store's paths cannot be judged: {_fetch(og)}; nothing applied")
+        try:
+            return json.loads(raw)
+        except ValueError as e:
+            raise StoreError(f"{rel} {_at(og)} is not JSON: {e}; nothing applied") from None
+
+    def client_listed(self, client: str) -> bool:
+        if self._clients is None:
+            doc = self._json("projects/clients.json")
+            listed = doc.get("clients") if isinstance(doc, dict) else None
+            if not isinstance(listed, dict):
+                raise StoreError(f"projects/clients.json {_at(self._source())} has no `clients` object; nothing applied")
+            self._clients = set(listed)
+        return client in self._clients
+
+    def is_parent(self) -> bool:
+        if self._parent is None:
+            aid = self.agent_id or own_agent_id(self.store)
+            if not aid:
+                raise StoreError(f"{self.store} names no agent, so it cannot be said to be a parent; nothing applied")
+            doc = self._json("identities/keys/lineage.json")
+            if not isinstance(doc, dict):
+                raise StoreError(f"identities/keys/lineage.json {_at(self._source())} is not an object; nothing applied")
+            self._parent = any(isinstance(r, dict) and r.get("parent") == aid for r in doc.values())
+        return self._parent
+
+
+def _context_reason(path: str, facts: _PathFacts) -> str | None:
+    """Why a path _STORE_PATH_RE admits is still not this store's, or None."""
+    m = _CLIENT_OF_PATH_RE.fullmatch(path)
+    if m and not facts.client_listed(m.group(1)):
+        return f"it holds {path!r}, whose client is no key of projects/clients.json"
+    if path.startswith("relays/") and not facts.is_parent():
+        return f"it holds {path!r}, a relay record, and this store's agent is no parent in lineage.json"
+    return None
+
+
+def _tree_reason(store: str, base: str | None, tip: str, *, agent_id: str | None = None,
+                 fabric: str | None = None) -> str | None:
     """Why the tree `tip` is not one to apply, or None: every path it adds or
     changes since `base` (everything, from the root) is one a store holds, as
     a regular non-executable file; a link, a submodule or an executable is
     refused before any checkout can write through it. Deletions of a path are
-    judged by the path alone."""
+    judged by the path alone: taking away what a store holds needs no
+    context, and a client no longer listed must still be removable.
+    agent_id: the store's agent, for the paths only a parent's store holds;
+    its own .agent-id when not given."""
     out = git(store, "diff-tree", "-r", "--no-renames", "--raw", "-z", base or _empty_tree(store), tip).stdout
     fields = out.split(b"\0")
+    facts = _PathFacts(store, agent_id, fabric)
     for meta, raw in zip(fields[0::2], fields[1::2]):
         mode = meta.split()[1].decode()
         path = raw.decode("utf-8", "replace")
@@ -612,14 +695,18 @@ def _tree_reason(store: str, base: str | None, tip: str) -> str | None:
             return f"it holds {path!r}, which is no path of a store"
         if mode not in ("100644", "000000"):
             return f"it holds {path!r} as mode {mode}, not a regular file"
+        if mode != "000000":
+            why = _context_reason(path, facts)
+            if why:
+                return why
     return None
 
 
-def require_tree(store: str, tip: str) -> None:
+def require_tree(store: str, tip: str, *, agent_id: str | None = None, fabric: str | None = None) -> None:
     """The whole tree of `tip` judged, for a head taken without a signature
     check (a first-contact bundle, a fresh clone of a verified remote):
     StoreError, nothing applied."""
-    reason = _tree_reason(store, None, tip)
+    reason = _tree_reason(store, None, tip, agent_id=agent_id, fabric=fabric)
     if reason:
         commit = _full(store, tip)
         lost = _record_refusal_or_say(store, commit, reason)
@@ -663,7 +750,7 @@ def _verify_incoming(store: str, tip: str, agent_id: str | None = None, fabric: 
     # A writer's signature vouches for who wrote the tree, not for what is in
     # it: a signed link or a path outside the store's layout would be written
     # through by the checkout that follows.
-    reason = _tree_reason(store, None if from_root else base, tip)
+    reason = _tree_reason(store, None if from_root else base, tip, agent_id=aid, fabric=fabric)
     if reason:
         raise refuse(tip, reason)
     return tip
