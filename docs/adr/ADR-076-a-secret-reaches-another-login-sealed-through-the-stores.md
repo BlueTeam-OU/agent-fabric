@@ -1,7 +1,8 @@
 # ADR-076 — A secret reaches another login sealed to its key, through the stores, never in a message
 
 **Date:** 2027-01-01
-**Status:** Proposed
+**Status:** Accepted
+**Ratified:** owner, 2027-01-01, in architect-cto-01's session ("adr 76 accepted", INFO 01a2d08e) and confirmed in the coordinator's at head 5ae373dd, carried by the pull request that marks it Accepted
 **Decision Makers:** the owner; drafted by fabric-coordinator
 **Scope:** how a secret one login holds or mints reaches another login's own store: the seal and relay verbs of `tools/fabric/secretstore/`, the handoff record a GZCoord message carries, the grant ledger and its expiry sweep, and where the policy of who may grant what is written; not which role may grant at which provider, which is the operator's
 **Pillar:** P1
@@ -354,20 +355,21 @@ only the record.
 
 ## 8. Decision Status
 
-Proposed. The owner agreed that no value travels in a message, not
-even encrypted (INFO 01a2a85a); the record waits on the owner's acceptance
-of the seal, relay and take path and of rules 1–9. After acceptance:
-python-dev builds ADR-038 rule 10's client namespace first, which this
-record needs and which is decided but not built; then the seal, relay
-and sweep verbs, the relay cycle and the store's new paths under this record's contract, the path set reviewed as
-the security boundary it is; fabric-coordinator writes the operator's
-grant policy file, its first entry and the auto-mode entry, and puts
-the edge provider's minting credential into the company's store
-(ADR-038 §2), from which the granter's copy is then put;
+Accepted: the owner read the record in architect-cto-01's session and
+confirmed it at its final text in the coordinator's. The amendments to
+ADR-038 rules 3 and 10 that rules 2 and 8 name land with the build.
+What follows acceptance: python-dev builds ADR-038 rule 10's client
+namespace first, which this record needs and which is decided but not
+built; then the seal, relay and sweep verbs, the relay cycle and the
+store's new paths under this record's contract, the path set reviewed
+as the security boundary it is. fabric-coordinator writes the
+operator's grant policy file, its first entry and the auto-mode entry,
+and puts the edge provider's minting credential into the company's
+store (ADR-038 §2), from which the granter's copy is then put.
 architect-cto writes gzapp's sentence on which roles may receive an
-edge grant. The first real grant, edge-hosting's
-read-only token, is the live check of the mint and of the relay, written
-to the operator's `docs/live-checks/`.
+edge grant. The first real grant, edge-hosting's read-only token, is
+the live check of the mint and of the relay, written to the operator's
+`docs/live-checks/`.
 
 ## References
 

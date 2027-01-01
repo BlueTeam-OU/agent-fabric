@@ -765,7 +765,7 @@
       "number": "076",
       "file": "ADR-076-a-secret-reaches-another-login-sealed-through-the-stores.md",
       "title": "A secret reaches another login sealed to its key, through the stores, never in a message",
-      "status": "Proposed",
+      "status": "Accepted",
       "date": "2027-01-01",
       "pillar": "P1",
       "class": "engine",

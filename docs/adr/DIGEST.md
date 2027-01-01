@@ -2070,7 +2070,7 @@ its record disagree, the record wins. Look it up, never read it whole:
   `merge_target` is the escape (§5 rule 7).
 - Keywords: public repository, private repository, private facts, corpus location, operator memory, pointer, customer, undo guard, curation history.
 
-### ADR-076 — A secret reaches another login sealed to its key, through the stores, never in a message (Proposed)
+### ADR-076 — A secret reaches another login sealed to its key, through the stores, never in a message (Accepted)
 
 - A sender seals a value to the recipient's committed key in the process
   that minted it, into its own store's `outbox/`; never printed, never a
