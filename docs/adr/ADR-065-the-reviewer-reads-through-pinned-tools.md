@@ -374,8 +374,10 @@ means a full review.
   measure, and it is taken up when a held-out rate shows false
   findings worth a second dispatch. Per-path review lenses in the card
   answer a missed lens, and no miss has yet been traced to one: ADR-066
-  seeded recall is that measure, and a lens bound to a path is a change
-  to the reviewer's configuration its rule 9 compares.
+  seeded recall is that measure. A lens bound to a path would first need
+  ADR-066 §2's configuration, which holds the engine, model, effort and
+  the rendered instructions' hash, to take in the lenses and the card,
+  or its rule 9 would compare nothing when one changed.
 - An `excluded` set in the coverage block, sealed by the dispatcher
   before dispatch and outside the denominator, was declined: the
   author would choose what the review need not read. A `default`
@@ -432,3 +434,4 @@ The body above reads current; each change's full note is in [history/ADR-065-ame
 | 2026-12-27 | A finding cites the tool results it stands on | §5 rule 9: each `Finding:` line of a Claude review has an `Evidence: F<n> \| obs-<n>` line citing the `review_*` calls it stands on, one showing its path; `post-review` warns on a missing, unknown or failed citation and refuses nothing; a gate only by a later amendment on measured clean citing (j1335, after #818) |
 | 2026-12-31 | Three review ideas declined until a measure asks | §7: the fact-check pass waits on ADR-066 adjudication agreement, per-path lenses on ADR-066 seeded recall; a dispatcher-sealed `excluded` coverage set is declined, `default` `not read` and code-decided exemptions (§5 rule 4) cover it (j151) |
 | 2026-12-31 | Judged out-of-range paths declined | §7: a coverage `judged` set vouching for out-of-range paths is declined, no wrong closing seen; out-of-range judgements close as before (§5 rule 5) until a case shows one (j151, j1342) |
+| 2027-01-02 | A path-bound lens is not yet in ADR-066's configuration | §7: the per-path-lens decline no longer says a lens change is compared by ADR-066 rule 9; it would first need ADR-066 §2's configuration to take in lenses and the card (review of #973, F4) |
