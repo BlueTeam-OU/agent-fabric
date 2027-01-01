@@ -15,8 +15,7 @@ CONTRACT:
             working copies, so q waits for one pr-gate at most.
             On a terminal it is put in cbreak mode and restored on the way
             out. --once never reads it.
-  env       AGENT_FABRIC_ROOT, the fabric whose commands it runs (the shim
-            sets it to its own checkout); HOME, whose projects/ holds the
+  env       HOME, whose projects/ holds the
             working copies and .local/share/agent-fabric/secrets this
             login's store checkout (AGENT_FABRIC_SECRET_STORE names another;
             of it only settings/profile.json, settings/avatar.png and .agent-id);

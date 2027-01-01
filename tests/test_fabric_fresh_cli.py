@@ -18,15 +18,13 @@ import subprocess
 import sys
 import tempfile
 from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+from engine_copy import engine_copy  # noqa: E402 — tests/, the script's own directory
 own_instance_tree()
 
 # Every git this suite starts, fixture or under test, reads none of the
 # caller's ~/.gitconfig: set here, it reaches the calls that pass no env.
 os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CMD = os.path.abspath(os.environ.get("FABRIC_FRESH") or os.path.join(ROOT, "bin", "fabric-fresh"))
-if not os.path.isfile(CMD):
-    sys.exit(f"test: script under test not found at {CMD}")
 LOGIN = pwd.getpwuid(os.geteuid()).pw_name
 
 
@@ -49,6 +47,14 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as t:
         bin_, state, wc = f"{t}/bin", f"{t}/state", f"{t}/wc"
+        # The fabric checkout the launcher's verdict is asked of is the one
+        # fabric-fresh runs from (ADR-045 §5 rule 1), so the command under
+        # test is a copy's, never this tree's, whose origin the suite must
+        # not fetch. No git at all (the verdict is "skip") until the
+        # currency cases below make it a repository.
+        fab = engine_copy(f"{t}/fabric", only=(".gitignore", "bin/", "tools/", "runtime/", "routing/", "policies/"))
+        CMD = os.path.join(fab, "bin", "fabric-fresh")
+        JOBS = os.path.join(fab, "bin", "fabric-jobs")
         for d in (bin_, state, wc):
             os.makedirs(d)
         killed, claude_pid = f"{t}/killed", f"{t}/claude.pid"
@@ -87,12 +93,6 @@ def main() -> int:
                         "commit", "-q", "-m", "a"], check=True, timeout=30)
         envs = {"AGENT_FABRIC_STATE_DIR": state, "AGENT_FABRIC_FRESH_KILL": f"{bin_}/record-kill",
                 "AGENT_FABRIC_FRESH_COMM": "claude-fake", "AGENT_FABRIC_LAUNCH_OPENING": "1"}
-        # The fabric checkout the launcher's verdict is asked of: no git
-        # at all (the verdict is "skip") until the currency cases below,
-        # never this tree, whose origin the suite must not fetch.
-        fab = f"{t}/fabric"
-        os.makedirs(fab)
-        envs["AGENT_FABRIC_ROOT"] = fab
         launched = {"AGENT_FABRIC_LAUNCH_PROFILE": "p", **envs}
 
         def run(argv: list[str], env: dict, cwd: str | None = None) -> tuple[int, str]:
@@ -176,8 +176,7 @@ def main() -> int:
         check("an unknown job: exit 2, no marker, nothing stopped",
               rc == 2 and not os.path.exists(marker) and not os.path.exists(killed) and "no job j9" in out,
               f"rc={rc}\n{out}")
-        subprocess.run([os.path.join(ROOT, "bin", "fabric-jobs"), "add", "the next one"], cwd=wc,
-                       env=clean_env(AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_STATE_DIR=state),
+        subprocess.run([JOBS, "add", "the next one"], cwd=wc, env=clean_env(AGENT_FABRIC_STATE_DIR=state),
                        stdout=subprocess.DEVNULL, check=True, timeout=60)
         rc, out = run([f"{bin_}/claude", "--job", "j1"], clean_env(**launched))
         try:
@@ -190,9 +189,9 @@ def main() -> int:
         rm(marker, killed)
 
         print("fabric-fresh: --job while another job is active (j194)")
-        jobs_env = clean_env(AGENT_FABRIC_ROOT=ROOT, AGENT_FABRIC_STATE_DIR=state)
+        jobs_env = clean_env(AGENT_FABRIC_STATE_DIR=state)
         for argv in (["add", "the one left active"], ["start", "j2"]):
-            subprocess.run([os.path.join(ROOT, "bin", "fabric-jobs"), *argv], cwd=wc, env=jobs_env,
+            subprocess.run([JOBS, *argv], cwd=wc, env=jobs_env,
                            stdout=subprocess.DEVNULL, check=True, timeout=60)
         rc, out = run([f"{bin_}/claude", "--job", "j1"], clean_env(**launched))
         check("another job active: exit 2 naming it, no marker, nothing stopped",
@@ -200,7 +199,7 @@ def main() -> int:
         rc, out = run([f"{bin_}/claude", "--job", "j2"], clean_env(**launched))
         check("…and the control: --job of the active job itself goes through", rc == 0 and os.path.exists(killed), f"rc={rc}\n{out}")
         rm(marker, killed)
-        subprocess.run([os.path.join(ROOT, "bin", "fabric-jobs"), "drop", "j2", "why"], cwd=wc, env=jobs_env,
+        subprocess.run([JOBS, "drop", "j2", "why"], cwd=wc, env=jobs_env,
                        stdout=subprocess.DEVNULL, check=True, timeout=60)
         rc, out = run([f"{bin_}/claude", "--job", "j1"], clean_env(**launched))
         check("…and once it is dropped, --job j1 goes through", rc == 0 and os.path.exists(killed), f"rc={rc}\n{out}")

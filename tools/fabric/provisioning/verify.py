@@ -273,7 +273,7 @@ def closing(login: str, signing: str, creds: str, first: str, *, account: str = 
     if signing == "present":
         gpg = "- GPG secret key: the signing key's, present"
     elif signing == "next":
-        gpg = "- GPG secret key: the signing key's is not here yet; new-agent imports it next, on this terminal (11)"
+        gpg = "- GPG secret key: the signing key's is not here yet; new-agent imports it next (11)"
     else:
         gpg = ("- GPG secret key: the signing key's is NOT in this account's keyring — commits will fail to "
                "sign. As the coordinator, in a terminal (the key has a passphrase), step 11 alone:\n"

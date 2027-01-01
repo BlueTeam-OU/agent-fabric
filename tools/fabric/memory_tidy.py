@@ -310,7 +310,6 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     import status
     root = roots.engine_root()
-    os.environ["AGENT_FABRIC_ROOT"] = root
     ctx = status.load("fabric_identity", os.path.join(root, "runtime", "identity.py")).resolve_context()
     harvest = status.load("fabric_harvest", os.path.join(root, "tools", "fabric", "harvest_memory.py"))
     try:

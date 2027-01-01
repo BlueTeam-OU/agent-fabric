@@ -33,6 +33,7 @@ own_instance_tree()
 import avatar  # noqa: E402
 import watch  # noqa: E402
 import test_avatar  # noqa: E402
+from engine_copy import engine_copy  # noqa: E402
 
 ESC = "\x1b"
 AGENT = "01a0f782-7e06-7dee-811f-0a860ed93bf3"
@@ -262,12 +263,13 @@ class Terminals(unittest.TestCase):
 
 
 class Once(unittest.TestCase):
-    """The real command on a pseudo-terminal, with fake fabric-status and fabric-jobs in a scratch root."""
+    """The real command on a pseudo-terminal, run from an engine copy (tests/engine_copy.py) whose bin/ holds fake
+    fabric-status and fabric-jobs: the root watch reads is the checkout its code runs from (ADR-045 §5 rule 1)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="watch-once-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.root = os.path.join(self.tmp, "root")
+        self.root = engine_copy(os.path.join(self.tmp, "root"), only=("tools/", "runtime/control/watch-graphics.json"))
         for name, body in (("fabric-status", "echo '{\"agent\":\"pd-x\",\"role\":\"python-dev\"}'"),
                            ("fabric-jobs", "echo '[{\"id\":\"j1\",\"state\":\"active\",\"priority\":\"high\",\"title\":\"a\\u001b[2Jb\"}]'"),
                            ("fabric-pr", "echo none")):
@@ -277,15 +279,12 @@ class Once(unittest.TestCase):
         put(os.path.join(self.tmp, "home", ".local", "share", "agent-fabric", "secrets", "settings", "avatar.png"),
                           test_avatar.png(40, 40, test_avatar.picture(40, 40, 3)))
         os.makedirs(os.path.join(self.tmp, "home", "projects"))
-        os.makedirs(os.path.join(self.root, "runtime", "control"))
-        shutil.copy(os.path.join(HERE, "runtime", "control", "watch-graphics.json"), os.path.join(self.root, "runtime", "control"))
 
     def run_once(self, term_program: str | None, tty: bool, winsize: tuple[int, int] | None = None, many_jobs: int = 0) -> str:
-        env = {"HOME": os.path.join(self.tmp, "home"), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "AGENT_FABRIC_ROOT": self.root,
-               "TMPDIR": self.tmp}
+        env = {"HOME": os.path.join(self.tmp, "home"), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TMPDIR": self.tmp}
         if term_program:
             env["TERM_PROGRAM"] = term_program
-        argv = [sys.executable, os.path.join(HERE, "tools", "fabric", "watch.py"), "--once"]
+        argv = [sys.executable, os.path.join(self.root, "tools", "fabric", "watch.py"), "--once"]
         if not tty:
             return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60, check=True, stdin=subprocess.DEVNULL).stdout
         master, slave = pty.openpty()
