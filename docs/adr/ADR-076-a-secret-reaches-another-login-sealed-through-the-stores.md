@@ -161,11 +161,12 @@ undelivered, never by going somewhere else.
    rule 10, stated in rule 8. Beside it, in clear, `grants/<handoff-id>.json`
    holds the grant's record: recipient login and agent id, `<ENTRY>`, the
    provider and the provider's id of the token, scope, expiry, reason,
-   the message id of the request it answers, and, once the sweep has
-   run, when it was closed. The record outlives the handoff: the relay
+   the message id of the request it answers, a `revoke-failed` mark when
+   rule 1 sets one, and, once the sweep has run, when it was closed. The record outlives the handoff: the relay
    removes the outbox ciphertext, never the record, which is what rule 7
    reads. The store's path set admits `outbox/<uuid>/<ENTRY>`,
-   `grants/<uuid>.json` and, in the store of an agent that
+   `grants/<uuid>.json` (`<ENTRY>` only of the client form) and, in the
+   store of an agent that
    `lineage.json` records as a parent, `relays/<sender-id>/<uuid>.json`
    (rule 3), and nothing that reads `env/` reads them: a sender's sync,
    `names` and `values` never try to decrypt its outbox, which it cannot.
@@ -191,6 +192,8 @@ undelivered, never by going somewhere else.
      the encryption subkey of the recipient's committed key; the
      recipient's store is encrypted to that same key (the check `put`
      makes);
+   - `<ENTRY>` is of the form `client/<client>/<NAME>.gpg`, whatever the
+     policy lists, and its grant record is not marked `revoke-failed`;
    - the recipient is the one agent id the grant record names, whose
      login `lineage.json` records as the login the record names; a
      missing record or a mismatch is refused;
@@ -227,10 +230,10 @@ undelivered, never by going somewhere else.
 4. **The take is the sync.** The recipient's `fabric-secrets sync`
    applies the relayed commit under ADR-042; the client entry is listed
    by `fabric-secrets status`, under rule 10's reader (`store names`
-   lists `env/` only). Applied, the value is in the clear
-   file sync writes for it (`secrets.env`, or the client's file, 0600),
-   as every entry is today; that file is the one clear copy, and it is
-   outside every message and session. No command on the recipient's side reads a handoff
+   lists `env/` only). Applied, the value is in the client's file that
+   rule 10's sync writes (`clients/<client>.env`, 0600); that file is the
+   one clear copy, outside every message and transcript, and readable by
+   the recipient's own sessions as any credential of its own is. No command on the recipient's side reads a handoff
    out of a message.
 5. **The record in a message.** The sender sends one GZCoord `INFO`
    `TO` the recipient's address, never `TO-ROLE` and never a broadcast,
@@ -251,10 +254,12 @@ undelivered, never by going somewhere else.
    token that can carry an expiry is minted with it.
 7. **The way back.** A widening has no expiry of its own at the
    provider. The grant command's `sweep` verb narrows every widening and
-   revokes every minted token whose recorded expiry has passed, then
+   revokes every minted token whose recorded expiry has passed, and every
+   one whose record is marked `revoke-failed` whatever its expiry, then
    marks its record closed; the granter runs it before each new grant.
    What holds it is the relay: on each cycle it reads the `grants/`
-   records in the granters' mirrors it has just refreshed and reports, by `fabric-secrets status` and
+   records in the granters' mirrors it has just refreshed and reports,
+   with each record marked `revoke-failed`, by `fabric-secrets status` and
    `fabric-ctl keys`, each grant past its expiry and not closed, until
    it is.
 8. **Who may grant what is the operator's.** The grant policy is an
@@ -263,7 +268,8 @@ undelivered, never by going somewhere else.
    may receive; a fleet name (ADR-038 rule 10's) is never one of them,
    so the relay writes a client entry only. The granter's parent puts the
    minting key named there and nothing else, and `company put` admits a
-   holder-only name for that one granter on that entry alone. The relay
+   holder-only name for that one granter on that entry alone, with the
+   grant policy in place of a `grants.json` row for it. The relay
    enforces it (rule 3) and the grant command refuses early under it.
    Two changes to ADR-038 rule 10 and its contract
    (`docs/split/company-stores.md`) follow, amended with the build as
@@ -293,8 +299,12 @@ undelivered, never by going somewhere else.
    refused, and the converse, relayed; a handoff id reused with other
    bytes, refused, and one interrupted after its `relays/` record,
    finished; a seal refused while the store is ahead, before any mint; a
-   failed revoke that leaves a record the relay reports and no
-   ciphertext it relays; a policy listing a fleet name, refused.
+   failed revoke that leaves no `outbox/` path in the sender's store,
+   asserted on the store; a handoff whose record is marked
+   `revoke-failed`, with ciphertext beside it, refused; a
+   `revoke-failed` record before its expiry, reported by the relay and
+   revoked by the next sweep; an `env/` entry, refused, though the policy
+   lists it.
    Then: an interrupted relay finished and not refused; a relay that
    never holds a decrypted byte (a fake gpg that fails on any decrypt);
    a seal command that writes nothing of the value anywhere (a fake
