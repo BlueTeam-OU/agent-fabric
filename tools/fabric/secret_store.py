@@ -27,7 +27,7 @@
                                                  the commit up to which the store's history is
                                                  trusted unsigned (ADR-042; the migration, once)
     fabric-secrets store names [--json]          the entries, by name
-    fabric-secrets store put LOGIN|ID NAME [--store DIR]
+    fabric-secrets store put LOGIN|ID NAME [--client CLIENT] [--store DIR]
                                                  the parent writes into a child's store
                                                  (value on stdin; the child's committed key)
     fabric-secrets store certify LOGIN KEYFILE | --root
@@ -46,7 +46,7 @@
 
 The store is a git repository in the layout pass(1) reads, so QtPass and
 browserpass open it: `.gpg-id` names the key, and each secret is
-`env/<NAME>.gpg`, its value on the first line. It is encrypted to the
+`env/<NAME>.gpg` (a client's, `client/<CLIENT>/<NAME>.gpg`), its value on the first line. It is encrypted to the
 agent's key alone. Only the agent and its parent write an entry, and
 only the agent can read one: the parent writes and never reads.
 

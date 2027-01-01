@@ -23,6 +23,7 @@ from git_env import scrub_process_env  # noqa: E402
 scrub_process_env()
 from secretstore import trust  # noqa: E402
 from secretstore.core import StoreError  # noqa: E402
+from secretstore.reserved import reserved  # noqa: E402
 
 PARENT = "0194a000-0000-7000-8000-000000000001"
 KID = "0194a000-0000-7000-8000-000000000002"
@@ -190,8 +191,20 @@ def main() -> int:
         check("a relay path in a store that names no agent: StoreError, not a guess", "names no agent" in why, why)
         check("a store of the old layout reads neither file: a fabric that has neither still judges it",
               reason({"env/B.gpg": "x"}, fab=os.path.join(tmp, "no-such-fabric")) is None)
+        repo, base = store("mixed")
+        bad = commit(repo, {ok_client: "x", "stray.txt": "x"})
+        try:
+            trust.require_tree(repo, bad, agent_id=KID, fabric=bare)
+            why = ""
+        except StoreError as e:
+            why = str(e)
+        check("a good client path before a path outside the set, its fact unreadable: the outside path is the refusal, recorded",
+              "stray.txt" in why and "no path of a store" in why and (trust.refusal(repo) or {}).get("commit") == bad, why)
         check("the agent id is the store's own .agent-id when none is handed in",
               reason({ok_relay: "{}"}, agent=None) is not None)
+
+        check("reserved() names the four tree prefixes, for a judge of a path",
+              all(reserved(p) for p in (ok_client, ok_outbox, ok_grant, ok_relay)) and reserved("env/A") is None)
 
         print("path set: a store refuses the whole tree, records it, and applies nothing")
         repo, base = store("req")

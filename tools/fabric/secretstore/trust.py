@@ -688,6 +688,7 @@ def _tree_reason(store: str, base: str | None, tip: str, *, agent_id: str | None
     out = git(store, "diff-tree", "-r", "--no-renames", "--raw", "-z", base or _empty_tree(store), tip).stdout
     fields = out.split(b"\0")
     facts = _PathFacts(store, agent_id, fabric)
+    added: list[str] = []
     for meta, raw in zip(fields[0::2], fields[1::2]):
         mode = meta.split()[1].decode()
         path = raw.decode("utf-8", "replace")
@@ -696,9 +697,13 @@ def _tree_reason(store: str, base: str | None, tip: str, *, agent_id: str | None
         if mode not in ("100644", "000000"):
             return f"it holds {path!r} as mode {mode}, not a regular file"
         if mode != "000000":
-            why = _context_reason(path, facts)
-            if why:
-                return why
+            added.append(path)
+    # Context only after every path's shape is judged: a fact that cannot be read raises, and a raise from an
+    # early good path must not hide a later path outside the set, whose refusal is a recorded security event.
+    for path in added:
+        why = _context_reason(path, facts)
+        if why:
+            return why
     return None
 
 

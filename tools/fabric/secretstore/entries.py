@@ -3,6 +3,7 @@ A part of secret_store.py, which re-exports it; its docstring is the contract.""
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 import sys
 
@@ -302,7 +303,9 @@ def client_strays(store: str | None = None) -> list[str]:
                 dirs.remove(d)
         for f in files:
             path = os.path.join(dirpath, f)
-            if len(rel) != 2 or os.path.islink(path) or not (f.endswith(".gpg") and NAME_RE.fullmatch(f[:-4])):
+            # lstat, not islink: a FIFO or a socket is in `files` and is no entry either
+            regular = stat.S_ISREG(os.lstat(path).st_mode)
+            if len(rel) != 2 or not regular or not (f.endswith(".gpg") and NAME_RE.fullmatch(f[:-4])):
                 out.append("/".join([*rel, f]))
     return sorted(out)
 
@@ -316,7 +319,10 @@ def client_values(client: str, store: str | None = None) -> dict[str, str]:
         raise StoreError(f"{client!r} is not a client name")
     out = {}
     for name in client_entries(store).get(client, []):
-        r = gpg("--decrypt", os.path.join(store, "client", client, f"{name}.gpg"))
+        try:
+            r = gpg("--decrypt", os.path.join(store, "client", client, f"{name}.gpg"))
+        except StoreError as e:
+            raise StoreError(f"client/{client}/{name}: {e}") from None
         try:
             out[name] = r.stdout.decode()
         except UnicodeDecodeError:

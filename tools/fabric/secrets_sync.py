@@ -387,15 +387,18 @@ def classify_clients(held: dict[str, list[str]], strays: list[str]) -> tuple[dic
     return known, sorted(other + strays), None
 
 
-def write_client_files(known: dict[str, list[str]]) -> tuple[list[str], str | None]:
+def write_client_files(known: dict[str, list[str]]) -> tuple[list[str], list[str]]:
     """clients/<client>.env for each client the store holds, 0600, and none for a client it does not. Returns the
-    names written as `client/<client>/<NAME>` and an error. A value not UTF-8 text stops that client, by its path."""
-    d, applied = clients_file_dir(), []
+    names written as `client/<client>/<NAME>` and the errors. A value that does not decrypt or is not UTF-8 text
+    leaves that client's file as it was and is reported by its path; the other clients, and the rest of a sync, go on:
+    one bad entry must not cut a login off from its gh token, git identity and ssh key."""
+    d, applied, errors = clients_file_dir(), [], []
     for client, names in sorted(known.items()):
         try:
             vals = client_values(client, store_path())
         except Exception as e:  # noqa: BLE001 — the store's error, never a value
-            return applied, f"store: {e}"
+            errors.append(f"store: {e}")
+            continue
         lines = [f"{MARKER}: client {client}, written by fabric-secrets sync, {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}; do not edit"]
         lines += [f"export {n}={shlex.quote(vals[n])}" for n in names if n in vals]
         write_private(os.path.join(d, f"{client}.env"), "\n".join(lines) + "\n", 0o600)
@@ -405,7 +408,7 @@ def write_client_files(known: dict[str, list[str]]) -> tuple[list[str], str | No
             client = f[:-4]
             if f.endswith(".env") and CLIENT_RE.fullmatch(client) and client not in known:
                 os.unlink(os.path.join(d, f))
-    return applied, None
+    return applied, errors
 
 
 def git_get(key: str) -> str:
@@ -813,13 +816,8 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
     write_private(env_file(), "\n".join(lines) + "\n", 0o600)
     write_private(shell_env_file(), "\n".join(shell_lines) + "\n", 0o600)
     # 1a. a client's credentials, one file per client, beside secrets.env and never in it
-    written, cerr = write_client_files(known_clients)
+    written, client_errs = write_client_files(known_clients)
     obj["applied"] += written
-    if cerr:
-        obj["error"] = cerr
-        obj["local"] = local_state()
-        report(obj, as_json, quiet, False)
-        return 1
     # 1b. the same credential as the gateway's token file (gateway_token.py)
     applied_token, skipped_token = apply_gateway_token(values)
     if applied_token:
@@ -885,7 +883,9 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
                 write_private(ssh_key() + ".pub", values["SSH_PUBLIC_KEY"].rstrip("\n") + "\n", 0o644)
                 obj["applied"].append("SSH_PUBLIC_KEY")
     obj["local"] = local_state()
-    ok = not obj["missing"] and not gh_failed and not kind_err and not obj["withheld"]
+    ok = not obj["missing"] and not gh_failed and not kind_err and not obj["withheld"] and not client_errs
+    if client_errs:
+        obj["error"] = "; ".join(client_errs)
     if gh_failed:
         obj["error"] = f"applied, but gh does not hold the token: {gh_failed}"
     if obj["withheld"]:

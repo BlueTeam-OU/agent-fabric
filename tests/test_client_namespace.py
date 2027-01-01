@@ -182,10 +182,12 @@ def main() -> int:
             fh.write("x")
         os.symlink("/etc/passwd", os.path.join(cstore, "client", CLIENT, "LINKED.gpg"))
         os.symlink(tmp, os.path.join(cstore, "client", "linked"))
+        os.mkfifo(os.path.join(cstore, "client", CLIENT, "PIPE.gpg"))
         p = status(child, "--json")
         doc = json.loads(p.stdout)
-        check("a client clients.json does not list, a stray file and two links: reported by path, none applied",
-              doc.get("unrecognised") == [f"client/{CLIENT}/LINKED.gpg", f"client/{CLIENT}/notes.txt", "client/ghost/OLD.gpg",
+        check("a client clients.json does not list, a stray file, a FIFO and two links: reported by path, none applied",
+              doc.get("unrecognised") == [f"client/{CLIENT}/LINKED.gpg", f"client/{CLIENT}/PIPE.gpg", f"client/{CLIENT}/notes.txt",
+                                            "client/ghost/OLD.gpg",
                                             "client/linked"]
               and doc.get("clients") == {CLIENT: ["ACME_TOKEN"]}, doc.get("unrecognised"))
         check("…and status stays OK: a report, not a failure", p.returncode == 0, p.stdout[:300])
@@ -197,6 +199,7 @@ def main() -> int:
         os.remove(os.path.join(cstore, "client", CLIENT, "notes.txt"))
         os.remove(os.path.join(cstore, "client", CLIENT, "LINKED.gpg"))
         os.remove(os.path.join(cstore, "client", "linked"))
+        os.remove(os.path.join(cstore, "client", CLIENT, "PIPE.gpg"))
 
         print("sync: a file of a client the store no longer holds is removed; unknown is unknown")
         cdir = os.path.join(cfg, "clients")
@@ -223,6 +226,17 @@ def main() -> int:
               and os.path.exists(os.path.join(cdir, "gone.env")), (p.returncode, err))
         os.remove(os.path.join(cdir, "gone.env"))
 
+        print("sync: an entry that does not decrypt is reported by its path and stops no other step")
+        before = open(cfile).read()
+        with open(os.path.join(cstore, "client", CLIENT, "BAD.gpg"), "wb") as fh:
+            fh.write(b"not a gpg message")
+        p = sync(child, "--json", "--force")
+        doc = json.loads(p.stdout)
+        check("sync: exit non-zero, the error names the entry's path, and the steps after the client files still ran",
+              p.returncode != 0 and f"client/{CLIENT}/BAD" in (doc.get("error") or "") and "SSH_PRIVATE_KEY" in doc["applied"], (p.returncode, doc.get("error"), doc["applied"]))
+        check("…and the client's file is as it was, never half-written; no value in any stream",
+              open(cfile).read() == before and "canary" not in p.stdout + p.stderr)
+        os.remove(os.path.join(cstore, "client", CLIENT, "BAD.gpg"))
         print("fabric-secret-run: a client's credential only in that client's working copy")
         marker = os.path.join(tmp, "ran")
         touch = [sys.executable, "-c", f"open({marker!r}, 'w').close()"]

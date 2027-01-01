@@ -48,7 +48,7 @@ from secretstore.core import CLIENT_PATTERN, NAME_RE, StoreError, gpg, store_dir
 from secretstore.reserved import RegistryUnreadable, reserved  # noqa: E402
 
 CLIENT_FORM_RE = re.compile(rf"client/({CLIENT_PATTERN})/([A-Z][A-Z0-9_]{{0,63}})")
-USAGE = "usage: fabric-secret-run NAME[,NAME...] -- <command> [args...]"
+USAGE = "usage: fabric-secret-run NAME|client/<client>/<NAME>[,...] -- <command> [args...]"
 # Set by bin/fabric-secret-run to the signals the caller left ignored:
 # Python ignores SIGPIPE and SIGXFSZ at start-up, an exec keeps an ignored
 # disposition, and the command must get what the caller gave the bash.

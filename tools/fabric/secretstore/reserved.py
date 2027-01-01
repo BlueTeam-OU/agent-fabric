@@ -45,8 +45,9 @@ PREFIXES = {"CLAUDE_": "the Claude account assignment (fabric-accounts) and the 
 
 # The store's own directories beside env/ (ADR-038 rule 10, ADR-076 rule 2), which the fabric writes and applies: a
 # client's credentials, a sender's sealed outbox, its grant records, the parent's relay records. No valid name
-# (NAME_RE) holds a slash, so no `set` or `rm` reaches them by name; they are listed so that a store path beginning
-# with one is classified as the fabric's wherever a path, not a name, is being judged (fabric-secrets status).
+# (NAME_RE) holds a slash, so no `set` or `rm` reaches them by name and no current caller of reserved() passes one;
+# they are listed so that a judge of a store path, not a name, answers the same way the name judges do. Status
+# reports such paths through entries.client_strays, not through here.
 TREE_PREFIXES = {"client/": "a client's credential, put by the agent's parent (ADR-038 rule 10) and applied by fabric-secrets sync",
                  "outbox/": "a sealed handoff, written by fabric-grant and removed by the relay or the sweep (ADR-076)",
                  "grants/": "a grant record, written by fabric-grant (ADR-076)",
