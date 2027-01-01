@@ -282,6 +282,10 @@ def main() -> int:
         shutil.copy2(f"{ROOT}/runtime/python.json", f"{fab}/runtime/python.json")
         shutil.copytree(f"{ROOT}/tools/fabric/provisioning", f"{fab}/tools/fabric/provisioning", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(f"{ROOT}/tools/fabric/process.py", f"{fab}/tools/fabric/process.py")   # provisioning/bounded.py re-exports it
+        # provisioning/signing.py reads policies/signing.json through the project's one reader (guards/signing_policy.py).
+        os.makedirs(f"{fab}/tools/fabric/guards", exist_ok=True)
+        for f in ("__init__.py", "signing_policy.py"):
+            shutil.copy2(f"{ROOT}/tools/fabric/guards/{f}", f"{fab}/tools/fabric/guards/")
         # control/upgrade.py is the managed gate's home (ADR-043 rule 6). The fixture's stands in for it: the host is
         # in force unless {fab}/managed-refusal holds a refusal, which a case writes to put it out of force.
         put(f"{fab}/tools/fabric/control/__init__.py", "")
@@ -578,7 +582,9 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
         shutil.copy2(f"{seq}/tools/secret_store.py", f"{fab}/tools/fabric/")
         ssh_log = f"{seq}/ssh.log"
 
-        def seq_run(backend: str, *args: str) -> tuple[int, str]:
+        def seq_run(backend: str, *args: str, signing: bool = False) -> tuple[int, str]:
+            """The sequence runs have no terminal and no signing key: without --no-signing-key a run of an account that cannot
+            sign ends exit 3 (ADR-057 rule 11), which is what `signing=True` reads; every other case is about the other steps."""
             if os.path.exists(calls):
                 os.remove(calls)
             h = ["--host", "far-host"] if backend == "ssh" else []
@@ -590,6 +596,7 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                    # A relay nobody answers: nothing of a new account's run may need it.
                    "CLAUDE_BRIDGE_URL": "http://127.0.0.1:9"}
             argv = with_account(args, ("--claude-account", "acct-one"))
+            argv = [*argv, *([] if signing else ["--no-signing-key"])]
             r = subprocess.run([sys.executable, shim, *argv, *h], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True, timeout=600)
             return r.returncode, r.stdout
