@@ -1968,6 +1968,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   attribute lines of head the fix removes or rewrites (§5 rule 7).
 - A 2027-01-02 — those lines are the old side of the fix's diff at its parent;
   a finding names a harvested defect on one of them at head (§2, §5 rule 7).
+- A 2027-01-02 — the owner accepted leaving the fix's test files out of
+  blame, a widening the 2026-12-31 note had called a narrowing (§5 rule 7).
 - Keywords: review calibration, calibrate, classifier, judge, owner labels, held-out, seeded defects, recall, precision, TPR, TNR, Rogan-Gladen, McNemar, TOST, pass^k, gavel, review routing, P3.
 
 ### ADR-067 — One owning module per cross-cutting mechanism (Proposed)
