@@ -69,6 +69,25 @@ class Policy:
                 return g
         return None
 
+    def authorize(self, granter_role: str, recipient_role: str, entry: str, *, provider: str | None = None) -> Grant:
+        """The grant that lets `granter_role` hand `entry` to `recipient_role`, or a StoreError naming the first thing
+        the policy does not allow: the same refusals the relay makes, taken early by the grant command (ADR-076 rule
+        8), so that nothing is minted for a handoff the relay would refuse. `provider`, where given, narrows the grant
+        to that provider's."""
+        if not self.present:
+            raise StoreError("no grant policy: policies/handoff-grants.json is not at the operator's origin/main")
+        mine = [g for g in self.grants_of(granter_role) if provider is None or g.provider == provider]
+        if not mine:
+            raise StoreError(f"the grant policy lists no grant for the role {granter_role!r}"
+                             + (f" at the provider {provider!r}" if provider else ""))
+        recipients = [g for g in mine if g.recipient_entries(recipient_role)]
+        if not recipients:
+            raise StoreError(f"the grant policy does not let the role {granter_role!r} grant to the role {recipient_role!r}")
+        for g in recipients:
+            if entry in g.recipient_entries(recipient_role):
+                return g
+        raise StoreError(f"the grant policy does not let the role {granter_role!r} grant {entry} to the role {recipient_role!r}")
+
     def grants_of(self, granter_role: str) -> tuple[Grant, ...]:
         return tuple(g for g in self.grants if g.granter_role == granter_role)
 

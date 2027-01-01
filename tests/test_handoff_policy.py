@@ -89,6 +89,28 @@ def main() -> int:
     empty = policy(lambda d: d.update(grants=[]))
     check("a present file with no grant is present and grants nothing", empty.present and not empty.grants)
 
+    def denies(label: str, says: str, *args, **kw) -> None:
+        try:
+            p.authorize(*args, **kw)
+        except StoreError as e:
+            check(label, says in str(e), e)
+        else:
+            check(label, False, "authorized")
+
+    check("a granter, recipient role and listed entry are authorized",
+          p.authorize("architect-cto", "edge-hosting", READ) is g and p.authorize("architect-cto", "edge-hosting", READ, provider="edge") is g)
+    denies("a granter role the policy does not list is refused", "no grant for the role 'coordinator'", "coordinator", "edge-hosting", READ)
+    denies("a provider the granter has no grant at is refused", "provider 'other'", "architect-cto", "edge-hosting", READ, provider="other")
+    denies("a recipient role not listed is refused", "to the role 'nobody'", "architect-cto", "nobody", READ)
+    denies("an entry listed for another recipient is refused", "grant client/gzapi/OTHER_TOKEN.gpg to the role 'edge-hosting'",
+           "architect-cto", "edge-hosting", "client/gzapi/OTHER_TOKEN.gpg")
+    denies("the minting key is not an entry anyone may receive", f"grant {MINTER}", "architect-cto", "edge-hosting", MINTER)
+    try:
+        hp.Policy(present=False).authorize("architect-cto", "edge-hosting", READ)
+        check("an absent policy refuses as `no grant policy`", False, "authorized")
+    except StoreError as e:
+        check("an absent policy refuses as `no grant policy`", "no grant policy" in str(e), e)
+
     refuses("an unknown top-level key refuses the file", lambda d: d.update(note="x"), "'note'")
     refuses("an unknown grant key refuses the file", lambda d: grant0(d).update(extra=1), "'extra'")
     refuses("an unknown recipient key refuses the file", lambda d: grant0(d)["recipients"][0].update(extra=1), "'extra'")
