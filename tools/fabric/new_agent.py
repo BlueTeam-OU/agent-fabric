@@ -32,8 +32,8 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             --no-claude-account, --claude, --project: exit 2.
   stdin     never read by this process; the worker phases and step 11's
             gpg inherit it (pinentry asks there). Step 11 runs when stdin
-            and stdout are both terminals, or with none while this login's
-            gpg-agent holds every passphrase of the key (ADR-057 §5 rule 11).
+            and stdout are both terminals, or with none for a key stored
+            without a passphrase (gpg-agent's protection column, ADR-057 §5 rule 11).
   env       AGENT_FABRIC_HOSTS_REGISTRY (default runtime/hosts/registry.json);
             everything else reaches the host executor, the worker and the
             store tools as found.
@@ -156,7 +156,7 @@ from provisioning.carrier_step import OPEN_EXIT  # noqa: E402
 from provisioning.new_agent_args import HELP, Exit, die, parse, parse_signing_key_only, say  # noqa: E402
 from provisioning.github_signing_key import scope_notice  # noqa: E402
 from provisioning.verify import SIGNING_KEY_ONLY  # noqa: E402
-from provisioning.signing import account_holds, key_unprotected, on_tty, signing_fpr, signing_key  # noqa: E402
+from provisioning.signing import account_holds, on_tty, protected_why, signing_fpr, signing_key  # noqa: E402
 from provisioning.steps import Steps  # noqa: E402
 from provisioning import surname as persona_surname  # noqa: E402
 from provisioning.store_step import HUMAN_SHARED, claude_template, login_kind, secrets_step  # noqa: E402
@@ -306,7 +306,7 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
     who = ["--human"] if human else [role]
     # Step 11 needs a person at a terminal (pinentry asks there) or a key stored without a passphrase
     # (ADR-057 §5 rule 11).
-    signing_next = not human and not o["no-signing-key"] and (on_terminal() or key_unprotected())
+    signing_next = not human and not o["no-signing-key"] and (on_terminal() or not protected_why())
 
     # ---- 0-4 on the host ---------------------------------------------------
     claude = ["--claude", o["claude"]] if o["claude"] else []
@@ -368,10 +368,10 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
     elif not human and not dry and not o["no-signing-key"]:
         # No terminal and a protected key (ADR-057 §5 rule 11): the run is not finished silently. An account that
         # already holds the key can sign, so only one that lacks it opens the exit.
-        fpr, why = signing_fpr()
+        fpr, _ = signing_fpr()
         if not fpr or not account_holds(login, host, fpr):
-            say(f"11. the signing key: NOT carried — no terminal, and the key is protected by a passphrase"
-                + (f" ({why})" if why else "") + f"; {login} cannot sign commits until it is")
+            say(f"11. the signing key: NOT carried — no terminal, and {protected_why() or 'the key could not be carried'}; "
+                f"{login} cannot sign commits until it is")
             say(f"    the owner's one line, at a terminal: {SIGNING_KEY_ONLY.format(login=login)}")
             return OPEN_EXIT
     return OPEN_EXIT if left_open else 0

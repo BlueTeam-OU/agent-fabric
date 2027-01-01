@@ -143,7 +143,7 @@ if cmd[0] == "gpg" and "--list-secret-keys" in cmd and cmd[-1] == SHARED:
     if w.get("shared_list_rc"): err("gpg: keyring unreadable (injected)", w["shared_list_rc"])
     if not w["shared_has"].get(host): err("gpg: error reading key: No secret key", 2)
     out(SHARED_LISTING)
-if cmd[0].endswith("fabric-sign"):
+if cmd[0].endswith("fabric-sign") or (cmd[0] == "sh" and "ready openpgp" in cmd[2]):
     if w.get("ready_rc"): err("fabric-sign ready: step 3 sign and timestamp: no calendar answered (injected)", w["ready_rc"])
     out("ready openpgp\n")
 if cmd[0] == "gpg":
@@ -466,9 +466,9 @@ def main() -> int:
     rc2b, said2b = lab2.move()
     check("a policy that names no key carries none, and says so", rc2b == 0 and "the policy names none" in said2b and not lab2.load()["shared_has"][DST]
           and not any(c["argv"][0].endswith("fabric-sign") for c in lab2.calls()), said2b)
-    lab2 = fresh(shared_list_rc=5, accounts=[SRC, DST])
+    lab2 = fresh(shared_list_rc=2, accounts=[SRC, DST])
     rc2b, said2b = lab2.move()
-    check("a listing of the target's keyring that fails (not 'no such key') is a refusal, never absence", rc2b == 1 and "could not be read for the shared signing key" in said2b
+    check("a listing of the target's keyring that fails with status 2 but not gpg's 'No secret key' is a refusal, never absence", rc2b == 1 and "could not be read for the shared signing key" in said2b
           and mutating(lab2.calls()) == [], said2b)
     lab2 = fresh(); lab2.extra_env = {"FAKE_GPG_EXPORT_RC": "2"}
     rc2b, said2b = lab2.move()
@@ -480,9 +480,10 @@ def main() -> int:
           and not any(c["argv"][0].endswith("fabric-secrets") for c in lab2.calls()), said2b)
     lab2 = fresh(); lab2.terminal = True
     rc2b, said2b = lab2.move()
-    tty_calls = [c for c in lab2.calls() if c["argv"][0].endswith("fabric-sign")]
-    check("with a terminal, the account's ready runs through the person's terminal (hostexec --tty); without one it does not",
-          rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
+    tty_calls = [c for c in lab2.calls() if c["argv"][0] == "sh" and "ready openpgp" in c["argv"][2]]
+    check("with a terminal, the account's ready runs through the person's terminal (hostexec --tty), naming its pty for gpg and taking the key as an argument; without one it does not",
+          rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and "GPG_TTY=" in tty_calls[0]["argv"][2] and tty_calls[0]["argv"][-1] == SHARED
+          and SHARED not in tty_calls[0]["argv"][2] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
     lab2 = fresh(ready_rc=1, )
     lab2.terminal = True
     rc2b, said2b = lab2.move()

@@ -140,10 +140,11 @@ def signing_fpr() -> tuple[str, str]:
     return fpr, ""
 
 
-def key_unprotected() -> bool:
-    """Whether step 11 can run with no terminal: the key this login signs with is stored without a passphrase."""
-    fpr, _ = signing_fpr()
-    return bool(fpr) and not needs_passphrase(fpr)
+def protected_why() -> str:
+    """"" when step 11 can run with no terminal (the key this login signs with is stored without a passphrase), else the
+    real reason it cannot: no signing key here, or what needs_passphrase found."""
+    fpr, why = signing_fpr()
+    return needs_passphrase(fpr) if fpr else why
 
 
 def signing_key(login: str, host: str, *, via: str = "") -> int:
@@ -164,7 +165,7 @@ def signing_key(login: str, host: str, *, via: str = "") -> int:
     def failed(why: str) -> int:
         say(f"11. the signing key: FAILED — {why}")
         say(f"    the owner's one line, at a terminal (pinentry asks the passphrase there): {SIGNING_KEY_ONLY.format(login=login)}")
-        say("    or by hand, as this login, in a terminal (the key has a passphrase):")
+        say("    or by hand, as this login, in a terminal:")
         for text in signing_key_lines(login, via):
             print(f"new-agent: {text}", file=sys.stderr)
         return 1
@@ -217,7 +218,7 @@ def import_key(login: str, fpr: str, as_account: list[str], *, terminal: bool | 
     fleet's signing key: new-agent step 11 and move_agent step 2b both call it."""
     terminal = on_tty() if terminal is None else terminal
     say(f"{step} the signing key {fpr[-16:]}: exported here, imported as {login}; "
-        + ("gpg's pinentry asks for its passphrase" if terminal else "gpg-agent holds its passphrase"))
+        + ("gpg's pinentry asks for its passphrase" if terminal else "the key is stored without a passphrase"))
     env = dict(os.environ)
     if terminal and not env.get("GPG_TTY") and os.isatty(0):
         env["GPG_TTY"] = os.ttyname(0)

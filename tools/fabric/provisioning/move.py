@@ -48,6 +48,9 @@ FINGERPRINT = re.compile(r"[0-9A-F]{40,64}")
 SIGN_LINE = b"move-agent: a test signature\n"
 ACCOUNT_JOBS = "projects/agent-fabric/bin/fabric-jobs"
 ACCOUNT_SECRETS = "projects/agent-fabric/bin/fabric-secrets"
+# `fabric-sign ready` at the person's terminal: hostexec's `env -i` leaves the account's gpg no GPG_TTY, so the shell names the pty
+# it was given before gpg's pinentry runs (step 11's test signature does the same). The key is "$1", never spliced.
+READY_TTY = 't="$(tty)" || t=""; GPG_TTY="$t" exec ' + cfg.ACCOUNT_SIGN + ' ready openpgp "$1"'
 ACCOUNT_ROLE = "projects/agent-fabric/bin/fabric-role"
 # The working-state classes, in the order `fabric-secrets state count|apply` print them (secretstore/statecopy.CLASSES; the test pins
 # the equality). The jobs are the one member the restore leaves to its own step: that file on the target is the source's current
@@ -322,9 +325,10 @@ class Move:
 
     def shared_on_target(self) -> bool:
         """Whether the account's keyring on the target holds the shared key's signing secret; a listing that did not answer is a
-        refusal, and only gpg's "no such key" (status 2) is absence."""
+        refusal, and only gpg's "No secret key" at status 2 is absence."""
         r = self.hx.run(self.target, ["gpg", "--batch", "--list-secret-keys", "--with-colons", "--", self.shared], login=self.login, timeout=120)
-        if r.rc == 2:
+        # gpg and hostexec both exit 2 for many errors; only gpg's own words are "this keyring holds no such key".
+        if r.rc == 2 and "No secret key" in r.err:
             return False
         if not r.ok:
             raise Refused(f"{self.login}'s keyring on {self.target} could not be read for the shared signing key: {r.why()}")
@@ -592,7 +596,7 @@ class Move:
         # on the terminal (as step 11's test signature does); with none it is captured, and a passphrase it cannot ask is the refusal.
         ready_cmd = [cfg.ACCOUNT_SIGN, "ready", "openpgp", key]
         if self.e.terminal():
-            rc = self.hx.through(self.target, ready_cmd, login=self.login, timeout=300, tty=True)
+            rc = self.hx.through(self.target, ["sh", "-c", READY_TTY, "_", key], login=self.login, timeout=300, tty=True)
             if rc != 0:
                 raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp exit {rc}, above)")
         else:

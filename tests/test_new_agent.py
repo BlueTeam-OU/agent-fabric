@@ -755,7 +755,7 @@ esac
         signed: list[tuple[str, str]] = []
         vias: list[str] = []
         saved_terminal, saved_signing = na.on_terminal, na.signing_key
-        saved_gate = (na.key_unprotected, na.signing_fpr, na.account_holds)
+        saved_gate = (na.protected_why, na.signing_fpr, na.account_holds)
         ORCH_FPR = "A" * 40
 
         scope_notice_real = na.scope_notice
@@ -766,14 +766,14 @@ esac
             scope_calls.append(1)
             return scope_text[0]
 
-        def orchestrate(*argv, hosts_path=hosts, terminal=False, signing_rc=0, unprotected=False, held=True):
+        def orchestrate(*argv, hosts_path=hosts, terminal=False, signing_rc=0, unprotected=False, held=True, why=None):
             if not any(a.startswith("--claude-account") or a in ("--no-claude-account", "--human") for a in argv):
                 argv = (*argv, "--claude-account", "acct-one")
             # Never the runner's own terminal: a case says whether there is one.
             na.on_terminal = lambda: terminal
             # Whether the key is stored without a passphrase, and whether the account already has the key: each case says.
-            na.key_unprotected = lambda: unprotected
-            na.signing_fpr = lambda: (ORCH_FPR, "")
+            na.protected_why = lambda: "" if unprotected else (why or "keygrip(s) AAAAAAAA of the key are stored with a passphrase (or unknown to gpg-agent)")
+            na.signing_fpr = lambda: ("", why) if why else (ORCH_FPR, "")
             na.account_holds = lambda login, host, fpr: held
             # The operator's gh is not asked (GitHub, the runner's token): the cases about the scope notice replace this.
             na.scope_notice = scope_notice_seen
@@ -903,8 +903,12 @@ esac
             rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", held=False)
             check("no terminal and a protected key: no step 11, finish prints the lines as before — and the run says the account cannot sign, exit 3",
                   rc == 3 and signed == [] and "--signing-key-next" not in calls and "11. the signing key: NOT carried" in err
-                  and "new cannot sign commits until it is" in err
+                  and "keygrip(s) AAAAAAAA of the key are stored with a passphrase" in err and "new cannot sign commits until it is" in err
                   and "--signing-key-only new" in err, f"{rc}\n{err}\n{calls}")
+            rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", held=False, why="this login's git config names no user.signingkey")
+            check("…and the line names the real reason, not a passphrase the run never found",
+                  rc == 3 and "NOT carried — no terminal, and this login's git config names no user.signingkey" in err
+                  and "stored with a passphrase" not in err and "protected by a passphrase" not in err, f"{rc}\n{err}")
             rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account")
             check("…unless the account already holds the key: nothing said, exit 0",
                   rc == 0 and signed == [] and "NOT carried" not in err, f"{rc}\n{err}")
@@ -961,7 +965,7 @@ esac
                 calls = open(f"{fk}/hx.calls").read() if os.path.exists(f"{fk}/hx.calls") else ""
                 return rc, msg, err.getvalue(), calls
             rc, msg, err, calls = key_only("new", terminal=False)
-            check("no terminal: no refusal of its own (step 11 decides on the cache); an absent account is still refused first",
+            check("no terminal: no refusal of its own (step 11 decides on the key's protection); an absent account is still refused first",
                   rc == 1 and "new has no account on here" in msg and signed == [], f"{msg}\n{calls}")
             rc, msg, err, calls = key_only("new")
             check("an account the host does not have: refused before the key is exported",
@@ -1135,7 +1139,7 @@ esac
             else:
                 os.environ["AGENT_FABRIC_OPERATOR"] = saved[5]
             na.on_terminal, na.signing_key = saved_terminal, saved_signing
-            na.key_unprotected, na.signing_fpr, na.account_holds = saved_gate
+            na.protected_why, na.signing_fpr, na.account_holds = saved_gate
 
         print("step 11, the signing key, between two scratch keyrings")
         # The coordinator's keyring (gA) and the account's (gB), each its own
