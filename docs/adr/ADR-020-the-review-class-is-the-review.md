@@ -70,6 +70,16 @@ how the review was made, not what it is worth.
 - **The reviewer on a coding tier's export.** Rejected: the
   reviewer on `opus` followed `code-high`'s export; the class's model
   reaches its agent file instead (ADR-005).
+- **A finding shaped required-fix, acceptance-check or
+  maintainer-choice** in place of, or beside, its level. Declined: it is
+  a new field on the `Finding:` line, which `post-review`, the arm's
+  gate 4c, ADR-066's per-level precision and every posted review
+  already parse. The arm refuses an open finding at any level and lifts
+  one only by a named `--defer` with its reason, which is where a
+  maintainer's choice is written down; the observable condition that
+  closes a finding is its suggested fix and the `confirmed` path
+  behind it. Taken up if ADR-066 calibration shows the levels do not
+  separate what must be fixed.
 
 ## 4. Rationale
 
@@ -274,3 +284,4 @@ The body above reads current; each change's full note is in [history/ADR-020-ame
 | 2026-11-03 | On an app's PR the push account posts the review | §5 rule 7: on a PR an app opened, a marked review from the account `gh` acts as is coverage in review-status, the checkpoint, arm's gate 4c and pr-counts; an account it cannot read stops the reader |
 | 2026-11-05 | A record PR is not reviewed | §5 rule 1: a record PR on a direct project arms on the owner's ruling with no review-class review, as ADR-019 §5 rule 1 (A 2026-11-05) decided; the rule names the exception |
 | 2026-11-21 | A finding on a supplied hunk is the integrator's to fix | §5 rule 11: the caller fixes it in its own `Answers:` commit and re-reviews it; never sent back to the supplier, but where a fence keeps the path from the caller; the owner's word on #652 |
+| 2026-12-31 | The severity shape is declined | §3: a required-fix / acceptance-check / maintainer-choice field on findings is declined; the level, the suggested fix and a named `--defer` carry it, until ADR-066 calibration shows otherwise (j151) |

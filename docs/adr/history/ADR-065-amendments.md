@@ -141,3 +141,25 @@ The citation is a machine line, not `[[obs-<n>]]` in prose as `ocr` writes it: a
 It gates nothing, for three reasons. An id proves the reviewer looked, never that it read correctly, and a patch `review_diff` of the whole range covers every path at once. No live review has cited yet, so nobody knows how often a sound finding would be warned on. And ids count per server process: two sessions reviewing one range give two calls the same id, which the reader reports as ambiguous rather than resolve. `post-review` therefore prints the problems as warnings for a Claude report that has findings (a report of `Finding: none` and a Codex report, which has no ids, are not checked) and posts as before; that wiring is devex-tooling's, whose entry `github/` is, by REQUEST. Making it refuse or uncount is a later amendment, argued from a record of the warnings on real reviews.
 
 The agent file is part of the config fingerprint (§2 C), so once this is distributed the first review of each open PR after it is a full review, not a checkpoint round.
+
+### Amendment 2026-12-31 — Three review ideas declined until a measure asks
+
+Three ideas taken over from develop-qzapp/user's ideas list (REQUEST 01a25610-7eb1, jobs j1339-j1341, now the coordinator's j151) were each asked for a decision before any code. None names an observed failure; each answers a problem a measure this fabric already defines would show first.
+
+The fact-check pass (j1340, from `ocr`) would flag a finding the diff contradicts and act on nothing above P3. That is a precision problem. ADR-066's adjudication agreement and per-level precision measure it, and neither has a label yet (`docs/review-calibration/` does not exist on main). A second dispatch per review to fix a rate nobody has read is cost without evidence (ADR-036); it is taken up when a held-out rate shows false findings.
+
+Per-path lenses (j1341) would bind a lens to a path so the dispatcher cannot forget it. That answers a missed lens, and no miss has been traced to one: lenses today are named in the brief and the card, and `general` is always on. ADR-066 seeded recall is the measure; a lens bound by path changes the reviewer's configuration, which rule 9 of that record asks to be compared.
+
+The `excluded` coverage set (j1339) would let the dispatcher seal, before dispatch, paths outside the coverage denominator. The request asked first whether `default` `not read` covers it. It does for honesty: a skipped path is said, with its reason. What it does not do is count — and that is deliberate (§5 rule 4): the author does not choose what the review may skip (ADR-000, P3). Where a kind of path needs no reading, code decides it, as imported history (A 2026-12-07) and drain writers files (A 2026-12-23) are decided, each by its own amendment.
+
+ADR-066's Future Evolution carries the one idea of the six that is taken as a measure (harvested defects, j1338); ADR-020 §3 carries the declined severity shape (j1337).
+
+### Amendment 2026-12-31 — Judged out-of-range paths declined
+
+The sixth idea (j1342, now the coordinator's j151) would let a judging review vouch, in a `judged` set of its coverage block, for out-of-range paths it read, so that `not_reviewed` could cover a finding judged `fixed` elsewhere or `not-real` on a path the fix range never touched. Its evidence was python-dev-01's REPLY 01a250de-7a6a, asked for again. The answer (REPLY 01a2ccdd) is that the point was structural, read from `post_review` refusing a coverage block that names a path outside its range, and that no PR or review was seen where an out-of-range judgement closed a finding wrongly or unread; no survey was made.
+
+That structure is what the amendment of 2026-12-07 already settled: a judgement is held absent only when the finding's path is in the judging range and marked `not read`, and an out-of-range path closes as before, because a fix range cannot mark an untouched path read. A `judged` set would add a field every reader parses and a reviewer's claim nothing checks, to cure a failure nobody has seen (ADR-001). It is declined; a case of a wrong out-of-range closing reopens it.
+
+### Amendment 2027-01-02 — A path-bound lens is not yet in ADR-066's configuration
+
+The 2026-12-31 decline of per-path lenses said a lens bound to a path "is a change to the reviewer's configuration" ADR-066 rule 9 compares. The review of #973 at d9734bfb found that it is not: ADR-066 §2's configuration is the engine, the resolved model id, the effort and the rendered instructions' sha256, and the lenses and the project card are separate files the brief renderer reads, so changing one starts no new configuration and no rule 9 comparison (F4). The decline stands on its other ground, that no miss has been traced to a lens; §7 now says what a path-bound lens would need first.
