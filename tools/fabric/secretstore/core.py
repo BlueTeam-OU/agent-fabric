@@ -20,6 +20,10 @@ from .lineage import LOGIN_RE, UID_DOMAIN, AGENT_ID_RE, StoreError, born_of  # n
 # tools/fabric, as it was while this lived in secret_store.py.
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+# A client's key in projects/clients.json as a store path spells it (client/<client>/<NAME>.gpg). The shape only: that
+# the client is listed is trust._PathFacts's, read at the operator's main. No dot, so no `..` or `.git` part.
+CLIENT_PATTERN = r"[a-z0-9][a-z0-9_-]{0,31}"
+CLIENT_RE = re.compile(rf"^{CLIENT_PATTERN}$")
 
 
 class NotInLineage(StoreError):

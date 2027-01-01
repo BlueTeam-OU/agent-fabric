@@ -150,6 +150,38 @@ def main() -> int:
           r.returncode == 0 and got == [f"{n}=unset" for n in (*CREDENTIALS, "OTHER")], got)
     check("…and no value of it in the env file", b"caf" not in open(bad, "rb").read())
 
+    print("session-seal: the client files")
+    chome = os.path.join(tmp, "client-home")
+    ccfg = os.path.join(chome, ".config", "agent-fabric")
+    write(os.path.join(ccfg, "secrets.env"), f"export GH_TOKEN={VALUES[0]}\n")
+    write(os.path.join(ccfg, "env.sh"), f"export {PLAIN}=640\n")
+    write(os.path.join(ccfg, "clients", "acme.env"), f"# client acme\nexport ACME_KEY='{VALUES[1]}'\nexport {PLAIN}=640\n"
+                                                      f"export GH_TOKEN={VALUES[0]}\n", 0o600)
+    write(os.path.join(ccfg, "clients", "globex.env"), f"export GLOBEX_KEY={VALUES[0]}\nexport ACME_KEY=other-value\n", 0o600)
+    with open(os.path.join(ccfg, "clients", "bad.env"), "wb") as f:
+        f.write(b"export BAD_KEY=caf\xe9\n")
+    write(os.path.join(ccfg, "clients", "notes.txt"), "export NOT_ENV_KEY=x\n")
+    os.makedirs(os.path.join(ccfg, "clients", "dir.env"))
+    cfile = os.path.join(tmp, "clients.env")
+    subprocess.run([sys.executable, SEAL], capture_output=True, timeout=30, env=base_env(chome, cfile))
+    cnames = ("ACME_KEY", "GLOBEX_KEY", "BAD_KEY", "NOT_ENV_KEY", PLAIN)
+    got = subprocess.run(["bash", "-c", f'source "{cfile}"; for n in GH_TOKEN {" ".join(cnames)}; do '
+                         '[ -n "${!n+x}" ] && echo $n=set || echo $n=unset; done'], capture_output=True, text=True,
+                         timeout=30, env={"PATH": "/usr/bin:/bin", **{n: "planted" for n in ("GH_TOKEN", *cnames)}}).stdout.split()
+    check("every client file's names unset; a non-.env file, a directory and env.sh's plain name kept",
+          got == ["GH_TOKEN=unset", "ACME_KEY=unset", "GLOBEX_KEY=unset", "BAD_KEY=unset", "NOT_ENV_KEY=set", f"{PLAIN}=set"], got)
+    seal = [ln for ln in text_of(cfile).splitlines() if ln.endswith(MARKER)]
+    check("one line, each name once, no value", len(seal) == 1 and seal[0].split().count("ACME_KEY") == 1
+          and seal[0].split().count("GH_TOKEN") == 1 and not any(v in text_of(cfile) for v in VALUES), seal)
+    subprocess.run([sys.executable, SEAL], capture_output=True, timeout=30, env=base_env(chome, cfile))
+    check("once per file with client files too", text_of(cfile).count(MARKER) == 1)
+    shutil.rmtree(os.path.join(ccfg, "clients"))
+    nodir = os.path.join(tmp, "nodir.env")
+    r = subprocess.run([sys.executable, SEAL], capture_output=True, text=True, timeout=30, env=base_env(chome, nodir))
+    check("no clients directory: no error, secrets.env's names still unset",
+          (r.returncode, r.stdout) == (0, "") and " GH_TOKEN" in text_of(nodir) and "ACME_KEY" not in text_of(nodir),
+          text_of(nodir))
+
     print("session-seal: the workspace copy, session-start.sh as the workspace settings run it")
     ws = json.load(open(WORKSPACE, encoding="utf-8"))
     commands = [h["command"] for g in ws["hooks"]["SessionStart"] for h in g["hooks"]]

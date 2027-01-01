@@ -9,7 +9,9 @@ which already pushes to a bare remote through the installed hook.
 Mutations each case fails on: _check_secret_values removed from pre_commit (staged cases) or from commit_msg (message cases), or
 placed after the owner's return (the owner case); a needle form dropped from needles() (the form cases); _base64_runs at one
 alignment only (the base64 offsets); a value under MIN_CHARS searched (the short case); IGNORE ignored (the ignored case); the path
-printed with a name hit (the name case); a missing file raising (no-file case); an unreadable one admitting (unreadable case); the
+printed with a name hit (the name case); a missing file raising (no-file case); a value read line by line (the multi-line case), or an unclosed quote
+swallowing the entries after it (the unclosed case), the line-wise reading dropped (the apostrophe case), or any but the first value of one
+name (the same case and the three-values case); an unreadable one admitting (unreadable case); the
 scissors' tail searched or comment lines dropped (the message cases); scan_objects reading blobs only (the history message case); a
 gitlink read (the submodule case); the history capped at twenty (the many-findings case); _cat joining its feeder before it ends
 git (the hang case, which then hangs), or the feeder's broken pipe uncaught (the same case, by its stderr); the unread count
@@ -20,6 +22,7 @@ import base64
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -74,6 +77,16 @@ class Needles(unittest.TestCase):
         self.assertEqual(sv.find(VALUE.encode() + b" " + base64.b64encode(VALUE.encode()), self.ns), [("FAKE_TOKEN", "as written")])
 
 
+def write_client(home: str, client: str, text: str) -> str:
+    d = os.path.join(home, ".config", "agent-fabric", "clients")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, f"{client}.env")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(path, 0o600)
+    return path
+
+
 class Load(unittest.TestCase):
     def setUp(self):
         self.fabric = Fabric()
@@ -95,6 +108,74 @@ class Load(unittest.TestCase):
             self.skipTest("running as a user who reads a mode-0 file")
         with self.assertRaises(sv.CannotJudge):
             sv.load(self.fabric.home)
+
+    def test_a_client_files_values_are_searched_under_the_clients_name(self):
+        write_secrets(self.fabric.home, f"export FAKE_TOKEN={VALUE}\n")
+        write_client(self.fabric.home, "acme", f"export ACME_KEY='{PASS}'\nexport SHORT=abc\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got, {"FAKE_TOKEN": VALUE, "client/acme/ACME_KEY": PASS})
+        self.assertEqual(sv.find(PASS.encode(), sv.needles(got)), [("client/acme/ACME_KEY", "as written")])
+
+    def test_a_quoted_value_over_several_lines_is_searched_whole(self):
+        # A line inside the value that reads as an entry is searched too: a needle cut from the secret, never a missed one.
+        pem = f"-----BEGIN FIXTURE KEY-----\n{VALUE}\nexport INSIDE_THE_KEY={VALUE}x\n-----END FIXTURE KEY-----"
+        write_client(self.fabric.home, "acme", f"export ACME_PEM={shlex.quote(pem)}\nexport ACME_KEY='{PASS}'\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got, {"client/acme/ACME_PEM": pem, "client/acme/INSIDE_THE_KEY": VALUE + "x", "client/acme/ACME_KEY": PASS})
+        self.assertIn(("client/acme/ACME_PEM", "as written"), sv.find(pem.encode(), sv.needles(got)))
+
+    def test_an_unclosed_quote_closed_by_a_later_apostrophe_swallows_no_entry(self):
+        # The shell's reading closes BROKEN's quote at the comment's apostrophe and takes every line between as its value.
+        other = "fixture-other-value-9876543210"
+        write_secrets(self.fabric.home, f"export BROKEN='oops\nexport FAKE_TOKEN={VALUE}\n# don't\nexport BROKEN={other}\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got["FAKE_TOKEN"], VALUE)
+        self.assertEqual(got["BROKEN"], f"oops\nexport FAKE_TOKEN={VALUE}\n# dont")
+        self.assertEqual(got["BROKEN #2"], other)
+        self.assertEqual(sv.find(VALUE.encode(), sv.needles(got)), [("FAKE_TOKEN", "as written")])
+
+    def test_an_unclosed_quote_skips_its_entry_alone(self):
+        write_client(self.fabric.home, "acme", f"export BROKEN='unterminated\nexport ACME_KEY={VALUE}\n")
+        self.assertEqual(sv.load(self.fabric.home), {"client/acme/ACME_KEY": VALUE})
+
+    def test_every_value_of_a_name_exported_more_than_once_is_searched(self):
+        # The shell keeps the last: the live value is the third here, and the one a commit would carry.
+        values = [f"{VALUE}-first", f"{VALUE}-second", f"{VALUE}-third"]
+        write_secrets(self.fabric.home, "".join(f"export FAKE_TOKEN={v}\n" for v in values) + f"export FAKE_TOKEN={values[0]}\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got, {"FAKE_TOKEN": values[0], "FAKE_TOKEN #2": values[1], "FAKE_TOKEN #3": values[2]})
+        self.assertEqual(sv.find(values[2].encode(), sv.needles(got)), [("FAKE_TOKEN #3", "as written")])
+
+    def test_no_clients_directory_is_nothing_to_search(self):
+        write_secrets(self.fabric.home, f"export FAKE_TOKEN={VALUE}\n")
+        self.assertEqual(sv.load(self.fabric.home), {"FAKE_TOKEN": VALUE})
+
+    def test_only_regular_env_files_directly_in_the_directory_are_read(self):
+        write_client(self.fabric.home, "acme", f"export ACME_KEY={VALUE}\n")
+        d = os.path.join(self.fabric.home, ".config", "agent-fabric", "clients")
+        with open(os.path.join(d, "notes.txt"), "w", encoding="utf-8") as fh:
+            fh.write("export OTHER_KEY=not-an-env-file-value\n")
+        os.makedirs(os.path.join(d, "sub.env"))
+        self.assertEqual(sv.load(self.fabric.home), {"client/acme/ACME_KEY": VALUE})
+
+    def test_an_unreadable_client_file_cannot_judge_and_names_its_path(self):
+        path = write_client(self.fabric.home, "acme", f"export ACME_KEY={VALUE}\n")
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o600)
+        if os.access(path, os.R_OK):
+            self.skipTest("running as a user who reads a mode-0 file")
+        with self.assertRaises(sv.CannotJudge) as cm:
+            sv.load(self.fabric.home)
+        self.assertIn(path, str(cm.exception))
+        self.assertNotIn(VALUE, str(cm.exception))
+
+    def test_one_name_with_different_values_in_two_clients_finds_both(self):
+        other = "fixture-other-value-9876543210"
+        write_client(self.fabric.home, "acme", f"export SHARED_KEY={VALUE}\n")
+        write_client(self.fabric.home, "globex", f"export SHARED_KEY={other}\n")
+        ns = sv.needles(sv.load(self.fabric.home))
+        self.assertEqual(sv.find(VALUE.encode(), ns), [("client/acme/SHARED_KEY", "as written")])
+        self.assertEqual(sv.find(other.encode(), ns), [("client/globex/SHARED_KEY", "as written")])
 
     def test_a_comment_line_is_searched_and_the_scissors_tail_is_not(self):
         # git keeps a `#` line for -m and -F (review of #433, F1); the tail under the scissors is commit -v's diff, which also shows
