@@ -6,10 +6,11 @@ it searches for the account's ACTUAL values, not for shapes that look like keys,
 CONTRACT
   values    the `export NAME=value` lines of $HOME/.config/agent-fabric/secrets.env and of every
             $HOME/.config/agent-fabric/clients/*.env, the files `fabric-secrets sync` writes for this login (ADR-038),
-            parsed as tools/fabric/launcher/secrets.py parses them. A value under MIN_CHARS, and a name in IGNORE, is
-            not searched. No file or no directory: nothing to search, every check admits. A file that exists but
-            cannot be read: the check cannot judge and REFUSES. A client file's variable is reported as
-            `client/<client>/<NAME>`, so two clients holding one NAME with different values are both searched.
+            parsed as the shell reads them, so a quoted value may span lines. A value under MIN_CHARS, a name in IGNORE,
+            and an entry whose quote never closes are not searched. No file or no directory: nothing to search, every
+            check admits. A file that exists but cannot be read: the check cannot judge and REFUSES. A client file's
+            variable is reported as `client/<client>/<NAME>`, so two clients holding one NAME with different values
+            are both searched.
   needles   each value as written, percent-encoded, JSON-escaped and base64-encoded (standard and URL-safe, at each of
             the three byte alignments, so a value inside a longer base64 run is found too).
   searched  staged      every staged path that differs from HEAD: the staged blob's bytes and the path's name; a gitlink
@@ -82,20 +83,38 @@ def _read_exports(path: str, label: str = "") -> dict[str, str]:
     except OSError as e:
         raise CannotJudge(f"cannot read {path} to check for this account's secret values ({e.strerror})") from None
     out: dict[str, str] = {}
-    for line in text.split("\n"):
-        if not (line.startswith("export ") and "=" in line):
-            continue
-        try:
-            name, value = shlex.split(line[len("export "):])[0].split("=", 1)
-        except (ValueError, IndexError):
-            continue
+    for name, value in _exports(text.split("\n")):
         if name not in IGNORE and len(value) >= MIN_CHARS:
             out[label + name] = value
     return out
 
 
+def _exports(lines: list[str]):
+    """(NAME, value) for each `export NAME=value` entry, read as the shell reads it: a quoted value that spans lines (a PEM
+    key, a JSON key file — sync writes shlex.quote, whose quotes hold newlines) takes the lines up to its closing quote,
+    and those lines are not read as entries of their own. Read line by line, such a value's first line raised and the
+    whole entry went unsearched. An entry whose quote never closes is skipped alone and the next line read
+    on, as before: refusing every commit over one hand-broken line of secrets.env would stop the account, not a leak."""
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if not (line.startswith("export ") and "=" in line):
+            continue
+        for end in range(i, len(lines) + 1):
+            try:
+                words = shlex.split("\n".join([line[len("export "):], *lines[i:end]]))
+            except ValueError:
+                continue
+            if words and "=" in words[0]:
+                name, value = words[0].split("=", 1)
+                yield name, value
+            i = end
+            break
+
+
 def load(home: str | None = None) -> dict[str, str]:
-    """variable → value for every value searched. A line shlex cannot read is skipped, as the launcher skips it.
+    """variable → value for every value searched.
     A client file's variable is keyed `client/<client>/<NAME>`: keyed by NAME alone, two clients holding one NAME
     would collapse to one value and the other would go unsearched."""
     out = _read_exports(secrets_path(home))

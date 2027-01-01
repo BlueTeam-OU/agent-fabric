@@ -9,7 +9,8 @@ which already pushes to a bare remote through the installed hook.
 Mutations each case fails on: _check_secret_values removed from pre_commit (staged cases) or from commit_msg (message cases), or
 placed after the owner's return (the owner case); a needle form dropped from needles() (the form cases); _base64_runs at one
 alignment only (the base64 offsets); a value under MIN_CHARS searched (the short case); IGNORE ignored (the ignored case); the path
-printed with a name hit (the name case); a missing file raising (no-file case); an unreadable one admitting (unreadable case); the
+printed with a name hit (the name case); a missing file raising (no-file case); a value read line by line (the multi-line case), or an unclosed quote
+swallowing the entries after it (the unclosed case); an unreadable one admitting (unreadable case); the
 scissors' tail searched or comment lines dropped (the message cases); scan_objects reading blobs only (the history message case); a
 gitlink read (the submodule case); the history capped at twenty (the many-findings case); _cat joining its feeder before it ends
 git (the hang case, which then hangs), or the feeder's broken pipe uncaught (the same case, by its stderr); the unread count
@@ -20,6 +21,7 @@ import base64
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -112,6 +114,17 @@ class Load(unittest.TestCase):
         got = sv.load(self.fabric.home)
         self.assertEqual(got, {"FAKE_TOKEN": VALUE, "client/acme/ACME_KEY": PASS})
         self.assertEqual(sv.find(PASS.encode(), sv.needles(got)), [("client/acme/ACME_KEY", "as written")])
+
+    def test_a_quoted_value_over_several_lines_is_searched_whole_and_its_lines_are_no_entries(self):
+        pem = f"-----BEGIN FIXTURE KEY-----\n{VALUE}\nexport NOT_AN_ENTRY={VALUE}x\n-----END FIXTURE KEY-----"
+        write_client(self.fabric.home, "acme", f"export ACME_PEM={shlex.quote(pem)}\nexport ACME_KEY='{PASS}'\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got, {"client/acme/ACME_PEM": pem, "client/acme/ACME_KEY": PASS})
+        self.assertEqual(sv.find(pem.encode(), sv.needles(got)), [("client/acme/ACME_PEM", "as written")])
+
+    def test_an_unclosed_quote_skips_its_entry_alone(self):
+        write_client(self.fabric.home, "acme", f"export BROKEN='unterminated\nexport ACME_KEY={VALUE}\n")
+        self.assertEqual(sv.load(self.fabric.home), {"client/acme/ACME_KEY": VALUE})
 
     def test_no_clients_directory_is_nothing_to_search(self):
         write_secrets(self.fabric.home, f"export FAKE_TOKEN={VALUE}\n")
