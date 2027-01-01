@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-from .core import write_confined, NAME_RE, UID_DOMAIN, StoreError, login, AGENT_ID_RE, own_agent_id, store_dir, _run, gpg, git
+from .core import write_confined, NAME_RE, CLIENT_RE, UID_DOMAIN, StoreError, login, AGENT_ID_RE, own_agent_id, store_dir, _run, gpg, git
 from .keys import fingerprints, key_of_store, _ensure_use_subkeys, uid_of, _signing_args
 from .trust import _git_env, _commit, trusted_base, _full, _set_base, _verify_incoming, _taken, _keep_base
 from .lock import write_lock, require_write_lock, lock_wait_s
@@ -93,14 +93,18 @@ def _one_line_off(value: bytes) -> bytes:
     return value[:-1] if value.endswith(b"\n") else value
 
 
-def _write_entry(store: str, name: str, value: bytes, recipient_args: list[str]) -> str:
+def _write_entry(store: str, name: str, value: bytes, recipient_args: list[str], client: str | None = None) -> str:
     """The value EXACTLY as given, multi-line and empty included: sync
     must apply every value as it was set (a PEM key is many lines). A single-line value is pass's shape as it is: the
     secret on the first line. --no-encrypt-to: a gpg.conf naming an extra
-    recipient never adds one."""
+    recipient never adds one. client: the entry of that client's work
+    (ADR-038 rule 10), client/<client>/<NAME>.gpg beside env/, never inside it."""
     _check_name(name)
+    if client is not None and not CLIENT_RE.fullmatch(client):
+        raise StoreError(f"{client!r} is not a client name (lower-case letters, digits, - and _)")
     sealed = gpg("--trust-model", "always", "--no-encrypt-to", "--encrypt", *recipient_args, stdin=value).stdout
-    path = write_confined(store, f"env/{name}.gpg", sealed)
+    rel = f"client/{client}/{name}.gpg" if client is not None else f"env/{name}.gpg"
+    path = write_confined(store, rel, sealed)
     git(store, "add", os.path.relpath(path, store))
     return path
 
@@ -261,6 +265,63 @@ def names(store: str | None = None) -> list[str]:
         return sorted(f[:-4] for f in os.listdir(d) if f.endswith(".gpg") and NAME_RE.fullmatch(f[:-4]))
     except FileNotFoundError:
         return []
+
+
+def client_entries(store: str | None = None) -> dict[str, list[str]]:
+    """The client entries a store holds, {client: [NAME, …]}, as files of client/<client>/<NAME>.gpg: a second
+    reader beside names(), which stays env/ only (ADR-038 rule 10). A link or a directory where a client or an entry
+    should be is no entry, never followed. Whether a client is one projects/clients.json lists is the caller's."""
+    root = os.path.join(store or store_dir(), "client")
+    out: dict[str, list[str]] = {}
+    try:
+        clients = sorted((e for e in os.scandir(root) if e.is_dir(follow_symlinks=False) and CLIENT_RE.fullmatch(e.name)),
+                         key=lambda e: e.name)
+    except FileNotFoundError:
+        return out
+    for c in clients:
+        held = sorted(f.name[:-4] for f in os.scandir(c.path)
+                      if f.is_file(follow_symlinks=False) and f.name.endswith(".gpg") and NAME_RE.fullmatch(f.name[:-4]))
+        if held:
+            out[c.name] = held
+    return out
+
+
+def client_strays(store: str | None = None) -> list[str]:
+    """Every path under client/ that is no client/<client>/<NAME>.gpg regular file, by path, as status reports what
+    it does not recognise: a sync that does not know a path must not drop it silently (company-stores.md, Sync)."""
+    store = store or store_dir()
+    root, out = os.path.join(store, "client"), []
+    if not os.path.isdir(root):
+        return out
+    for dirpath, dirs, files in os.walk(root):
+        rel = os.path.relpath(dirpath, store).split(os.sep)
+        for d in list(dirs):
+            path = os.path.join(dirpath, d)
+            if os.path.islink(path) or len(rel) >= 2 or not CLIENT_RE.fullmatch(d):
+                out.append("/".join([*rel, d]))
+                dirs.remove(d)
+        for f in files:
+            path = os.path.join(dirpath, f)
+            if len(rel) != 2 or os.path.islink(path) or not (f.endswith(".gpg") and NAME_RE.fullmatch(f[:-4])):
+                out.append("/".join([*rel, f]))
+    return sorted(out)
+
+
+def client_values(client: str, store: str | None = None) -> dict[str, str]:
+    """Every entry of one client, decrypted, as text: what sync writes to clients/<client>.env. In-process only. A
+    value that is not UTF-8 is a StoreError naming the entry's path, never the decoder's message, which quotes a byte."""
+    store = store or store_dir()
+    key_of_store(store)
+    if not CLIENT_RE.fullmatch(client):
+        raise StoreError(f"{client!r} is not a client name")
+    out = {}
+    for name in client_entries(store).get(client, []):
+        r = gpg("--decrypt", os.path.join(store, "client", client, f"{name}.gpg"))
+        try:
+            out[name] = r.stdout.decode()
+        except UnicodeDecodeError:
+            raise StoreError(f"client/{client}/{name}: the value is not UTF-8 text, and this reads it as text") from None
+    return out
 
 
 def pull(store: str | None = None) -> None:

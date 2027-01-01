@@ -325,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p.add_argument("--store")
     p.add_argument("--empty", action="store_true", help="store an empty value on purpose")
+    p.add_argument("--client", metavar="CLIENT",
+                   help="a credential of that client's work: client/CLIENT/NAME in the child's store (ADR-038 rule 10)")
     mi = sub.add_parser("mint-id", help="a new agent id whose time is the birth given")
     mi.add_argument("born", help='the birth: "now", ISO 8601, or as `stat -c %%w` prints it')
     sub.add_parser("id", help="this store's agent id")
@@ -422,8 +424,9 @@ def main(argv: list[str] | None = None) -> int:
             ns = names()
             print(json.dumps(ns) if args.json else "\n".join(ns) or "(no entries)")
         elif args.cmd == "put":
-            r = put(args.login, args.name, stdin_value(args.empty, args.name), store=args.store)
-            print(f"{args.login} {args.name}: {'written' if r['changed'] else 'unchanged'}")
+            r = put(args.login, args.name, stdin_value(args.empty, args.name), store=args.store, client=args.client)
+            where = args.name if args.client is None else f"client/{args.client}/{args.name}"
+            print(f"{args.login} {where}: {'written' if r['changed'] else 'unchanged'}")
         elif args.cmd == "certify":
             if args.root == bool(args.login):
                 raise StoreError("certify takes LOGIN KEYFILE, or --root for this login's own key")

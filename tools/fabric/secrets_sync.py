@@ -25,6 +25,13 @@ writes
                                          registry's per-agent names but
                                          STORE_ONLY's, which a tool
                                          decrypts itself when it needs one
+    ~/.config/agent-fabric/clients/<client>.env
+                                         (0600, dir 0700) — a client's credentials, the store's
+                                         client/<client>/<NAME> entries (ADR-038 rule 10), one file
+                                         per client, never in secrets.env or env.sh; a file of a
+                                         client the store no longer holds is removed, an entry of a
+                                         client projects/clients.json does not list is reported by
+                                         path (`unrecognised`) and written nowhere
     ~/.config/agent-fabric/env.sh        (0600) — only the names the registry
                                          marks `plain_env`: values that are
                                          the login's, not secrets
@@ -106,6 +113,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chatgpt_signin  # noqa: E402
 import gateway_token  # noqa: E402
 import roots  # noqa: E402
+from secretstore.core import CLIENT_RE  # noqa: E402
+from secretstore.entries import client_entries, client_strays, client_values  # noqa: E402
 from secretstore.reserved import (  # noqa: E402
     ENV_NAMES, GIT_NAMES, STORE_ONLY, CODEX_NAMES, ALL_NAMES, RegistryUnreadable, registry_agent_env, reserved,
 )
@@ -337,6 +346,66 @@ def fetch_verification() -> tuple[list[dict], list[dict], str | None]:
         return st.refusals(), st.bases(), None
     except Exception as e:  # noqa: BLE001 — said as the error; names and paths only, never a value
         return [], [], f"the stores' refusals and trusted bases could not be read: {e}"
+
+
+def clients_file_dir() -> str:
+    return os.path.join(os.path.dirname(env_file()), "clients")
+
+
+def listed_clients() -> tuple[set[str] | None, str | None]:
+    """The keys of projects/clients.json as this checkout has it. Unknown is unknown: a file that cannot be read says
+    so, and sync then writes and removes no client file, rather than treat every client as gone."""
+    path = roots.clients_registry()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        listed = doc["clients"]
+        if not isinstance(listed, dict):
+            raise TypeError("clients is not an object")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"{path} could not be read as the list of clients ({type(e).__name__})"
+    return set(listed), None
+
+
+def fetch_clients() -> tuple[dict[str, list[str]], list[str], str | None]:
+    """(the client entries by client, the paths under client/ that are none, an error). Names and paths only."""
+    try:
+        return client_entries(store_path()), client_strays(store_path()), None
+    except Exception as e:  # noqa: BLE001 — reported as the store's error, never a value
+        return {}, [], f"store: {e}"
+
+
+def classify_clients(held: dict[str, list[str]], strays: list[str]) -> tuple[dict[str, list[str]], list[str], str | None]:
+    """(the entries of clients clients.json lists, the paths of everything else, an error when the list is unknown)."""
+    if not held:
+        return {}, list(strays), None
+    listed, err = listed_clients()
+    if listed is None:
+        return {}, list(strays), err
+    known = {c: n for c, n in held.items() if c in listed}
+    other = [f"client/{c}/{n}.gpg" for c, names in held.items() if c not in listed for n in names]
+    return known, sorted(other + strays), None
+
+
+def write_client_files(known: dict[str, list[str]]) -> tuple[list[str], str | None]:
+    """clients/<client>.env for each client the store holds, 0600, and none for a client it does not. Returns the
+    names written as `client/<client>/<NAME>` and an error. A value not UTF-8 text stops that client, by its path."""
+    d, applied = clients_file_dir(), []
+    for client, names in sorted(known.items()):
+        try:
+            vals = client_values(client, store_path())
+        except Exception as e:  # noqa: BLE001 — the store's error, never a value
+            return applied, f"store: {e}"
+        lines = [f"{MARKER}: client {client}, written by fabric-secrets sync, {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}; do not edit"]
+        lines += [f"export {n}={shlex.quote(vals[n])}" for n in names if n in vals]
+        write_private(os.path.join(d, f"{client}.env"), "\n".join(lines) + "\n", 0o600)
+        applied += [f"client/{client}/{n}" for n in names if n in vals]
+    with contextlib.suppress(FileNotFoundError):
+        for f in os.listdir(d):
+            client = f[:-4]
+            if f.endswith(".env") and CLIENT_RE.fullmatch(client) and client not in known:
+                os.unlink(os.path.join(d, f))
+    return applied, None
 
 
 def git_get(key: str) -> str:
@@ -617,6 +686,10 @@ def report(obj: dict, as_json: bool, quiet: bool, ok: bool) -> None:
         print(f"  present: {', '.join(obj['present']) or '(none)'}")
         print(f"  missing: {', '.join(obj['missing']) or '(none)'}")
         print(f"  own: {len(obj.get('own') or [])}" + (f" ({', '.join(obj['own'])})" if obj.get("own") else ""))
+    for client, names in sorted((obj.get("clients") or {}).items()):
+        print(f"  client {client}: {', '.join(names)}")
+    if obj.get("unrecognised"):
+        print(f"  unrecognised: {', '.join(obj['unrecognised'])} — held by the store and written nowhere")
     if "applied" in obj:
         print(f"  applied: {', '.join(obj['applied']) or '(none)'}")
         if obj.get("skipped"):
@@ -653,6 +726,12 @@ def status(as_json: bool, quiet: bool = False) -> int:
             obj["error"] = f"a human login's store holds an agent's names: {', '.join(obj['withheld'])}"
     if kind_err:
         obj["error"] = f"{obj['error']}; {kind_err}" if obj.get("error") else kind_err
+        ok = False
+    held_clients, strays, cerr = fetch_clients()
+    if not cerr:
+        obj["clients"], obj["unrecognised"], cerr = classify_clients(held_clients, strays)
+    if cerr:
+        obj["error"] = f"{obj['error']}; {cerr}" if obj.get("error") else cerr
         ok = False
     # A refused commit is a security event (ADR-042 rule 5): said here until
     # the store is repaired, whatever else is well. So is a store with no
@@ -692,6 +771,15 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
         obj["local"] = local_state()
         report(obj, as_json, quiet, False)
         return 1
+    held_clients, strays, cerr = fetch_clients()
+    if not cerr:
+        known_clients, obj["unrecognised"], cerr = classify_clients(held_clients, strays)
+        obj["clients"] = {c: list(n) for c, n in known_clients.items()}
+    if cerr:
+        obj["error"] = cerr
+        obj["local"] = local_state()
+        report(obj, as_json, quiet, False)
+        return 1
     required, kind_err = required_names()
     obj["withheld"] = withheld_names(required, values, optional)
     values = {k: v for k, v in values.items() if k not in obj["withheld"]}
@@ -724,6 +812,14 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
             obj["applied"].append(name)
     write_private(env_file(), "\n".join(lines) + "\n", 0o600)
     write_private(shell_env_file(), "\n".join(shell_lines) + "\n", 0o600)
+    # 1a. a client's credentials, one file per client, beside secrets.env and never in it
+    written, cerr = write_client_files(known_clients)
+    obj["applied"] += written
+    if cerr:
+        obj["error"] = cerr
+        obj["local"] = local_state()
+        report(obj, as_json, quiet, False)
+        return 1
     # 1b. the same credential as the gateway's token file (gateway_token.py)
     applied_token, skipped_token = apply_gateway_token(values)
     if applied_token:

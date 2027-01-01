@@ -43,6 +43,16 @@ PREFIXES = {"CLAUDE_": "the Claude account assignment (fabric-accounts) and the 
             "CODEX_ASSIGNED_": "the coordinator's record of that sign-in (fabric-accounts codex-token)"}
 
 
+# The store's own directories beside env/ (ADR-038 rule 10, ADR-076 rule 2), which the fabric writes and applies: a
+# client's credentials, a sender's sealed outbox, its grant records, the parent's relay records. No valid name
+# (NAME_RE) holds a slash, so no `set` or `rm` reaches them by name; they are listed so that a store path beginning
+# with one is classified as the fabric's wherever a path, not a name, is being judged (fabric-secrets status).
+TREE_PREFIXES = {"client/": "a client's credential, put by the agent's parent (ADR-038 rule 10) and applied by fabric-secrets sync",
+                 "outbox/": "a sealed handoff, written by fabric-grant and removed by the relay or the sweep (ADR-076)",
+                 "grants/": "a grant record, written by fabric-grant (ADR-076)",
+                 "relays/": "a relay record, written by the parent's relay (ADR-076)"}
+
+
 class RegistryUnreadable(Exception):
     """projects/registry.json could not be read or is not a registry."""
 
@@ -72,6 +82,9 @@ def registry_agent_env(root: str | None = None) -> dict[str, str]:
 def reserved(name: str, root: str | None = None) -> str | None:
     """Who manages NAME, as a phrase for a refusal; None when it is the
     agent's own. Raises RegistryUnreadable when that cannot be told."""
+    for prefix, who in TREE_PREFIXES.items():
+        if name.startswith(prefix):
+            return who
     if name in IDENTITY_NAMES or name in GIT_NAMES or name in SSH_NAMES:
         return "the agent's parent, which writes it at enrolment (fabric-secrets store put), and fabric-secrets sync"
     if name in ENV_NAMES:
