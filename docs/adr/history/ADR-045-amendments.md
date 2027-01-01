@@ -372,3 +372,11 @@ the main checkout's files, not the branch's. Move-plan step D left whether this 
 the owner. The owner chose a pull request of its own, right after step D (2026-12-10).
 
 Written by fabric-coordinator as job j1429.
+
+### Amendment 2027-01-01 — check-hashes judges the operator against the pinned engine
+
+Rule 9 listed three operator-data checks for the operator's CI and left out `fabric-hygiene check-hashes`, which ADR-050 §5 rule 12 names "for blueteam-fabric's CI" without saying which engine's hashes it compares with. The workflow that ran it first (BlueTeam-OU/blueteam-fabric#6, j1459) compared against agent-fabric's `main`, because no `engine-ref` existed then. Rule 8 (A 2026-12-30, the owner's choice) has since said that the operator's CI runs its checks against the engine the pin names, and `operator-checks.yml` checks the engine out at the pin before every step, check-hashes included. This amendment writes down what those two already imply.
+
+The pin is the right engine because a host lints with the pinned engine's `hygiene-hashes.json`: that file, not `main`'s, is what refuses a name in engine text on an account. Walking one new literal through it: `fabric-hygiene add` writes the operator's list and the engine's hashes, two repositories. The engine pull request merges first, and its `main` then hashes a literal the operator does not list yet; against `main` the operator's scheduled run would turn red on `stale 1` until the operator merged, and an operator pull request opened first would be red on `missing 1` until the engine merged, whichever landed second. Against the pin, the operator's change rides the pull request that moves the pin past the engine change (rule 8: an operator change that needs the new engine rides the pin's pull request, and takes every gate), so the list and the hashes a host uses land together, and neither repository's `main` is red between them. A registry entry added by `fabric-project import`, and a literal dropped, go the same way. With no pin the engine is `main`, said, as rule 8 has it.
+
+Written by fabric-coordinator as job j1465.

@@ -286,7 +286,8 @@ tree; the words after it say what happens until it is.
     `fabric-project import` and `fabric-hygiene add` regenerate it, and
     `add` is how a literal is added. `fabric-hygiene check-hashes`, for
     blueteam-fabric's CI, says only how many hashes are missing and
-    stale. An unkeyed hash lets anyone holding a guess confirm it, and
+    stale, judged against the engine at the operator's `engine-ref`
+    (A 2027-01-01), the hashes a host lints with (ADR-045 §5 rule 9). An unkeyed hash lets anyone holding a guess confirm it, and
     never lists a name: the owner accepted that, since a keyed one needs
     a secret in a CI that runs a pull request's code.
 13. **The drain runs per project.** The assembler has no domain-only mode;
@@ -366,3 +367,4 @@ The body above reads current; each change's full note is in [history/ADR-050-ame
 | 2026-12-12 | `/home/runner` is no login's home | §5 rule 12: GitHub's hosted-runner home stays in a slice; any other `/home/<login>` is still redacted (InterWeave #735 F6, j77) |
 | 2026-12-12 | The generic patterns are the engine's, and its hashes judge the operator's literals | §5 rule 12: the address, path, link and owner patterns move to `tools/fabric/hygiene-generic.json`; `tools/fabric/hygiene-hashes.json` holds unkeyed hashes of the operator's names and project and repository names, which lint judges the engine's generic files and prompt sections by, operator or not; `fabric-hygiene` writes, adds and checks them (j1453) |
 | 2026-12-23 | Who wrote each section moves to its own file | §5 rule 3: `section_writers` leaves the report for `drain-writers.json` beside it, the operator repository's keys in its own file, a file's keys paths of its own repository; a writer lacking host or date is not recorded; a review gate checks the file's shape (ADR-065 A 2026-12-23; #925, j360, j446) |
+| 2027-01-01 | check-hashes compares with the pinned engine's hashes | §5 rule 12: blueteam-fabric's CI compares the operator's literals with `hygiene-hashes.json` at `engine-ref`, not agent-fabric's `main` (ADR-045 §5 rule 9, j1465) |
