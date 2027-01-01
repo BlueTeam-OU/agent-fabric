@@ -109,6 +109,10 @@ def main() -> int:
               "--allow-empty", "-m", "local only")
         refused("a store ahead of its remote", "ahead of its remote")
         w.git(w.granter, w.store, "reset", "-q", "--hard", "origin/main")
+        with open(os.path.join(w.store, ".gpg-id"), "a") as fh:
+            fh.write("\n")
+        refused("a store with an uncommitted change to a tracked file", "uncommitted changes")
+        w.git(w.granter, w.store, "checkout", "--", ".gpg-id")
 
         print("a mint: sealed to the recipient alone, the value nowhere else")
         w.reset_provider()
@@ -207,7 +211,7 @@ def main() -> int:
             mint()
             check("a value that is not bytes is refused", False, "minted")
         except StoreError as e:
-            check("refused, revoked, and the store as it was", "was revoked" in str(e) and ("revoke", "tok-1") in prov.calls and head() == before, (e, prov.calls))
+            check("refused, revoked, and the store as it was", "no token id or no value of bytes" in str(e) and "was revoked" in str(e) and ("revoke", "tok-1") in prov.calls and head() == before, (e, prov.calls))
 
         print("a provider that fails to mint leaves nothing")
         w.reset_provider()
@@ -273,6 +277,13 @@ def main() -> int:
         check("a second sweep has nothing to do", not res.closed and not res.open, res)
         check("the sweep's record of the mint is closed in the remote's copy as well",
               json.loads(w.git(w.granter, w.remote, "show", f"main:grants/{m.handoff_id}.json").stdout).get("closed"))
+        w.reset_provider()
+        try:
+            call(grant.widen, entry=gw.READ, recipient="edge-hosting", permissions=("z",), expires=NOW + timedelta(days=5),
+                 reason="r", request=gw.REQUEST, store=w.store, fabric=w.fabric, clock=lambda: NOW)
+            check("a widening with every grant closed is refused", False, "widened")
+        except StoreError as e:
+            check("a widening with every grant closed is refused, the provider not asked", "holds no open grant" in str(e) and not prov.calls, (e, prov.calls))
     finally:
         w.close()
     return 1 if fails else 0
