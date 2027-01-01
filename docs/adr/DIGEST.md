@@ -2075,8 +2075,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A sender seals a value to the recipient's committed key in the process
   that minted it, into its own store's `outbox/`; never printed, never a
   file in clear; a failed seal after a mint revokes it; the clear
-  record stays in `grants/`; ADR-038 rule 3 changes for `outbox/` only,
-  amended with the build (§5 rules 1–2).
+  record stays in `grants/` (§5 rules 1–2).
+- ADR-038 rule 3 (`outbox/`) and rule 10 (a granter's minting key, a
+  relayed client token) change, amended with the build (§5 rules 2, 8).
 - The parent relays the ciphertext byte for byte into the recipient's
   store after checking it is sealed to that key alone and that the
   operator's grant policy allows sender, recipient and name; never over

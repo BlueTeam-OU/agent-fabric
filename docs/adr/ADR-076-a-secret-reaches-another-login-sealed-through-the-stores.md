@@ -138,21 +138,29 @@ undelivered, never by going somewhere else.
    2; `put` today reads the working tree). The value is never printed,
    logged, passed as an argument, written in clear to a file, or put in a
    message, and neither is the minting credential the command reads from
-   the granter's store. A failure after a mint and before the seal is
-   pushed revokes the minted token at the provider, resets the sender's
-   store to its remote so that no later push carries the outbox commit,
-   and says which token, by name.
+   the granter's store. The command refuses to begin while the sender's
+   store is ahead of its remote, so that its seal commit is the only one
+   unpushed. A failure after a mint and before the seal is pushed revokes
+   the minted token at the provider first; once the revoke is confirmed,
+   it removes the seal's own commit, and only that one, so that no later
+   push carries it, and says which token, by name. A revoke that fails
+   keeps the commit's grant record, unpushed and marked failed, and is
+   reported until the sweep closes it.
 2. **The outbox.** The ciphertext is written as
-   `outbox/<handoff-id>/<NAME>.gpg` in the sender's own store, signed by
+   `outbox/<handoff-id>/<ENTRY>` in the sender's own store, signed by
    the sender's key and pushed; `<handoff-id>` is a UUIDv7 the command
-   mints and `<NAME>` the entry name the recipient will hold, under the
-   store's name rule. Beside it, in clear, `grants/<handoff-id>.json`
-   holds the grant's record: recipient login and agent id, `<NAME>`, the
+   mints and `<ENTRY>` the entry the recipient will hold, under the
+   store's name rule: `client/<client>/<NAME>.gpg` for a credential of a
+   client's work (ADR-038 §5 rule 10), `env/<NAME>.gpg` only for a name
+   of the operator's own fleet. A relayed client credential has no source
+   in the client's company store, which is a second change to ADR-038
+   rule 10, stated in rule 8. Beside it, in clear, `grants/<handoff-id>.json`
+   holds the grant's record: recipient login and agent id, `<ENTRY>`, the
    provider and the provider's id of the token, scope, expiry, reason,
    the message id of the request it answers, and, once the sweep has
    run, when it was closed. The record outlives the handoff: the relay
    removes the outbox ciphertext, never the record, which is what rule 7
-   reads. The store's path set admits `outbox/<uuid>/<NAME>.gpg`,
+   reads. The store's path set admits `outbox/<uuid>/<ENTRY>`,
    `grants/<uuid>.json` and, in the store of an agent that
    `lineage.json` records as a parent, `relays/<sender-id>/<uuid>.json`
    (rule 3), and nothing that reads `env/` reads them: a sender's sync,
@@ -183,30 +191,33 @@ undelivered, never by going somewhere else.
      login `lineage.json` records as the login the record names; a
      missing record or a mismatch is refused;
    - the operator's grant policy names the sender's role for this
-     recipient's role and for `<NAME>`, each role derived from the
+     recipient's role and for `<ENTRY>`, each role derived from the
      agent's login in `lineage.json` at the operator's `origin/main`
      (`persona.role_of`), never from a binding or a store's `settings/`,
      which the agent writes itself; a name the policy does not list,
      and a name the store reserves (`secretstore/reserved.py`), is
      refused, whatever the policy or the record says;
-   - `<NAME>` is absent from the recipient's store, or the last commit
-     that touched `env/<NAME>.gpg` there is a commit signed by the parent
+   - `<ENTRY>` is absent from the recipient's store, or the last commit
+     that touched it there is a commit signed by the parent
      that a `relays/<sender-id>/<uuid>.json` records for the same sender;
      an entry another writer wrote, at any time since, is never replaced.
      This check is made under the recipient mirror's write lock, after
      the last fetch before the relay's commit, and the push is refused
      unless the remote tip is still the one fetched, as `rm_entry`'s
-     `expect_last` is checked.
-   It then writes the bytes unchanged as `env/<NAME>.gpg` in the
+     `expect_last` is checked; a refused push resets the mirror to its
+     remote, as `put` does.
+   It then writes the bytes unchanged as `<ENTRY>` in the
    recipient's mirror in a commit signed by the parent, writes
-   `relays/<sender-id>/<handoff-id>.json` in its own store (sender, recipient,
-   `<NAME>`, the relay commit's id), and removes the outbox ciphertext
+   `relays/<sender-id>/<handoff-id>.json` in its own store (sender,
+   recipient, `<ENTRY>`, the relay commit's id), and removes the outbox ciphertext
    from the sender's mirror in another commit. A relay interrupted
    between its commits is finished by the next cycle, which finds the
    recipient's commit by the sender and handoff id in its message and
    accepts it only when the parent signed it; it never reads it as
-   another writer's. A handoff id already recorded for that sender is
-   refused. The root's own handoffs,
+   another writer's; a handoff whose `relays/` record names a
+   parent-signed commit of these same bytes is finished by removing its
+   outbox ciphertext. A handoff id already recorded for that sender with
+   any other commit or bytes is refused. The root's own handoffs,
    as sender or recipient, use its own store where a child would use a
    mirror.
 4. **The take is the sync.** The recipient's `fabric-secrets sync`
@@ -215,7 +226,7 @@ undelivered, never by going somewhere else.
    out of a message.
 5. **The record in a message.** The sender sends one GZCoord `INFO`
    `TO` the recipient's address, never `TO-ROLE` and never a broadcast,
-   whose body names the handoff id, `<NAME>`, the scope, the expiry, the
+   whose body names the handoff id, `<ENTRY>`, the scope, the expiry, the
    reason and, in `IN-REPLY-TO`, the request it answers. It carries no
    value and no ciphertext. The message is the visible record; the
    grant record (rule 2) is what the sweep reads.
@@ -241,13 +252,18 @@ undelivered, never by going somewhere else.
 8. **Who may grant what is the operator's.** The grant policy is an
    operator file: for each entry a granter role, a provider, a project,
    the recipient roles and the entry names they may receive. The relay
-   enforces it (rule 3) and the grant command refuses early under it. A
-   minting credential is a company's (ADR-038 §2): held in that
-   company's store and put into the granter's own store by a
-   fabric-coordinator holder, and no other agent holds it. A relayed
-   token for a client's work is that client's credential, and its entry
-   takes the client's name form of ADR-038 §5 rule 10, which this record
-   does not change; the grant policy's names are given in that form.
+   enforces it (rule 3) and the grant command refuses early under it.
+   Two changes to ADR-038 rule 10 and its contract
+   (`docs/split/company-stores.md`) follow, amended with the build as
+   rule 2's is. First, a key that mints other keys stays a company's
+   (ADR-038 §2) and holder-only, except one the grant policy names for a
+   granter role: that one is put, in the client form, into the granter's
+   store by the granter's parent, and no agent other than the granter
+   and the company store's holders holds it. Second, a relayed token for
+   a client's work is that client's credential, in the client form of
+   rule 10, with its relay, not the company store, as its source; a
+   rotation is a new grant, never a `--replace` from the company store.
+   The grant policy's names are given in that form.
    Which
    roles' jobs may receive a grant in a project is also that project's
    own rule, in its records.
@@ -260,8 +276,11 @@ undelivered, never by going somewhere else.
    another sender; a name relayed by the same sender and rewritten since
    by the recipient or by the parent's `put`; a write by the recipient
    between the relay's fetch and its push; a grant record whose agent id
-   and login disagree; a sender whose bound role differs from its
-   lineage role; a handoff id reused.
+   and login disagree; a handoff with no grant record; a sender whose
+   bound role the policy allows but whose lineage role it does not,
+   refused, and the converse, relayed; a handoff id reused with other
+   bytes, refused, and one interrupted after its `relays/` record,
+   finished; an earlier unpushed own commit that survives a failed seal.
    Then: an interrupted relay finished and not refused; a relay that
    never holds a decrypted byte (a fake gpg that fails on any decrypt);
    a seal command that writes nothing of the value anywhere (a fake
@@ -300,8 +319,9 @@ only the record.
 Proposed. The owner agreed that no value travels in a message, not
 even encrypted (INFO 01a2a85a); the record waits on the owner's acceptance
 of the seal, relay and take path and of rules 1–9. After acceptance:
-python-dev builds the seal, relay and sweep verbs, the relay cycle and the
-store's new paths under this record's contract, the path set reviewed as
+python-dev builds ADR-038 rule 10's client namespace first, which this
+record needs and which is decided but not built; then the seal, relay
+and sweep verbs, the relay cycle and the store's new paths under this record's contract, the path set reviewed as
 the security boundary it is; fabric-coordinator writes the operator's
 grant policy file, its first entry and the auto-mode entry, and puts
 the edge provider's minting credential into the company's store
