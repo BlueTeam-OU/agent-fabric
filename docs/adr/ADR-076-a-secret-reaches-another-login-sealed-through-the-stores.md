@@ -164,9 +164,9 @@ undelivered, never by going somewhere else.
    the message id of the request it answers, a `revoke-failed` mark when
    rule 1 sets one, and, once the sweep has run, when it was closed. The record outlives the handoff: the relay
    removes the outbox ciphertext, never the record, which is what rule 7
-   reads. The store's path set admits `outbox/<uuid>/<ENTRY>`,
-   `grants/<uuid>.json` (`<ENTRY>` only of the client form) and, in the
-   store of an agent that
+   reads. The store's path set admits `outbox/<uuid>/<ENTRY>` (`<ENTRY>`
+   only of the client form), `grants/<uuid>.json` and, in the store of an
+   agent that
    `lineage.json` records as a parent, `relays/<sender-id>/<uuid>.json`
    (rule 3), and nothing that reads `env/` reads them: a sender's sync,
    `names` and `values` never try to decrypt its outbox, which it cannot.
@@ -193,7 +193,12 @@ undelivered, never by going somewhere else.
      recipient's store is encrypted to that same key (the check `put`
      makes);
    - `<ENTRY>` is of the form `client/<client>/<NAME>.gpg`, whatever the
-     policy lists, and its grant record is not marked `revoke-failed`;
+     policy lists, and its grant record is not marked `revoke-failed`.
+     The path set (rule 2) is what enforces the form: a verified refresh
+     refuses the whole mirror of a store holding another form, a store
+     refusal (ADR-042 rule 5) that blocks every `put` to that child until
+     repaired, and the relay never sees it. The relay's own form check is
+     defence in depth, for a mirror it reads past the verifier;
    - the recipient is the one agent id the grant record names, whose
      login `lineage.json` records as the login the record names; a
      missing record or a mismatch is refused;
@@ -256,7 +261,8 @@ undelivered, never by going somewhere else.
    provider. The grant command's `sweep` verb narrows every widening and
    revokes every minted token whose recorded expiry has passed, and every
    one whose record is marked `revoke-failed` whatever its expiry, then
-   marks its record closed; the granter runs it before each new grant.
+   marks its record closed, and removes any outbox ciphertext beside it;
+   a revoke the sweep cannot confirm leaves the record open; the granter runs it before each new grant.
    What holds it is the relay: on each cycle it reads the `grants/`
    records in the granters' mirrors it has just refreshed and reports,
    with each record marked `revoke-failed`, by `fabric-secrets status` and
@@ -303,8 +309,8 @@ undelivered, never by going somewhere else.
    asserted on the store; a handoff whose record is marked
    `revoke-failed`, with ciphertext beside it, refused; a
    `revoke-failed` record before its expiry, reported by the relay and
-   revoked by the next sweep; an `env/` entry, refused, though the policy
-   lists it.
+   revoked by the next sweep; an `env/` entry the policy lists, refused
+   by the relay on a mirror built past the verifier.
    Then: an interrupted relay finished and not refused; a relay that
    never holds a decrypted byte (a fake gpg that fails on any decrypt);
    a seal command that writes nothing of the value anywhere (a fake
@@ -312,8 +318,9 @@ undelivered, never by going somewhere else.
    and file the command touched); a failed push after a mint revoking
    the token and leaving nothing a later push relays; a grant past its expiry reported until the sweep closes it.
    The store verifier's case admits the new `outbox/` and `grants/`
-   paths, `relays/` only in a parent's store, and still refuses every
-   other.
+   paths, `relays/` only in a parent's store, refuses an
+   `outbox/<uuid>/env/<NAME>.gpg` path with the whole mirror, and still
+   refuses every other.
 
 ## 6. Consequences
 
