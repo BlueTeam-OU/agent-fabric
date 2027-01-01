@@ -334,9 +334,13 @@ def literal_backticks_replaced(text: str) -> str:
     """The text with its escaped backticks replaced when every backtick in it is escaped and no runner stands, else as
     written (BACKTICK)."""
     marks = list(BACKTICK.finditer(text))
-    if not marks or any(len(m.group(1)) % 2 == 0 for m in marks) or _runner(text):
+    if not marks or any(len(m.group(1)) % 2 == 0 for m in marks):
         return text
-    return BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, text)
+    replaced = BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, text)
+    # Asked of the text as bash joins and unquotes its words: an escaped backtick left in splits a chunk, so the `.`
+    # of `"run \`x\`."` read as a command (#972 F5); quotes and a continuation left in split a runner's name, so
+    # `b""ash -c` and `b\` NL `ash -c` read as no runner (#972 F1).
+    return text if _runner(continuations_joined(replaced).translate(UNQUOTED)) else replaced
 
 
 def continuations_joined(text: str) -> str:

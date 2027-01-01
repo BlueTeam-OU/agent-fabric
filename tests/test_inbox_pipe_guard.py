@@ -150,6 +150,10 @@ def main() -> int:
         ("escaped backticks in sh -c's payload, behind timeout", 'timeout 5 sh -c "echo \\`gzcoord-inbox\\` > /dev/null"'),
         ("escaped backticks in ssh's payload", 'ssh host "echo \\`gzcoord-inbox\\`"'),
         ("escaped backticks in a sourced payload", '. <(echo "x=\\`gzcoord-inbox\\`")'),
+        # #972 F1 round 2: a runner's name split by empty quotes or a continuation is still the runner.
+        ("a runner split by empty quotes", 'b""ash -c "x=\\`gzcoord-inbox\\`"'),
+        ("a runner split by a continuation", 'b\\\nash -c "x=\\`gzcoord-inbox\\`"'),
+        ("eval split by empty quotes", 'ev""al "x=\\`gzcoord-inbox\\`"'),
         # #972 F2 and the join it reached: after an even run of backslashes the newline is real.
         ("an escaped backtick then an escaped backslash before a newline", "echo \\\\\\`\ngzcoord-inbox | head"),
         ("an escaped backslash before a newline, a drain piped after", "echo \\\\\ngzcoord-inbox | head"),
@@ -266,7 +270,8 @@ def main() -> int:
         ("escaped backticks bare around the name, piped", "echo \\`gzcoord-inbox\\` | head"),
         ("an escaped backtick before a pipe into the watch", 'echo "a \\` b" | gzcoord-inbox'),
         ("an escaped backtick inside a word that is no drain (#972 F3)", "gzcoord\\`-inbox | head"),
-        ("a line continuation before the watch", "cd /tmp && \\\ngzcoord-inbox --until-delivery"),
+        ("a code span ending a sentence (#972 F5)", 'fabric-jobs add "note: run \\`gzcoord-inbox\\`."'),
+        ("a code span before a period and a pipe (#972 F5)", "echo \\`gzcoord-inbox\\`. | head"),
         ("a scratch file named inbox by mktemp (#721 F2)", 'f=$(mktemp -t inbox.XXXXXX); gzcoord-inbox > "$f"; cat "$f"'),
         ("an inbox file counted after the drain", "gzcoord-inbox > inbox.txt; n=$(wc -l < inbox.txt)"),
         ("arithmetic before the drain", "n=$((n+1)); gzcoord-inbox > f"),
