@@ -43,7 +43,9 @@ another login's committed key `identities/keys/<id>.asc` with
 result names only that key's encryption subkey. A sender can seal; what
 it cannot do is write the recipient's store. Nor can its own store hold
 the seal today: a verified store admits only the paths
-`_STORE_PATH_RE` (`tools/fabric/secretstore/trust.py`) lists, every
+`_STORE_PATH_RE` (`tools/fabric/secretstore/trust.py`) lists and the
+`settings/` tree `_settings_ok` admits; ADR-038 §5 rule 3 says no store
+is encrypted to another agent's key; every
 `env/` entry is decrypted by its own agent, and no cycle of the parent
 refreshes its children's mirrors; each piece below that needs one says
 it is new.
@@ -117,8 +119,9 @@ encryption subkey, and the operator's policy allows the sender, the
 recipient and the name. ADR-042 rule 2 keeps its letter and its intent:
 the parent remains the only second writer, and it writes a sibling's
 bytes only where the policy says it may. No value, sealed or clear,
-reaches any session, message or journal; the only copies are ciphertext
-in the two stores' histories, readable by the recipient's key alone.
+reaches any session, message or journal; every copy is ciphertext
+readable by the recipient's key alone: in the two stores' histories,
+their remotes, the parent's mirrors and the stores' backups.
 The cost is latency, one push, one relay and one sync, and a dependency
 on the parent's control agent being up, which a handoff shows by staying
 undelivered, never by going somewhere else.
@@ -129,42 +132,61 @@ undelivered, never by going somewhere else.
    another login obtains the value (by minting it at a provider, or from
    the sender's own store) and encrypts it in the same process to the
    recipient's committed key, read from the operator repository at its
-   `origin/main` as `put` reads it. The value is never printed, logged,
-   passed as an argument, written in clear to a file, or put in a
+   `origin/main`, as the writer check reads `lineage.json` (ADR-042 rule
+   2; `put` today reads the working tree). The value is never printed,
+   logged, passed as an argument, written in clear to a file, or put in a
    message. A failure after a mint and before the seal is pushed revokes
    the minted token at the provider, and the command says which, by name.
 2. **The outbox.** The ciphertext is written as
    `outbox/<handoff-id>/<NAME>.gpg` in the sender's own store, signed by
    the sender's key and pushed; `<handoff-id>` is a UUIDv7 the command
    mints and `<NAME>` the entry name the recipient will hold, under the
-   store's name rule. Beside it, in clear, `outbox/<handoff-id>.json`
-   holds the handoff's record: recipient login and agent id, `<NAME>`,
-   scope, expiry, reason, the message id of the request it answers. The
-   store's path set (`_STORE_PATH_RE`) admits these two forms and
-   `grants/<handoff-id>.json` (rule 6), and nothing that reads `env/`
-   reads them: a sender's sync, `names` and `values` never try to
-   decrypt its outbox, which it cannot.
-3. **The relay.** `fabric-secrets store relay` runs in the parent, on a
-   cycle of its control agent that is new with this record and that
-   first refreshes, verified, the mirror of every child with an outbox.
+   store's name rule. Beside it, in clear, `grants/<handoff-id>.json`
+   holds the grant's record: recipient login and agent id, `<NAME>`, the
+   provider and the provider's id of the token, scope, expiry, reason,
+   the message id of the request it answers, and, once the sweep has
+   run, when it was closed. The record outlives the handoff: the relay
+   removes the outbox ciphertext, never the record, which is what rule 7
+   reads. The store's path set admits `outbox/<uuid>/<NAME>.gpg`,
+   `grants/<uuid>.json` and, in a parent's store, `relays/<uuid>.json`
+   (rule 3), and nothing that reads `env/` reads them: a sender's sync,
+   `names` and `values` never try to decrypt its outbox, which it cannot.
+   This changes ADR-038 §5 rule 3 in one place: `outbox/` in a sender's
+   store holds ciphertext to one other agent's committed key, until the
+   relay removes it; `.gpg-id` and `env/` stay the agent's key alone. The
+   amendment to ADR-038 lands with the build, after this record is
+   accepted, so that no accepted record says it first.
+3. **The relay.** `fabric-secrets store relay` (beside, and distinct
+   from, the claude-bridge `fabric-secrets relay`) runs in the parent, on
+   a cycle of its control agent that is new with this record and that
+   first refreshes, verified, the mirror of every child the grant policy
+   names as a granter, and the recipient's mirror before any check on it.
    For each handoff it checks, and refuses on any failure, leaving the
    handoff in the outbox and reported by `fabric-secrets status` on the
    parent and by `fabric-ctl keys`:
-   - the ciphertext has exactly one public-key encrypted session packet,
-     whose key id is the encryption subkey of the recipient's committed
-     key, and the recipient's store is encrypted to that same key (the
-     check `put` makes);
+   - the ciphertext's session-key packets are exactly one public-key
+     encrypted session packet and no symmetric-key one, and its key id is
+     the encryption subkey of the recipient's committed key; the
+     recipient's store is encrypted to that same key (the check `put`
+     makes);
    - the operator's grant policy names the sender's role for this
-     recipient's role and for `<NAME>`; a name the policy does not list
-     is refused, whatever the record says;
-   - `<NAME>` is absent from the recipient's store, or was put there by
-     an earlier relay from the same sender, as the parent's own ledger of
-     relays records; a name another writer holds is never replaced.
+     recipient's role and for `<NAME>`; a name the policy does not list,
+     and a name the store reserves (`secretstore/reserved.py`), is
+     refused, whatever the policy or the record says;
+   - `<NAME>` is absent from the recipient's store, or the last commit
+     that touched `env/<NAME>.gpg` there is the relay commit a
+     `relays/<uuid>.json` of the parent records for the same sender; an
+     entry another writer wrote, at any time since, is never replaced.
    It then writes the bytes unchanged as `env/<NAME>.gpg` in the
-   recipient's mirror in a commit signed by the parent, records the
-   relay in its own store, and removes the two outbox files from the
-   sender's mirror in another commit. The root's own handoffs, as sender
-   or recipient, use its own store where a child would use a mirror.
+   recipient's mirror in a commit signed by the parent, writes
+   `relays/<handoff-id>.json` in its own store (sender, recipient,
+   `<NAME>`, the relay commit's id), and removes the outbox ciphertext
+   from the sender's mirror in another commit. A relay interrupted
+   between its commits is finished by the next cycle, which finds the
+   recipient's commit by the handoff id in its message and writes the
+   rest; it never reads it as another writer's. The root's own handoffs,
+   as sender or recipient, use its own store where a child would use a
+   mirror.
 4. **The take is the sync.** The recipient's `fabric-secrets sync`
    applies the relayed commit under ADR-042; `fabric-secrets store names`
    lists it by name. No command on the recipient's side reads a handoff
@@ -174,19 +196,20 @@ undelivered, never by going somewhere else.
    whose body names the handoff id, `<NAME>`, the scope, the expiry, the
    reason and, in `IN-REPLY-TO`, the request it answers. It carries no
    value and no ciphertext. The message is the visible record; the
-   outbox record is what the sweep reads.
+   grant record (rule 2) is what the sweep reads.
 6. **Two grant forms.** A grant either *mints new*, which is a handoff
    under rules 1–5, or *widens in place*, editing at the provider a token
    the recipient already holds: no value moves and no handoff is made,
    but the sender's store keeps the same record under
-   `grants/<handoff-id>.json` and sends the same message. A provider
+   `grants/<handoff-id>.json`, with the permissions it added, and sends
+   the same message. A provider
    token that can carry an expiry is minted with it.
 7. **The way back.** A widening has no expiry of its own at the
    provider. The grant command's `sweep` verb narrows every widening and
    revokes every minted token whose recorded expiry has passed, then
    marks its record closed; the granter runs it before each new grant.
-   What holds it is the relay: on each cycle it reads the clear records
-   in every mirror and reports, by `fabric-secrets status` and
+   What holds it is the relay: on each cycle it reads the `grants/`
+   records in the granters' mirrors it has just refreshed and reports, by `fabric-secrets status` and
    `fabric-ctl keys`, each grant past its expiry and not closed, until
    it is.
 8. **Who may grant what is the operator's.** The grant policy is an
@@ -198,15 +221,19 @@ undelivered, never by going somewhere else.
    own rule, in its records.
 9. **The guard.** The relay's checks are the enforcement, and the suite
    has a case for each refusal: a ciphertext sealed to another key, to
-   two keys, or to the sender's own; a recipient store on another key
-   than the committed one; a sender, recipient or name the policy does
-   not list; a name another writer holds; a replacement of a name an
-   earlier relay from another sender put. Two more: a relay that never
-   holds a decrypted byte (a fake gpg that fails on any decrypt), and a
-   seal command that writes nothing of the value anywhere (a fake
+   two keys, to the sender's own, or to the recipient with a symmetric
+   session packet beside it; a recipient store on another key than the
+   committed one; a sender, recipient or name the policy does not list; a
+   reserved name; a name another writer holds; a name relayed by the same
+   sender and rewritten since by the recipient or by the parent's `put`.
+   Then: an interrupted relay finished and not refused; a relay that
+   never holds a decrypted byte (a fake gpg that fails on any decrypt);
+   a seal command that writes nothing of the value anywhere (a fake
    provider whose value is a marker the test looks for in every stream
-   and file the command touched). The store verifier's case admits the
-   new outbox and grant paths and still refuses every other.
+   and file the command touched); a failed push after a mint revoking
+   the token; a grant past its expiry reported until the sweep closes it.
+   The store verifier's case admits the new `outbox/`, `grants/` and
+   `relays/` paths and still refuses every other.
 
 ## 6. Consequences
 
