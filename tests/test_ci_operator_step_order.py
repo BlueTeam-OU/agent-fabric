@@ -47,7 +47,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 # sha256 of ci.yml's bytes as last read against rules (a) to (c) above.
-PINNED = "81577efe5c9de86f4ef6d3a8d79a455c8414506c0ef923d2f2ea98f6f29fe71f"
+PINNED = "40d7636f01804136a36d6985ce37b356b1ea8838c4809efe97d9cefbf97eb575"
 
 RULES = """\
   (a) the job `authority` alone references OPERATOR_DEPLOY_KEY, and no step of it, before or after the step

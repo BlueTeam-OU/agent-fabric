@@ -201,6 +201,9 @@ jobs:
         env:
           OPERATOR_NEEDED: ${{ steps.operator.outputs.needed }}
         run: |
+          # The default run shell is `bash -e` without pipefail: a `git archive` that
+          # failed into `tar` would leave main's guards half-extracted and go on.
+          set -o pipefail
           op="$RUNNER_TEMP/operator-main"
           trap 'rm -rf "$op" "$GITHUB_WORKSPACE/.operator-main"' EXIT
           operator=()
