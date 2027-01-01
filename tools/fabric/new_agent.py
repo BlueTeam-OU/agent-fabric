@@ -31,8 +31,9 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             --human (ADR-044): no role, and none of --claude-account,
             --no-claude-account, --claude, --project: exit 2.
   stdin     never read by this process; the worker phases and step 11's
-            gpg inherit it (pinentry asks there). Step 11 runs only when
-            stdin and stdout are both terminals.
+            gpg inherit it (pinentry asks there). Step 11 runs when stdin
+            and stdout are both terminals, or with none for a key stored
+            without a passphrase (gpg-agent's protection column, ADR-057 §5 rule 11).
   env       AGENT_FABRIC_HOSTS_REGISTRY (default runtime/hosts/registry.json);
             everything else reaches the host executor, the worker and the
             store tools as found.
@@ -68,8 +69,11 @@ key is shared (the owner's choice). On a terminal, an agent's last step
 imports it: this login's gpg exports the key its git config signs with
 and the account's gpg imports it on a pipe — the passphrase is asked by
 gpg's own pinentry, never read, echoed or passed here — its ownertrust is
-set, and a test signature as the account proves it. Without a terminal,
-or with --no-signing-key, the closing prints the two lines a person runs.
+set, and a test signature and `fabric-sign ready openpgp` as the account
+prove it. With no terminal the step runs only for a key stored without a passphrase
+(gpg-agent's protection column, never its cache); a protected key stops it,
+naming the owner's one terminal line, and the run ends with exit 3 (the account cannot sign yet). With --no-signing-key, the closing
+prints the two lines a person runs.
 A human never gets it (ADR-044 rule 3).
 
 STEP 12 AND THE OPERATOR'S GH TOKEN (the owner, 2026-10-16). Registering the
@@ -151,7 +155,8 @@ from provisioning import config as cfg  # noqa: E402
 from provisioning.carrier_step import OPEN_EXIT  # noqa: E402
 from provisioning.new_agent_args import HELP, Exit, die, parse, parse_signing_key_only, say  # noqa: E402
 from provisioning.github_signing_key import scope_notice  # noqa: E402
-from provisioning.signing import signing_key  # noqa: E402
+from provisioning.verify import SIGNING_KEY_ONLY  # noqa: E402
+from provisioning.signing import account_holds, on_tty, protected_why, signing_fpr, signing_key  # noqa: E402
 from provisioning.steps import Steps  # noqa: E402
 from provisioning import surname as persona_surname  # noqa: E402
 from provisioning.store_step import HUMAN_SHARED, claude_template, login_kind, secrets_step  # noqa: E402
@@ -299,8 +304,9 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
             "account reports drift until it is there)")
     dry_arg = ["--dry-run"] if dry else []
     who = ["--human"] if human else [role]
-    # Step 11 needs a person at a terminal: pinentry asks there.
-    signing_next = not human and not o["no-signing-key"] and on_terminal()
+    # Step 11 needs a person at a terminal (pinentry asks there) or a key stored without a passphrase
+    # (ADR-057 §5 rule 11).
+    signing_next = not human and not o["no-signing-key"] and (on_terminal() or not protected_why())
 
     # ---- 0-4 on the host ---------------------------------------------------
     claude = ["--claude", o["claude"]] if o["claude"] else []
@@ -351,13 +357,23 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
     if not human:
         register_signing_key(s, login, dry)
 
-    # ---- 11. the signing key, with a person at the terminal -----------------
+    # ---- 11. the signing key, at a terminal or for an unprotected key --------
     if dry and signing_next:
         say(f"would: 11. export this login's signing key and import it as {login} (gpg's pinentry asks its "
-            "passphrase), set its ownertrust, sign once as it")
+            "passphrase at a terminal; with none, the key must be stored without one), set its ownertrust, sign once "
+            "as it, and run fabric-sign ready openpgp as it")
     elif signing_next:
         rc = signing_key(login, host, via=host if host != local_host else "")
         return rc or (OPEN_EXIT if left_open else 0)
+    elif not human and not dry and not o["no-signing-key"]:
+        # No terminal and a protected key (ADR-057 §5 rule 11): the run is not finished silently. An account that
+        # already holds the key can sign, so only one that lacks it opens the exit.
+        fpr, _ = signing_fpr()
+        if not fpr or not account_holds(login, host, fpr):
+            say(f"11. the signing key: NOT carried — no terminal, and {protected_why() or 'the key could not be carried'}; "
+                f"{login} cannot sign commits until it is")
+            say(f"    the owner's one line, at a terminal: {SIGNING_KEY_ONLY.format(login=login)}")
+            return OPEN_EXIT
     return OPEN_EXIT if left_open else 0
 
 
@@ -384,11 +400,9 @@ def claim_surname(login: str, surname: str | None, dry: bool) -> None:
 def signing_key_only(login: str) -> int:
     """`--signing-key-only <login>`: step 11 and nothing else, for an account that exists — when new-agent ran
     without a terminal, with --no-signing-key, or its step 11 failed, only printed lines were left (2026-10-15).
-    Refused without a person at this terminal (pinentry asks the passphrase there) and for a human (ADR-044 rule 3).
+    Runs at a terminal, or with none for a key stored without a passphrase (ADR-057 §5 rule 11; a protected key
+    makes the step itself fail, naming the owner's line); refused for a human (ADR-044 rule 3).
     The host is the registry's placement, else this host, as for the run that made the account."""
-    if not on_terminal():
-        die("--signing-key-only needs a person at this terminal: gpg's pinentry asks the signing key's passphrase "
-            "there, and stdin and stdout are not both a terminal; nothing done")
     hosts_path = roots.hosts_registry()
     reg = hosts_registry(hosts_path)
     if login_kind(reg, login, hosts_path) == "human":
@@ -434,7 +448,7 @@ def register_signing_key(s: Steps, login: str, dry: bool) -> None:
 
 def on_terminal() -> bool:
     """A person at this terminal: stdin and stdout both one."""
-    return os.isatty(0) and os.isatty(1)
+    return on_tty()
 
 
 def main(argv: list[str]) -> int:

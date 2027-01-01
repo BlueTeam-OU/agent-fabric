@@ -133,7 +133,9 @@ secret key (a passphrase prompt; on a terminal new-agent does it itself
 as its last step, 11 — the coordinator's gpg exports the key its git
 config signs with, the account's imports it on a pipe, pinentry asks the
 passphrase, the ownertrust is set and a test signature as the account
-proves it; without a terminal, or with `--no-signing-key`, the closing
+proves it, and `fabric-sign ready openpgp` as the account; with no terminal the same step runs for a key
+stored without a passphrase (gpg-agent's `keyinfo` protection column `C` on every keygrip, ADR-057 rule 11), and for a
+protected key the run ends exit 3 naming the owner's terminal line; with `--no-signing-key`, the closing
 names `python3 tools/fabric/new_agent.py --signing-key-only <login>`, which
 runs step 11 alone for the existing account at a terminal later, and the
 two gpg lines as the fallback), `~/.claude/.credentials.json` for the
@@ -284,8 +286,10 @@ What a run on another host also shows:
   since #740 (read from the code; the live check above ran before it, with
   one `journalctl --flush` as root by hand, which an older checkout still
   needs; `runtime/hosts/README.md` steps 18 and 19).
-- **The signing key needs a terminal.** Step 11 imports the fleet's GPG
-  key, and pinentry asks its passphrase. A run without a terminal (or
+- **The signing key needs a terminal, unless it has no passphrase.** Step 11 imports the fleet's GPG
+  key, and pinentry asks its passphrase at a terminal. With no terminal it runs only when every keygrip
+  of the key reads protection `C` in gpg-agent's `keyinfo --list` (the cached column is never read); a
+  protected key stops it, and the run exits 3. A run with no terminal and a protected key (or
   with `--no-signing-key`) ends by naming
   `python3 tools/fabric/new_agent.py --signing-key-only <login>`, which the
   coordinator runs later at a terminal.
@@ -315,6 +319,12 @@ What it does, in order, each step safe to re-run:
    through two `hostexec` processes joined by one file descriptor this process never reads. No key byte is in a file, a log or an
    argument. Then ownertrust, a read-back of the primary and every live subkey fingerprint against the committed key (and each
    secret really there, not a stub), and a test signature with the signing subkey.
+   Step 2b, **the shared signing key** (ADR-057 rule 11), when the policy (`policies/signing.json` `default.key`) names one and the
+   account on the target lacks its secret: exported on this coordinator's keyring and imported as the account, by the pipe
+   new-agent step 11 uses; ownertrust 6; then `fabric-sign ready openpgp` as the account. Refused before any account is made:
+   the coordinator's keyring holds no secret of it, the policy is missing or malformed, the target account's keyring cannot be read, or there is no terminal and some
+   keygrip reads protection other than `C`. A failed export, import or ready is exit 1, naming the side. The carry never sets,
+   strips or reads a passphrase.
 3. **The store**, key ids unchanged: a `git bundle` of it as the account on the source, cloned as the account on the target, its
    remote and trust anchors (`agent-fabric.trustedbase`, `agent-fabric.firstcontact`) set to the source's; then
    `fabric-secrets sync --no-pull` there. The store is ciphertext and travels by the same pipe; git clones only from a file, so on the target it is a mode-0600 bundle in a scratch directory of the account's home until the clone ends (removed on exit, HUP, INT and TERM).

@@ -14,8 +14,9 @@ THE SECRET BOUNDARY. The key is exported on the source and imported on the targe
 move_host.Hx.pipe, two hostexec processes joined by one file descriptor this process
 never reads. The store travels the same way, as a pack streamed into `git index-pack --stdin`
 on the target: no file holds it, only the scratch repository the pack is indexed into (ciphertext and signed
-history; removed on exit and on HUP, INT and TERM). No other call here
-carries a key, and none has one in its arguments.
+history; removed on exit and on HUP, INT and TERM). The shared signing key (step 2b, ADR-057 §5 rule 11) travels from the
+coordinator's own keyring by signing.import_key, the one exporter step 11 of new-agent uses, on the
+same kind of pipe; no call here carries a key, and none has one in its arguments.
 
 REFUSE FIRST. Everything that could make the move wrong is read before any account is
 made, each failure named, all of them said at once; a read that gets no answer is a
@@ -32,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from provisioning import move_keys as mk
+from provisioning import config as cfg, move_keys as mk, signing
 from provisioning.launch_record import PROVIDERS as LAUNCH_PROVIDERS
 from provisioning.move_host import Hx
 
@@ -47,6 +48,9 @@ FINGERPRINT = re.compile(r"[0-9A-F]{40,64}")
 SIGN_LINE = b"move-agent: a test signature\n"
 ACCOUNT_JOBS = "projects/agent-fabric/bin/fabric-jobs"
 ACCOUNT_SECRETS = "projects/agent-fabric/bin/fabric-secrets"
+# `fabric-sign ready` at the person's terminal: hostexec's `env -i` leaves the account's gpg no GPG_TTY, so the shell names the pty
+# it was given before gpg's pinentry runs (step 11's test signature does the same). The key is "$1", never spliced.
+READY_TTY = 't="$(tty)" || t=""; GPG_TTY="$t" exec ' + cfg.ACCOUNT_SIGN + ' ready openpgp "$1"'
 ACCOUNT_ROLE = "projects/agent-fabric/bin/fabric-role"
 # The working-state classes, in the order `fabric-secrets state count|apply` print them (secretstore/statecopy.CLASSES; the test pins
 # the equality). The jobs are the one member the restore leaves to its own step: that file on the target is the source's current
@@ -167,6 +171,10 @@ class Env:
     gpg: str = "gpg"
     say: Callable[[str], None] = lambda m: print(f"move-agent: {m}", file=sys.stderr, flush=True)
     sleep: Callable[[float], None] = time.sleep
+    # policies/signing.json; "" carries no shared key (a test that is not about it). The real entry always passes it.
+    policy_path: str = ""
+    agent: str = "gpg-connect-agent"
+    terminal: Callable[[], bool] = signing.on_tty
 
 
 @dataclass
@@ -230,6 +238,8 @@ class Move:
         self.clones: dict[str, str] = {}
         self.local_host = ""
         self.hosts: dict = {}
+        self.shared = ""
+        self.target_account = False
 
     say = property(lambda self: self.e.say)
 
@@ -269,6 +279,7 @@ class Move:
         out += self.identity()
         if self.target in self.hosts and self.source != self.target:
             out += self.target_ready()
+            out += self.shared_ready()
         if self.source in self.hosts and self.source != self.target:
             out += self.source_ready()
         return out
@@ -304,12 +315,53 @@ class Move:
         lines = r.out.split("\n")
         if not r.ok:
             return [f"the target {t} is unreachable, or its worker did not run: {r.why()}"]
+        self.target_account = "account: present" in lines
         if lines[0] != t:
             out.append(f"the target {t} answers as '{lines[0]}'; the registry id is the host's short hostname")
         m = self.hx.run(t, ["@fabric/bin/fabric-managed", "check"], timeout=120)
         if not (m.ok and "in force" in m.out.split("\n", 1)[0]):
             out.append(f"managed settings are not in force on {t} ({m.why()}): runtime/hosts/README.md step 10")
         return out
+
+    def shared_on_target(self) -> bool:
+        """Whether the account's keyring on the target holds the shared key's signing secret; a listing that did not answer is a
+        refusal, and only gpg's "No secret key" at status 2 is absence."""
+        r = self.hx.run(self.target, ["gpg", "--batch", "--list-secret-keys", "--with-colons", "--", self.shared], login=self.login, timeout=120)
+        # gpg and hostexec both exit 2 for many errors; only gpg's own words are "this keyring holds no such key".
+        if r.rc == 2 and "No secret key" in r.err:
+            return False
+        if not r.ok:
+            raise Refused(f"{self.login}'s keyring on {self.target} could not be read for the shared signing key: {r.why()}")
+        return signing.signs_with_secret(r.out)
+
+    def shared_ready(self) -> list[str]:
+        """ADR-057 §5 rule 11, refused first: the coordinator's keyring must hold the shared key's secret, and the carry must be
+        able to run without a person (every keygrip stored without a passphrase: gpg-agent's protection column) or with one (a terminal for pinentry). Nothing is asked of
+        either when the account on the target already holds the key: no export will happen."""
+        if not self.e.policy_path:
+            return []
+        key, why = signing.policy_key(self.e.policy_path)
+        if why:
+            return [f"the shared signing key could not be read from the policy: {why}"]
+        self.shared = key
+        if not key:
+            return []
+        if self.target_account:
+            try:
+                if self.shared_on_target():
+                    return []
+            except Refused as exc:
+                return [str(exc)]
+        grips, why = signing.keygrips(key, self.e.gpg)
+        if not grips:
+            return [f"the shared signing key {key[-16:]} cannot be carried to {self.target}: {why}"]
+        if self.e.terminal():
+            return []
+        held = signing.protection_problem(key, gpg=self.e.gpg, agent=self.e.agent)
+        if held:
+            return [f"the shared signing key {key[-16:]} must be carried to {self.login} on {self.target}, and there is no terminal for "
+                    f"pinentry and {held}; the owner's one line, at a terminal: python3 tools/fabric/move_agent.py {self.login} --to {self.target}"]
+        return []
 
     def source_ready(self) -> list[str]:
         out: list[str] = []
@@ -402,6 +454,9 @@ class Move:
             f"1b. the launch provider {self.provider or '<its own>'} read on {self.source} and recorded on {self.target} before finish",
             f"2. the keyring: {self.source} gpg --export-secret-keys {fpr} | {self.target} gpg --import, as {self.login}, by pipe only; then ownertrust, "
             f"a read-back of every fingerprint against identities/keys/{self.agent_id or '<id>'}.asc, and a test signature",
+            f"2b. the shared signing key {self.shared[-16:] or '<policy key>'}, when {self.login}'s keyring on {self.target} lacks it: this host's (the "
+            f"coordinator's) gpg --export-secret-keys | {self.target} gpg --import, as {self.login}, by pipe only (ADR-057 rule 11); then "
+            "ownertrust 6 and `fabric-sign ready openpgp` as it there",
             f"3. the store ({self.agent_id or '<id>'}, key ids unchanged): git pack-objects on {self.source} | index-pack on {self.target}, its remote and trust anchors "
             "as the source's; fabric-secrets sync --no-pull there",
             f"4. {self.target}: new-agent-worker finish {self.login} --moved (fresh clones of: {pids}; bootstrap; the role bound; the carrier "
@@ -449,6 +504,7 @@ class Move:
             return 0
         self.carry_launch()
         self.carry_key()
+        self.carry_shared_key()
         self.carry_store()
         rc = self.worker_phase("finish")
         if rc not in (0, OPEN_EXIT):
@@ -515,6 +571,42 @@ class Move:
         if not signed.ok:
             raise Refused(f"a test signature with the signing subkey {sub.fpr[-16:]} as {self.login} on {self.target}: {signed.why()}")
         self.say(f"2. the keyring on {self.target}: {len(self.committed)} fingerprint(s) equal the committed key, and the signing subkey signs")
+
+    # ---- 2b. the shared signing key ---------------------------------------------------------------------------------------
+    def carry_shared_key(self) -> None:
+        """While ADR-057 rule 1 is deferred every account signs with the shared key (policies/signing.json `key`), and the account's own
+        key (step 2) is not it. It comes only from the coordinator's keyring, through the one exporter new-agent step 11 uses; a key the
+        account already holds is not exported again, and either way the account is proved by `fabric-sign ready`, so a move whose
+        account cannot sign is refused here and never finishes silently."""
+        key = self.shared
+        if not key:
+            self.say("2b. the shared signing key: the policy names none; nothing to carry")
+            return
+        if self.shared_on_target():
+            self.say(f"2b. the shared signing key {key[-16:]}: already in {self.login}'s keyring on {self.target}; its ownertrust and ready follow")
+        else:
+            why = signing.import_key(self.login, key, self.hx.argv(self.target, [], self.login), terminal=self.e.terminal(), gpg=self.e.gpg,
+                                     say=self.say, step="2b.")
+            if why:
+                raise Refused(f"the shared signing key {key[-16:]} was not carried to {self.login} on {self.target}: {why}")
+        trust = self.hx.run(self.target, ["gpg", "--batch", "--import-ownertrust"], login=self.login, stdin=f"{key}:6:\n".encode())
+        if not trust.ok:
+            raise Refused(f"the shared signing key's ownertrust as {self.login} on {self.target}: {trust.why()}")
+        # The key keeps its passphrase in the account, so proving it may need pinentry: with a person at this terminal the proof runs
+        # on the terminal (as step 11's test signature does); with none it is captured, and a passphrase it cannot ask is the refusal.
+        ready_cmd = [cfg.ACCOUNT_SIGN, "ready", "openpgp", key]
+        if self.e.terminal():
+            # hostexec's `env -i` also drops TERM, which a curses pinentry needs to draw on the pty: step 11 puts it back the same way.
+            term = os.environ.get("TERM", "")
+            term_env = ["env", f"TERM={term}"] if signing.TERM_VALUE.fullmatch(term) else []
+            rc = self.hx.through(self.target, [*term_env, "sh", "-c", READY_TTY, "_", key], login=self.login, timeout=300, tty=True)
+            if rc != 0:
+                raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp exit {rc}, above)")
+        else:
+            ready = self.hx.run(self.target, ready_cmd, login=self.login, timeout=300)
+            if not ready.ok:
+                raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp): {ready.why()}")
+        self.say(f"2b. the shared signing key {key[-16:]} is in {self.login}'s keyring on {self.target}, trusted, and fabric-sign ready passes there")
 
     # ---- 3. the store -----------------------------------------------------------------------------------------------------
     def carry_store(self) -> None:

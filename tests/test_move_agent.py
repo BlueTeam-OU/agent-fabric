@@ -48,6 +48,24 @@ def colon(kind: str, fpr: str, caps: str, token: str = "", validity: str = "u") 
     return ":".join(f) + "\n" + ":".join(["fpr"] + [""] * 8 + [fpr, ""]) + ":\n"
 
 
+# The shared signing key (policies/signing.json `key`, ADR-057 rule 11): not the account's own key, two keygrips, and the marker the
+# fake coordinator's gpg exports as its bytes.
+SHARED = "E" * 40
+GRIPS = ("1" * 40, "2" * 40)
+SHARED_MARK = "MARK-SHARED-KEY-BYTES-5b8e20c4"
+
+
+def shared_listing(*, stub: bool = False) -> str:
+    """`gpg --with-colons --with-keygrip --list-secret-keys` of the shared key: its primary and one subkey, each with a grp record."""
+    tok = "#" if stub else "+"
+    return colon("sec", SHARED, "scESC", tok) + f"grp:::::::::{GRIPS[0]}:\n" + colon("ssb", "F" * 40, "e", tok) + f"grp:::::::::{GRIPS[1]}:\n"
+
+
+def agent_keyinfo(protection: tuple[str, str] = ("C", "C"), cached: tuple[bool, bool] = (False, False)) -> str:
+    """gpg-agent's `keyinfo --list` for the two keygrips: field 5 is the cached flag, field 6 the protection (C clear, P protected)."""
+    return "".join(f"S KEYINFO {g} D - - {'1' if c else '-'} {pr} - - -\n" for g, pr, c in zip(GRIPS, protection, cached)) + "OK\n"
+
+
 def listing(secret: bool, *, drop: str = "", stub: str = "", extra: str = "", revoked: str = "") -> str:
     p, s = ("sec", "ssb") if secret else ("pub", "sub")
     keys = [(p, PRIM, "cC"), (s, SUBE, "e"), (s, SUBS, "s"), (s, SUBA, "a")]
@@ -66,6 +84,7 @@ COUNTS = "state-count memory=3 plans=1 state=7\n"
 
 FAKE_HX = r'''#!/usr/bin/env python3
 import json, os, sys
+SHARED, SHARED_MARK, SHARED_LISTING = os.environ["FAKE_SHARED"], os.environ["FAKE_SHARED_MARK"], os.environ["FAKE_SHARED_LISTING"]
 state = os.environ["FAKE_HX_STATE"]
 argv = sys.argv[1:]
 w = json.load(open(os.path.join(state, "world.json")))
@@ -73,12 +92,15 @@ def save(): json.dump(w, open(os.path.join(state, "world.json"), "w"))
 if argv[:1] == ["--resolve"]:
     sys.exit(0 if argv[1] in w["resolvable"] else 2)
 host, rest = argv[0], argv[1:]
+tty = rest[0] == "--tty"
+if tty: rest = rest[1:]
 login = None
 if rest[0] == "--as": login, rest = rest[1], rest[2:]
 assert rest[0] == "--", argv
 cmd = rest[1:]
 with open(os.path.join(state, "calls.log"), "a") as fh:
-    fh.write(json.dumps({"host": host, "as": login, "argv": cmd}) + "\n")
+    fh.write(json.dumps({"host": host, "as": login, "argv": cmd, "tty": tty}) + "\n")
+if cmd[:1] == ["env"] and cmd[1].startswith("TERM="): cmd = cmd[2:]      # hostexec's `env -i` is put back by the caller; the fake just runs what follows
 def out(s="", rc=0): sys.stdout.write(s); sys.exit(rc)
 def err(s, rc): sys.stderr.write(s + "\n"); sys.exit(rc)
 if cmd[0] in w.get("fail", {}).get(host, {}) or " ".join(cmd[:2]) in w.get("fail", {}).get(host, {}):
@@ -118,6 +140,13 @@ if cmd[0] == "sh" and "rev-parse HEAD 2>/dev/null || echo none" in cmd[2]: out((
 if cmd[0] == "sh" and "pack-objects" in cmd[2]: out("PACK-OF-CIPHERTEXT")
 if cmd[0] == "sh" and "index-pack" in cmd[2]:
     sys.stdin.read(); w["store"][host] = w["store"][w["source"]]; w["clone_args"] = cmd[4:]; save(); sys.exit(0)
+if cmd[0] == "gpg" and "--list-secret-keys" in cmd and cmd[-1] == SHARED:
+    if w.get("shared_list_rc"): err("gpg: keyring unreadable (injected)", w["shared_list_rc"])
+    if not w["shared_has"].get(host): err("gpg: error reading key: No secret key", 2)
+    out(SHARED_LISTING)
+if cmd[0].endswith("fabric-sign") or (cmd[0] == "sh" and "ready openpgp" in cmd[2]):
+    if w.get("ready_rc"): err("fabric-sign ready: step 3 sign and timestamp: no calendar answered (injected)", w["ready_rc"])
+    out("ready openpgp\n")
 if cmd[0] == "gpg":
     if "--list-secret-keys" in cmd:
         if w["keyring"].get(host) is None: err("gpg: no secret key", 2)
@@ -125,6 +154,12 @@ if cmd[0] == "gpg":
     if "--export-secret-keys" in cmd: out(w["keyring"][host])
     if "--import" in cmd:
         data = sys.stdin.read()
+        if SHARED_MARK in data:
+            if w.get("shared_import_rc"): err("gpg: import failed (injected)", w["shared_import_rc"])
+            w["shared_has"][host] = True; save()
+            os.makedirs(os.path.join(state, "dest"), exist_ok=True)
+            open(os.path.join(state, "dest", host + ".shared"), "w").write(data)   # the legitimate destination of the shared key
+            sys.exit(0)
         w["keyring"][host] = data; save()
         os.makedirs(os.path.join(state, "dest"), exist_ok=True)
         open(os.path.join(state, "dest", host + ".keyring"), "w").write(data)   # the legitimate destination
@@ -161,7 +196,19 @@ if cmd[0] == "sudo":
 err("fake hostexec: unhandled " + json.dumps(cmd), 99)
 '''
 
-FAKE_GPG = '#!/bin/sh\ncat "$FAKE_GPG_LISTING"\n'
+# The coordinator's gpg: the committed key's listing for the preflight, the shared key's keygrip listing, or its bytes.
+FAKE_GPG = r'''#!/bin/sh
+case "$*" in
+  *--export-secret-keys*)
+    [ -z "$FAKE_GPG_EXPORT_RC" ] || { echo "gpg: exporting failed (injected)" >&2; exit "$FAKE_GPG_EXPORT_RC"; }
+    printf %s "$FAKE_SHARED_MARK" ;;
+  *--with-keygrip*)
+    [ -z "$FAKE_GPG_SECRET_RC" ] || { echo "gpg: error reading key: No secret key" >&2; exit "$FAKE_GPG_SECRET_RC"; }
+    cat "$FAKE_GPG_SECRET" ;;
+  *) cat "$FAKE_GPG_LISTING" ;;
+esac
+'''
+FAKE_AGENT = '#!/bin/sh\n[ "$1" = "keyinfo --list" ] || exit 2\ncat "$FAKE_AGENT_OUT"\n'
 FAKE_CTL = r'''#!/usr/bin/env python3
 import json, os, sys
 state = os.environ["FAKE_HX_STATE"]
@@ -189,6 +236,16 @@ class Lab:
         self.write(self.gpg, FAKE_GPG, 0o755)
         self.ctl = os.path.join(tmp, "fabric-ctl")
         self.write(self.ctl, FAKE_CTL, 0o755)
+        self.agent = os.path.join(tmp, "gpg-connect-agent")
+        self.write(self.agent, FAKE_AGENT, 0o755)
+        self.agent_out = os.path.join(tmp, "agent.out")
+        self.write(self.agent_out, agent_keyinfo(), 0o644)
+        self.secret = os.path.join(tmp, "shared.colons")
+        self.write(self.secret, shared_listing(), 0o644)
+        self.policy = os.path.join(tmp, "signing.json")
+        self.write(self.policy, json.dumps({"default": {"format": "openpgp", "since": None, "key": SHARED}}), 0o644)
+        self.terminal = False
+        self.extra_env: dict[str, str] = {}
         committed = os.path.join(tmp, "committed.colons")
         self.write(committed, listing(False), 0o644)
         self.keys = os.path.join(tmp, "keys")
@@ -199,7 +256,7 @@ class Lab:
         self.set_placement(placed)
         self.world = {"resolvable": [SRC, DST], "accounts": [SRC], "managed": {DST: True, SRC: True}, "probe": PROBE_CLEAN,
                       "jobs": {SRC: [{"id": "j1", "state": "done", "title": "t"}, {"id": "j2", "state": "queued", "title": "u"}], DST: []},
-                      "launch": {SRC: json.dumps({"provider": "anthropic", "at": "2026-12-01T00:00:00Z"})}, "keyring": {SRC: BYTES_MARK, DST: None}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
+                      "launch": {SRC: json.dumps({"provider": "anthropic", "at": "2026-12-01T00:00:00Z"})}, "keyring": {SRC: BYTES_MARK, DST: None}, "shared_has": {SRC: True, DST: False}, "listing": {"default": listing(True)}, "store": {SRC: HEAD, DST: None},
                       "apply_out": APPLY_OUT, "counts": {SRC: COUNTS, DST: COUNTS},
                       "store_id": AID, "source": SRC, "units": {SRC: {"agent-fabric-agentd.service": {"enabled": True, "active": True},
                                                                       "agent-fabric-tidy.timer": {"enabled": True, "active": True},
@@ -211,8 +268,13 @@ class Lab:
                                                                      "agent-fabric-state-backup.service": {"enabled": False, "active": False}}},
                       **world}
         self.save()
-        self.env_vars = {**os.environ, "FAKE_HX_STATE": self.state, "FAKE_GPG_LISTING": committed}
+        self.env_vars = {**os.environ, "FAKE_HX_STATE": self.state, "FAKE_GPG_LISTING": committed, **self.fake_env()}
         self.lines: list[str] = []
+
+    def fake_env(self) -> dict[str, str]:
+        """What the fakes read: the shared key's fingerprint, marker and listings, the agent's answer, and the injected faults."""
+        return {"FAKE_SHARED": SHARED, "FAKE_SHARED_MARK": SHARED_MARK, "FAKE_SHARED_LISTING": shared_listing(), "FAKE_GPG_SECRET": self.secret,
+                "FAKE_AGENT_OUT": self.agent_out, **self.extra_env}
 
     @staticmethod
     def write(path: str, text: str, mode: int) -> None:
@@ -240,13 +302,14 @@ class Lab:
         remote = lambda pid: f"git@github.com:org/{pid}.git" if pid in ("agent-fabric", "gzapp") else None   # noqa: E731
         return Env(hx=Hx(self.hx, self.env_vars), worker="@fabric/runtime/provisioning/new-agent-worker.sh", fabric_ctl=self.ctl,
                    hosts_path=self.registry, keys_dir=self.keys, remote_of=remote, canonical=lambda p: p, gpg=self.gpg,
-                   say=self.lines.append, sleep=lambda s: None, **kw)
+                   say=self.lines.append, sleep=lambda s: None, policy_path=self.policy, agent=self.agent,
+                   terminal=lambda: self.terminal, **kw)
 
     def move(self, target: str = DST, dry: bool = False) -> tuple[int, str]:
         """The move in this process, its stderr captured too (the worker phases print there); (status, all that was said)."""
         err = io.StringIO()
         saved = os.environ.copy()
-        os.environ.update({"FAKE_HX_STATE": self.state, "FAKE_GPG_LISTING": os.path.join(self.tmp, "committed.colons")})
+        os.environ.update({"FAKE_HX_STATE": self.state, "FAKE_GPG_LISTING": os.path.join(self.tmp, "committed.colons"), **self.fake_env()})
         try:
             with contextlib.redirect_stderr(err):
                 try:
@@ -328,6 +391,150 @@ def main() -> int:
     lab3 = fresh(finish_rc=3)
     rc3, said3 = lab3.move()
     check("a finish that left the row to the coordinator ends 3, after the jobs still moved", rc3 == 3 and [j["id"] for j in lab3.load()["jobs"][DST]] == ["j1", "j2"], (rc3, said3))
+
+    # ---- ADR-057 rule 11: the shared signing key, step 2b --------------------------------------------------------------------
+    print("step 2b: the shared signing key, from the coordinator's keyring")
+    shared_dest = os.path.join(lab.state, "dest", DST + ".shared")
+    order = [(c["argv"][0], c["host"]) for c in calls]
+    ready_at = next((i for i, c in enumerate(calls) if c["argv"][0].endswith("fabric-sign")), -1)
+    pack_at = next((i for i, c in enumerate(calls) if c["argv"][0] == "sh" and "index-pack" in c["argv"][2]), -1)
+    own_import_at = next((i for i, c in enumerate(calls) if "--import" in c["argv"] and c["host"] == DST), -1)
+    check("absent on the target: carried, the coordinator's bytes reach the account's keyring", world["shared_has"][DST]
+          and os.path.exists(shared_dest) and open(shared_dest).read() == SHARED_MARK, world["shared_has"])
+    check("…ownertrust 6 for the shared key, then fabric-sign ready openpgp as the account on the target, after the account's own key and before the store",
+          any("--import-ownertrust" in c["argv"] and c["host"] == DST for c in calls) and 0 <= own_import_at < ready_at < pack_at
+          and calls[ready_at]["argv"][1:] == ["ready", "openpgp", SHARED] and calls[ready_at]["as"] == LOGIN and calls[ready_at]["host"] == DST
+          and calls[ready_at]["argv"][0] == "projects/agent-fabric/bin/fabric-sign", (own_import_at, ready_at, pack_at, calls[ready_at]))
+    check("…said as 2b, with the key's last 16 digits", f"2b. the shared signing key {SHARED[-16:]} is in {LOGIN}'s keyring on {DST}" in said, said)
+    check("the plan names step 2b", any("2b. the shared signing key" in ln for ln in move.Move(lab.env(), LOGIN, DST, dry=True).plan()))
+    check("the shared key is never asked of the source's account: its export is not a host call", not any(c["argv"][:1] == ["gpg"] and "--export-secret-keys" in c["argv"] and SHARED in c["argv"] for c in calls))
+
+    lab2 = fresh(accounts=[SRC, DST], shared_has={SRC: True, DST: True})
+    lab2.write(lab2.agent_out, agent_keyinfo(("P", "P")), 0o644)
+    rc2b, said2b = lab2.move()
+    calls2b = lab2.calls()
+    check("already on the target: no export, no import of the shared key, and the protection is not even asked; ownertrust and ready still run",
+          rc2b == 0 and not os.path.exists(os.path.join(lab2.state, "dest", DST + ".shared")) and "already in" in said2b and "the shared signing key" in said2b
+          and any(c["argv"][0].endswith("fabric-sign") for c in calls2b), (rc2b, said2b))
+
+    owner_line = f"python3 tools/fabric/move_agent.py {LOGIN} --to {DST}"
+    for label, answer in (("one keygrip protected", agent_keyinfo(("C", "P"))), ("the other keygrip protected", agent_keyinfo(("P", "C"))),
+                          ("both protected", agent_keyinfo(("P", "P"))),
+                          ("protected but cached (the reading of `1 P` as usable that this replaces)", agent_keyinfo(("P", "P"), (True, True))),
+                          ("protected, one cached, one not", agent_keyinfo(("P", "C"), (True, False)))):
+        lab2 = fresh()
+        lab2.write(lab2.agent_out, answer, 0o644)
+        rc2b, said2b = lab2.move()
+        check(f"{label}, no terminal: refused before any account is made, naming the owner's terminal line",
+              rc2b == 1 and "no terminal for pinentry" in said2b and owner_line in said2b and "stored with a passphrase" in said2b
+              and not any(c["argv"][1:2] == ["prepare"] for c in lab2.calls()) and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh()
+    lab2.write(lab2.agent_out, agent_keyinfo(("C", "P")), 0o644)
+    rc2b, said2b = lab2.move()
+    check("…and only the protected keygrip is named", GRIPS[1][:8] in said2b and GRIPS[0][:8] not in said2b.split("keygrip(s)")[1].split(" of the key")[0], said2b)
+    lab2 = fresh()
+    lab2.write(lab2.agent_out, "OK\n", 0o644)
+    rc2b, said2b = lab2.move()
+    check("a keygrip the agent does not list is not clear", rc2b == 1 and "stored with a passphrase (or unknown to gpg-agent)" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh()
+    lab2.write(lab2.agent_out, agent_keyinfo(("C", "C"), (False, False)), 0o644)
+    rc2b, said2b = lab2.move()
+    check("positive control: both keygrips clear, never cached, no terminal: carried (the cached column is not read)", rc2b == 0 and lab2.load()["shared_has"][DST], said2b)
+    lab2 = fresh()
+    lab2.write(lab2.agent_out, "ERR 67109139 Unknown IPC command\n", 0o644)
+    rc2b, said2b = lab2.move()
+    check("an agent that does not answer keyinfo refuses: unknown is not clear", rc2b == 1 and "did not answer keyinfo" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh()
+    lab2.write(lab2.agent_out, agent_keyinfo(("P", "P")), 0o644)
+    lab2.terminal = True
+    rc2b, said2b = lab2.move()
+    check("positive control: protected keygrips with a terminal present go on (pinentry asks there), and carry", rc2b == 0 and lab2.load()["shared_has"][DST]
+          and "pinentry asks" in said2b, said2b)
+    lab2 = fresh(); lab2.extra_env = {"FAKE_GPG_SECRET_RC": "2"}
+    rc2b, said2b = lab2.move()
+    check("the coordinator's keyring without the key's secret is refused first, before any account is made", rc2b == 1 and "cannot be carried" in said2b
+          and "holds no secret key" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp", "since": None, "key": "not-a-fingerprint"}}), 0o644)
+    rc2b, said2b = lab2.move()
+    check("a policy whose key is no fingerprint is refused, not read as no key", rc2b == 1 and "not a full uppercase 40-hex OpenPGP fingerprint" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh(); os.remove(lab2.policy)
+    rc2b, said2b = lab2.move()
+    check("an unreadable policy is refused, not read as no key", rc2b == 1 and "could not be read from the policy" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp", "since": None, "key": "E" * 41}}), 0o644)
+    rc2b, said2b = lab2.move()
+    check("a 41-digit key is refused as the policy's one reader refuses it", rc2b == 1 and "40-hex" in said2b and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh(); lab2.write(lab2.policy, json.dumps({"default": {"format": "openpgp", "since": None}}), 0o644)
+    rc2b, said2b = lab2.move()
+    check("a policy that names no key carries none, and says so", rc2b == 0 and "the policy names none" in said2b and not lab2.load()["shared_has"][DST]
+          and not any(c["argv"][0].endswith("fabric-sign") for c in lab2.calls()), said2b)
+    lab2 = fresh(shared_list_rc=2, accounts=[SRC, DST])
+    rc2b, said2b = lab2.move()
+    check("a listing of the target's keyring that fails with status 2 but not gpg's 'No secret key' is a refusal, never absence", rc2b == 1 and "could not be read for the shared signing key" in said2b
+          and mutating(lab2.calls()) == [], said2b)
+    lab2 = fresh(); lab2.extra_env = {"FAKE_GPG_EXPORT_RC": "2"}
+    rc2b, said2b = lab2.move()
+    check("an export that fails is refused, naming the export side; nothing after it ran", rc2b == 1 and "the export here: gpg: exporting failed (injected)" in said2b
+          and not lab2.load()["shared_has"][DST] and not any(c["argv"][1:2] == ["finish"] for c in lab2.calls()) and not any(c["argv"][0].endswith("fabric-secrets") for c in lab2.calls()), said2b)
+    lab2 = fresh(shared_import_rc=2)
+    rc2b, said2b = lab2.move()
+    check("an import that fails is refused, naming the import side and the account", rc2b == 1 and f"the import as {LOGIN}: gpg: import failed (injected)" in said2b
+          and not any(c["argv"][0].endswith("fabric-secrets") for c in lab2.calls()), said2b)
+    lab2 = fresh(); lab2.terminal = True
+    saved_term = os.environ.get("TERM")
+    os.environ["TERM"] = "xterm-256color"
+    try:
+        rc2b, said2b = lab2.move()
+    finally:
+        if saved_term is None:
+            os.environ.pop("TERM", None)
+        else:
+            os.environ["TERM"] = saved_term
+    tty_calls = [c for c in lab2.calls() if "sh" in c["argv"] and any("ready openpgp" in a for a in c["argv"])]
+    tty_script = lambda c: c["argv"][c["argv"].index("-c") + 1]           # noqa: E731
+    check("with a terminal, the account's ready runs through the person's terminal (hostexec --tty), naming its pty for gpg and taking the key as an argument; without one it does not",
+          rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and "GPG_TTY=" in tty_script(tty_calls[0]) and tty_calls[0]["argv"][-1] == SHARED
+          and SHARED not in tty_script(tty_calls[0]) and tty_calls[0]["argv"][:2] == ["env", "TERM=xterm-256color"] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
+    # Hx.through's stdin with --tty: the fake hostexec cannot see a pty, so the seam is read directly. A hostexec that reads its stdin
+    # exits 0 only when the person's own stdin (a pipe with a marker, here) reached it; without --tty it must read the devnull.
+    spy = os.path.join(WORK, "stdin-spy")
+    with open(spy, "w") as fh:
+        fh.write("#!/bin/sh\n[ \"$(cat)\" = person-typed ]\n")
+    os.chmod(spy, 0o755)
+    r_fd, w_fd = os.pipe()
+    os.write(w_fd, b"person-typed")
+    os.close(w_fd)
+    saved_fd0 = os.dup(0)
+    os.dup2(r_fd, 0)
+    try:
+        got_tty = Hx(spy, {}).through("h", ["x"], tty=True)
+    finally:
+        os.dup2(saved_fd0, 0)
+        os.close(saved_fd0)
+        os.close(r_fd)
+    r_fd, w_fd = os.pipe()
+    os.write(w_fd, b"person-typed")
+    os.close(w_fd)
+    saved_fd0 = os.dup(0)
+    os.dup2(r_fd, 0)
+    try:
+        got_plain = Hx(spy, {}).through("h", ["x"])
+    finally:
+        os.dup2(saved_fd0, 0)
+        os.close(saved_fd0)
+        os.close(r_fd)
+    check("Hx.through with tty inherits the person's stdin (ssh allocates a pty only then); without it the command reads the devnull",
+          got_tty == 0 and got_plain != 0, (got_tty, got_plain))
+    lab2 = fresh(ready_rc=1, )
+    lab2.terminal = True
+    rc2b, said2b = lab2.move()
+    check("…a ready that fails on the terminal is the same refusal, exit 1, its status named", rc2b == 1 and f"{LOGIN} cannot sign on {DST}" in said2b and "exit 1, above" in said2b, said2b)
+    lab2 = fresh(ready_rc=1)
+    rc2b, said2b = lab2.move()
+    check("a ready that fails after the carry is refused: the account cannot sign", rc2b == 1 and f"{LOGIN} cannot sign on {DST}" in said2b
+          and "no calendar answered" in said2b and not any(c["argv"][0].endswith("fabric-secrets") for c in lab2.calls()), said2b)
+    lab2 = fresh()
+    rc2b, said2b = lab2.move(dry=True)
+    check("the dry run plans 2b and carries nothing", rc2b == 0 and "would: 2b. the shared signing key" in said2b and not lab2.load()["shared_has"][DST], said2b)
 
     # ---- j199: the working state, restored after the jobs ------------------------------------------------------------------
     print("the working state (step 5b), restored after the jobs, at the store revision carried")
@@ -649,6 +856,10 @@ def main() -> int:
     # ---- the secret never lands -----------------------------------------------------------------------------------------------
     print("no key byte reaches a file, a stream or an argument on this side (item 3)")
 
+    def leaks_of(root: str, mark: str) -> list[str]:
+        return [os.path.join(dp, fn) for dp, _dn, fns in os.walk(root) for fn in fns
+                if mark.encode() in open(os.path.join(dp, fn), "rb").read()]
+
     def leaks(root: str, skip: set[str]) -> list[str]:
         found = []
         for dp, _dn, fns in os.walk(root):
@@ -688,6 +899,10 @@ def main() -> int:
           leaks(lab.tmp, {dest, world_json}) == [], leaks(lab.tmp, {dest, world_json}))
     check("the marker is in no stream this process wrote", BYTES_MARK not in said)
     check("the marker is in no argument of any host call", not any(BYTES_MARK in " ".join(c["argv"]) for c in lab.calls()))
+    shared_dest = os.path.join(lab.state, "dest", DST + ".shared")
+    check("positive control: the shared key's marker is at its destination, and only there (no file, stream or argument holds it)",
+          SHARED_MARK in open(shared_dest).read() and SHARED_MARK not in said and not any(SHARED_MARK in " ".join(c["argv"]) for c in lab.calls())
+          and not [p for p in leaks_of(lab.tmp, SHARED_MARK) if p not in (shared_dest, world_json)], leaks_of(lab.tmp, SHARED_MARK))
     plant = os.path.join(lab.tmp, "planted")
     open(plant, "w").write("x" + BYTES_MARK)
     check("the scan itself finds a leak when one is planted", leaks(lab.tmp, {dest, world_json}) == [plant], leaks(lab.tmp, {dest, world_json}))
