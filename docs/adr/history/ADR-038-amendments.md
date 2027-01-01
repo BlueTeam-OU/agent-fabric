@@ -218,3 +218,19 @@ described as each client's `secrets_store` in `projects/clients.json`.
 Why: ADR-045 §5 rule 4. Rules 1-10, the key and store mechanism included,
 hold for any operator; only the organisation that hosts the stores is this
 organisation's choice (docs/split/adr-classification.md, ADR-038 row).
+
+### Amendment 2027-01-01 — Sealed handoffs (ADR-076)
+
+What changed: rule 3 admits, in a store otherwise encrypted to its agent's key alone, a sender's
+`outbox/<handoff-id>/client/<client>/<NAME>.gpg`, ciphertext to one other agent's committed key
+until the relay or the sweep removes it, and the grant's clear record `grants/<handoff-id>.json`
+beside it; `relays/<sender-id>/<handoff-id>.json` is admitted only in a parent's store. Rule 10
+gains two exceptions: a minting key the operator's grant policy names for a granter role is put,
+in the client form, into that granter's store alone by its parent, the policy standing in for a
+`grants.json` row; and a token relayed for a client's work is that client's credential with its
+relay as its source, rotated by a new grant, never `--replace`. §8 says the agent-store side of
+rule 10 is built with ADR-076's first slice; the company commands are not.
+
+Why: ADR-076 rules 2 and 8 name these two changes and defer them to the build, so that no accepted
+record states them before the code that holds them. They land in the pull request of the build's
+first slice (`docs/split/sealed-handoffs.md`), which carries the path set and the client namespace.
