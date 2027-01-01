@@ -624,5 +624,28 @@ class TwoTreeReaders(FixtureEngine, unittest.TestCase):
                                "agent-fabric:tools/fabric/layout.py": "exists"})  # the corpus's own project is the engine's: routed
 
 
+class ProjectCorpus(Tree):
+    """The project's corpus is judged as its own project's, as lint judges it (j1491): a slice carried from another project
+    has its paths read in that project's checkout beside the working copy, never taken for the working copy's."""
+
+    def corpus_of(self, wc):
+        where = types.SimpleNamespace(project_memory_root=lambda project, working_copy: os.path.join(working_copy, ".agent-fabric", "memory"))
+        (corpus,) = [c for c in fr.corpora_of("proj", self.tree, wc, where) if c.prefix == "p"]
+        return corpus
+
+    def test_a_slice_from_another_project_is_judged_in_that_projects_checkout(self):
+        wc, other = os.path.join(self.base, "proj"), os.path.join(self.base, "gzapp")
+        self.write("src/app.rs", "x\n", root=wc)
+        self.write("apps/web/here.ts", "x\n", root=other)
+        self.write(".agent-fabric/memory/r/solution/s.md",
+                   slice_text(("gone", "`apps/web/gone.ts`"), klass="solution", origins=(("gzapp", "gzapp"),)), root=wc)
+        corpus = self.corpus_of(wc)
+        self.assertEqual(corpus.own_project, "proj")
+        flags, sources = fr.gather([corpus], {})
+        self.assertEqual(sources["proj"]["trees"], [wc, other])
+        # With own_project None the path's `apps/` is no directory of the working copy: dropped, and nothing flagged.
+        self.assertEqual({r["what"] for f in flags for r in f.reasons}, {"apps/web/gone.ts"})
+
+
 if __name__ == "__main__":
     unittest.main()

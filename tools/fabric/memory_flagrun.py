@@ -106,12 +106,15 @@ def corpora_of(project: str, fabric_root: str, working_copy: str | None, where: 
         # operator's tree itself (engine_operator), the engine keeping none of them since step D.
         # The corpus wherever the project keeps it (ADR-075), its paths still judged in the working copy. A place that
         # cannot be said flags nothing of the project: its sections are unknown, never stale.
+        # own_project is the project, as lint names it (staleness_warnings): with None, memory_check takes every origin
+        # for the working copy, and a slice carried from another project is judged in the wrong checkout, or not at all
+        # when its paths' first directory is not the working copy's (#890 round 11, pre-existing 1).
         try:
             root = where.project_memory_root(project, working_copy)
         except LookupError:
             root = None
         if root:
-            out.append(Corpus("p", label, root, working_copy, None))
+            out.append(Corpus("p", label, root, working_copy, project))
     return [c for c in out if os.path.isdir(c.root)]
 
 
