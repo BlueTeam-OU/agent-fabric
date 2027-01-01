@@ -48,9 +48,10 @@ next slice's seal or relay code for merge before the coordinator reports the rea
    [company-stores.md](company-stores.md) §Terms "Client names", §Sync, and the Lanes line
    on name handling, as written there):
    - `_STORE_PATH_RE` (`secretstore/trust.py`) admits `client/<client>/<NAME>.gpg` (`<client>`
-     a key of `clients.json`, `<NAME>` matching `NAME_RE`), `outbox/<uuid>/client/<client>/<NAME>.gpg`,
-     `grants/<uuid>.json`, and `relays/<uuid>/<uuid>.json` only in the store of an agent
-     `lineage.json` records as a parent. Nothing else changes in it. This regular expression
+     a key of `clients.json`, `<NAME>` matching `NAME_RE`), `outbox/<uuid>/client/<client>/<NAME>.gpg`
+     and `grants/<uuid>.json` in any agent's store, and `relays/<uuid>/<uuid>.json` only in
+     the store of an agent `lineage.json` records as a parent (ADR-076 rule 2: a child
+     granter's store holds `outbox/` and `grants/`). Nothing else changes in it. This regular expression
      and its parent condition are the security boundary of ADR-076 (§8): the review reads it
      as one, and the path-set cases below are its acceptance.
    - A second reader of `client/<client>/<NAME>.gpg`, separate from `names()`/`NAME_RE`
