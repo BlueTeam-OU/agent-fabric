@@ -29,8 +29,10 @@ implements it merges. This file is engine: it names no company and no provider a
   message prose.
 - **Grant policy**: the operator file `policies/handoff-grants.json` in blueteam-fabric,
   read at its `origin/main` (written by fabric-coordinator, job j1755). Shape:
-  `{"schema": 1, "grants": [{"granter_role", "provider", "project", "minting_key",
+  `{"schema": 1, "description", "grants": [{"granter_role", "provider", "project", "minting_key",
   "recipients": [{"role", "entries": ["client/<client>/<NAME>.gpg", …]}]}]}`.
+  `description` is optional, a string, and read by no rule; any other top-level key the
+  reader does not know refuses the whole file, as for the grant record.
   `minting_key` and every entry are of the client form, and `<client>` is the client
   `projects/registry.json` and `clients.json` give `project`; the reader refuses the whole
   file otherwise. **Absent file: no granter.** The relay refreshes no sender mirror, relays

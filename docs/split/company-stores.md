@@ -70,6 +70,9 @@ them.
 **Sync.** An agent's `client/<client>/<NAME>.gpg` entries go to
 `~/.config/agent-fabric/clients/<client>.env` (0600, one file per client), never to
 `secrets.env` or `env.sh`; a file for a client the store no longer holds is removed.
+The clients sync writes for are those `projects/clients.json` lists at the operator's
+`origin/main`, read as the verifier reads them; where that is unreadable, sync writes
+and removes no client file.
 Sync never reads `outbox/`, `grants/` or `relays/` (ADR-076 rule 2).
 `fabric-secrets status` reports each client's names, never values, and reports by path
 any entry it does not recognise — a sync that does not know `client/` must not drop one
