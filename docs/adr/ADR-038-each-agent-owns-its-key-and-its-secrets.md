@@ -139,7 +139,15 @@ sharing a machine.
    addenda are installed by the parent and refused from the agent's own
    `settings-put` (ADR-060 §5 rule 3) (A 2026-10-17). No store is
    encrypted to another agent's key; a company's store (rule 10) is no
-   agent's store (A 2026-10-15).
+   agent's store (A 2026-10-15). A store's `.gpg-id`, `env/` and
+   `client/` are the agent's key alone, with one exception, a handoff
+   (ADR-076 rule 2): `outbox/<handoff-id>/client/<client>/<NAME>.gpg`
+   in a sender's store holds ciphertext to one other agent's committed
+   key until the relay or the sweep removes it, and beside it
+   `grants/<handoff-id>.json` holds the grant's record in clear;
+   `relays/<sender-id>/<handoff-id>.json`, clear, is admitted only in
+   the store of an agent `lineage.json` records as a parent. No reader
+   of `env/` or `client/` reads them (A 2027-01-01).
 4. A key names no host. A login moved with its home keeps its key. A
    login rebuilt without its home is re-keyed: its new key is certified
    by its parent, and the old key is revoked.
@@ -252,7 +260,12 @@ sharing a machine.
       agent's own store, write-only, by the agent's parent (ADR-042
       rule 2's only writer besides the agent; a holder that is not the
       parent is refused), and only for a name the store's own grants
-      give that login;
+      give that login. A key that mints other keys stays holder-only
+      (§2), except one the operator's grant policy names for a granter
+      role (ADR-076 rule 8): the granter's parent puts that one, in the
+      client form, into the granter's store alone, with the policy in
+      place of a `grants.json` row, and no agent but the granter and the
+      holders holds it (A 2027-01-01);
     - the fleet's names — the operator's values of `provision share`'s
       allowlist, and what a holder command derives for every agent (a
       Claude account's token, the Codex sign-in) — are put as themselves
@@ -267,7 +280,11 @@ sharing a machine.
       to read it;
     - a name lives in one company's store, which is its source; an
       agent's copy is applied, never edited, and a rotation is set in
-      the company's store, then put with `--replace`, then synced;
+      the company's store, then put with `--replace`, then synced. A
+      token relayed to an agent for a client's work (ADR-076) is that
+      client's credential, in the client form, whose source is its
+      relay, not a company store; its rotation is a new grant, never a
+      `--replace` (A 2027-01-01);
     - a company's store is backed up with the agents' (§6) and its
       entry names are as visible as theirs.
 
@@ -328,6 +345,11 @@ exist, private and empty; the tooling is `docs/split/company-stores.md`'s
 contract, and which names move into which store is the owner's review of
 `docs/split/company-store-names.md`. Until both land, the coordinator's
 own store is the source of every shared name and template, as before.
+Its agent-store side — the `client/` namespace, its sync to
+`clients/<client>.env`, `fabric-secret-run`'s client form and the
+parent's `put --client` — is built with ADR-076's first slice
+(`docs/split/sealed-handoffs.md`), together with the store paths rule 3
+admits for a handoff; the company commands are not (A 2027-01-01).
 
 ## References
 
@@ -359,3 +381,4 @@ The body above reads current; each change's full note is in [history/ADR-038-ame
 | 2026-10-17 | Holder addenda (ADR-060) | §5 rule 3: under settings/roles/ only the parent writes; settings-put refuses it |
 | 2026-11-03 | The session seal is a managed hook | §5 rule 9: the SessionStart unset of the session's secrets runs as a managed hook (ADR-043 rule 2), its workspace copy kept beside it |
 | 2026-11-12 | the stores' owner is the operator's configured GitHub organisation | Scope, §2 and §8: `BlueTeam-OU/fabric-agent-<id>` reads `<organisation>/fabric-agent-<id>`; the company stores are each client's `secrets_store` |
+| 2027-01-01 | Sealed handoffs (ADR-076) | §5 rule 3: a sender's `outbox/` holds ciphertext to one other agent's key, `grants/` its record, `relays/` only a parent's; rule 10: a granter's minting key is put in the client form, a relayed token's source is its relay; §8: the agent-store side is built |

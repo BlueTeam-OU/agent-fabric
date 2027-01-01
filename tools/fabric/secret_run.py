@@ -4,6 +4,11 @@ secrets in its environment, behind bin/fabric-secret-run.
 
     fabric-secret-run NAME[,NAME...] -- <command> [args...]
 
+A NAME is an entry of env/, or `client/<client>/<NAME>` for a credential of a client's work (ADR-038 rule 10), which
+reaches the command as NAME and only when the working copy the command runs in resolves to that client (ADR-045 rule
+5, workingcopy.resolve_client): in another client's, or in one that resolves to none, it is refused by name, and
+nothing runs.
+
 Each NAME is decrypted from this login's own store (secret_store.py: the
 store store_dir() names, the account's default keyring) and added to the
 environment the command is exec'd with — only that command's, and only the
@@ -31,6 +36,7 @@ commands.json `not_allowed`, as fabric-lease)."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import sys
@@ -38,10 +44,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import roots  # noqa: E402
-from secretstore.core import NAME_RE, StoreError, gpg, store_dir  # noqa: E402
+from secretstore.core import CLIENT_PATTERN, NAME_RE, StoreError, gpg, store_dir  # noqa: E402
 from secretstore.reserved import RegistryUnreadable, reserved  # noqa: E402
 
-USAGE = "usage: fabric-secret-run NAME[,NAME...] -- <command> [args...]"
+CLIENT_FORM_RE = re.compile(rf"client/({CLIENT_PATTERN})/([A-Z][A-Z0-9_]{{0,63}})")
+USAGE = "usage: fabric-secret-run NAME|client/<client>/<NAME>[,...] -- <command> [args...]"
 # Set by bin/fabric-secret-run to the signals the caller left ignored:
 # Python ignores SIGPIPE and SIGXFSZ at start-up, an exec keeps an ignored
 # disposition, and the command must get what the caller gave the bash.
@@ -61,17 +68,30 @@ def parse(argv: list[str]) -> tuple[list[str], list[str]]:
         raise Refused(USAGE)
     names = []
     for n in argv[0].split(","):
-        if not NAME_RE.fullmatch(n):
-            raise Refused(f"{n!r} is not a secret name (UPPER_SNAKE, as an environment variable); nothing run")
+        if not (NAME_RE.fullmatch(n) or CLIENT_FORM_RE.fullmatch(n)):
+            raise Refused(f"{n!r} is not a secret name (UPPER_SNAKE, as an environment variable, or client/<client>/<NAME>); nothing run")
         if n not in names:
             names.append(n)
     return names, argv[2:]
 
 
-def decrypt(names: list[str], store: str, root: str) -> dict[bytes, bytes]:
+def working_copy_client(cwd: str) -> str | None:
+    """The id of the client the working copy at `cwd` resolves to, or None when it resolves to none. Whatever cannot
+    be resolved (a declaration error, git failing) is a refusal, not None: a working copy that cannot say whose work
+    it is is no one's."""
+    import workingcopy
+    try:
+        got = workingcopy.resolve_client(cwd)
+    except (SystemExit, Exception) as e:  # noqa: BLE001 — resolve_client refuses by SystemExit; said, never guessed
+        raise Refused(f"cannot tell which client this working copy is of ({e}); nothing run") from None
+    return (got.get("client") or {}).get("id")
+
+
+def decrypt(names: list[str], store: str, root: str, cwd: str | None = None) -> dict[bytes, bytes]:
     """Every name checked before any is decrypted, so a managed name later
     in the list never costs a decryption; then each, failing closed."""
-    for n in names:
+    entries = [(m.group(1), m.group(2)) if (m := CLIENT_FORM_RE.fullmatch(n)) else (None, n) for n in names]
+    for n in (name for _, name in entries):
         try:
             who = reserved(n, root)
         except RegistryUnreadable as e:
@@ -79,22 +99,31 @@ def decrypt(names: list[str], store: str, root: str) -> dict[bytes, bytes]:
         if who:
             raise Refused(f"{n} is managed by {who}; it reaches its tools through fabric-secrets sync, "
                           "not fabric-secret-run; nothing run")
+    variables = [name for _, name in entries]
+    for n in sorted({v for v in variables if variables.count(v) > 1}):
+        raise Refused(f"{n} is named twice (an env/ entry and a client's, or two clients'): one variable, one value; nothing run")
+    if any(c is not None for c, _ in entries):
+        here = working_copy_client(cwd or os.getcwd())
+        for c, n in entries:
+            if c is not None and c != here:
+                raise Refused(f"client/{c}/{n}: this working copy is "
+                              + (f"client {here}'s" if here else "no client's") + f", not {c}'s; nothing run")
     out: dict[bytes, bytes] = {}
-    for n in names:
-        path = os.path.join(store, "env", f"{n}.gpg")
+    for (client, n), shown in zip(entries, names):
+        path = os.path.join(store, "client", client, f"{n}.gpg") if client else os.path.join(store, "env", f"{n}.gpg")
         if not os.path.isfile(path):
-            raise Refused(f"{n}: absent from this login's store ({store}); nothing run")
+            raise Refused(f"{shown}: absent from this login's store ({store}); nothing run")
         try:
             r = gpg("--decrypt", path, check=False, timeout=DECRYPT_TIMEOUT_S)
         except StoreError as e:
-            raise Refused(f"{n}: could not be decrypted ({e}); nothing run") from None
+            raise Refused(f"{shown}: could not be decrypted ({e}); nothing run") from None
         if r.returncode != 0:
             # gpg's last line says why (no secret key, bad data); its stderr
             # never holds the plaintext.
             why = ([l for l in r.stderr.decode(errors="replace").splitlines() if l.strip()] or [f"exit {r.returncode}"])[-1]
-            raise Refused(f"{n}: could not be decrypted ({why}); nothing run")
+            raise Refused(f"{shown}: could not be decrypted ({why}); nothing run")
         if b"\0" in r.stdout:
-            raise Refused(f"{n}: holds a NUL byte, which no environment value can; nothing run")
+            raise Refused(f"{shown}: holds a NUL byte, which no environment value can; nothing run")
         out[n.encode()] = r.stdout
     return out
 

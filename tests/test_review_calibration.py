@@ -407,13 +407,20 @@ def main() -> int:
     check("a duplicate record is refused", r_ == 1 and "line 2" in e_ and "duplicate" in e_, e_)
 
     seeded_path = os.path.join(tmp, "runs-seeded.jsonl")
-    held = [d for d in (f"d{i}" for i in range(40)) if rc.half_of(d) == "held-out"][:2]
+    defects_dir = os.path.join(tmp, "defects")
+    # Rule 7: a defect's half is rule 4's hash over repository, base, head and its id, read from its pin.
+    held = [d for d in (f"d{i}" for i in range(80)) if rc.defect_half("o/r", BASE, HEAD, d) == "held-out"][:2]
+    for d in held:
+        os.makedirs(os.path.join(defects_dir, d))
+        with open(os.path.join(defects_dir, d, "defect.json"), "w") as f:
+            json.dump({"id": d, "kind": "planted", "repo": "o/r", "base": BASE, "head": HEAD,
+                       "patch": "p.diff", "test": "t.sh"}, f)
     with open(seeded_path, "w") as f:
         for defect, outcomes in ((held[0], (True, True, True)), (held[1], (True, False, True))):
             for n, found in enumerate(outcomes, 1):
                 f.write(json.dumps({"kind": "seeded", "configuration": CONF, "defect": defect, "run": n,
                                     "found": found}) + "\n")
-    s = json.loads(run_main(["report", "--instructions", instructions, "--runs", seeded_path, "--ledger", big_path, "--json"])[1])["configurations"][0]["seeded"]
+    s = json.loads(run_main(["report", "--instructions", instructions, "--runs", seeded_path, "--ledger", big_path, "--defects", defects_dir, "--json"])[1])["configurations"][0]["seeded"]
     check("seeded recall: pass@1 5/6, pass^3 1/2", s["pass_at_1"]["k"] == 5 and s["pass_at_1"]["n"] == 6
           and s["pass_hat_3"]["k"] == 1 and s["pass_hat_3"]["n"] == 2, s)
 

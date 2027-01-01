@@ -1182,6 +1182,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-10-17 — `settings/roles/`: parent only (§5 r3).
 - A 2026-11-03 — the seal is a managed hook (§5 r9).
 - A 2026-11-12 — stores' owner: the operator's configured GitHub organisation (Scope, §2, §8).
+- A 2027-01-01 — handoffs: `outbox/`, `grants/`, a parent's `relays/`; a granter's minting key; relayed tokens (§5 r3, r10, §8; ADR-076).
 - Keywords: secrets, settings, GPG, pass, env.sh, lineage, custody,
   Doppler, provision, company store.
 ### ADR-039 — The agent id is a UUIDv7 minted at birth (Accepted)
