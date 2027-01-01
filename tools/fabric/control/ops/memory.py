@@ -51,6 +51,56 @@ def memory_slug(directory: str) -> str:
                    for c in os.path.abspath(directory))
 
 
+def _slug_table(copies: list[str]) -> tuple[dict[str, str], set[str]]:
+    by_slug: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for d in copies:
+        k = memory_slug(d)
+        if k in by_slug:
+            ambiguous.add(k)
+        else:
+            by_slug[k] = d
+    return by_slug, ambiguous
+
+
+def resolves_to_working_copy(slug: str, home: str | None = None, projects_dir: str | None = None,
+                             fabric: str | None = None) -> bool:
+    """Whether the drain would read a memory directory of this slug: the one rule memory_dirs applies, for a caller
+    that holds one slug (the write-time check). A slug that names no direct child of projects_dir, or two, is not read."""
+    home = os.path.expanduser("~") if home is None else home
+    projects_dir = os.path.join(home, "projects") if projects_dir is None else projects_dir
+    fabric = os.path.join(projects_dir, "agent-fabric") if fabric is None else fabric
+    if slug == memory_slug(projects_dir):
+        return os.path.isdir(fabric)
+    try:
+        copies = [d for d in (os.path.join(projects_dir, n) for n in sorted(os.listdir(projects_dir))) if os.path.isdir(d)]
+    except OSError:
+        return False
+    by_slug, ambiguous = _slug_table(copies)
+    return slug in by_slug and slug not in ambiguous
+
+
+_CLASS_LINE = re.compile(r"^[ \t]*roles_class:[ \t]*[^ \t\n#]", re.MULTILINE)
+
+
+def _drainable(memory: str) -> int:
+    """How many memories of a directory opt into the drain (carry a roles_class): the count a store nobody resolves
+    still owes, since the harvester never runs on it. Read off the front matter only, so a file the harvester would
+    refuse or hold is still counted: the number says work waits, not what the drain will make of it."""
+    n = 0
+    for name in os.listdir(memory):
+        if not name.endswith(".md") or name == "MEMORY.md":
+            continue
+        try:
+            with open(os.path.join(memory, name), encoding="utf-8", errors="replace") as fh:
+                text = fh.read(65536)
+        except OSError:
+            continue
+        if text.startswith("---\n") and "\n---\n" in text:
+            n += bool(_CLASS_LINE.search(text[4:text.index("\n---\n", 3)]))
+    return n
+
+
 def memory_dirs(home: str | None = None, projects_dir: str | None = None, fabric: str | None = None) -> list[dict]:
     """A session started in ~/projects itself keeps its memory under the
     projects root's slug, which names no working copy: that workspace's
@@ -70,14 +120,7 @@ def memory_dirs(home: str | None = None, projects_dir: str | None = None, fabric
         copies = [d for d in (os.path.join(projects_dir, n) for n in sorted(os.listdir(projects_dir))) if os.path.isdir(d)]
     except OSError:
         copies = []   # no projects dir
-    by_slug: dict[str, str] = {}
-    ambiguous: set[str] = set()
-    for d in copies:
-        k = memory_slug(d)
-        if k in by_slug:
-            ambiguous.add(k)
-        else:
-            by_slug[k] = d
+    by_slug, ambiguous = _slug_table(copies)
     root_slug = memory_slug(projects_dir)
     fabric_here = os.path.isdir(fabric)
     out: list[dict] = []
@@ -98,6 +141,10 @@ def memory_dirs(home: str | None = None, projects_dir: str | None = None, fabric
                                "working_copy": None if slug in ambiguous else by_slug.get(slug)}
         if slug in ambiguous:
             row["ambiguous"] = True
+        if row["working_copy"] is None:
+            # Never resolved by remote or by path (the scratch clone is gone by drain time, and what it held was
+            # about the fabric, not the clone's project): counted, so the report shows it as work.
+            row["drainable"] = _drainable(memory)
         out.append(row)
     return out
 
@@ -114,7 +161,7 @@ def memory(home: str | None = None, root: str | None = None, run: Callable[..., 
     bundles: list[dict] = []
     for d in dirs:
         if not d.get("working_copy"):
-            bundles.append({"slug": d["slug"], "files": d["files"],
+            bundles.append({"slug": d["slug"], "files": d["files"], **({"drainable": d["drainable"]} if "drainable" in d else {}),
                             "status": "ambiguous-working-copy" if d.get("ambiguous") else "no-working-copy"})
             continue
         where = {"slug": d["slug"], "files": d["files"], "working_copy": d["working_copy"],

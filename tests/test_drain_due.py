@@ -202,7 +202,7 @@ def main() -> int:
         u = stores[("dev-03", None)]
         check("an account that did not answer is unknown, never 0 and never within the bound",
               u["status"] == "unknown" and u["drainable"] is None and u["over_bound"] is None and u["oldest_age_days"] is None and "no answer" in u["why"], u)
-        check("totals", rep["totals"] == {"claims": 6, "stores": 2, "oldest_age_days": 20.0, "over_bound": 1, "unknown": 1} and rep["bound_days"] == 14, rep["totals"])
+        check("totals", rep["totals"] == {"claims": 6, "stores": 2, "oldest_age_days": 20.0, "over_bound": 1, "unknown": 1, "stranded": 0} and rep["bound_days"] == 14, rep["totals"])
         check("report.json is private", stat.S_IMODE(os.stat(os.path.join(run_dir, "report.json")).st_mode) == 0o600
               and stat.S_IMODE(os.stat(run_dir).st_mode) == 0o700)
         js = [j for j in jobs() if j.get("topic") == "drain-due"]
@@ -247,6 +247,25 @@ def main() -> int:
         code, out, err = run(ctl(old_agents, name="ctl-old"))
         check("stores that give a count and no age (older control agents) are answers: the job is kept, the age unknown",
               code == 0 and "10 claims in 2 stores, oldest ? d" in out and "job j" in out and "no store answered" not in err, (code, out, err))
+        print("fabric-drain-due: a store no working copy owns is work, not unknown")
+        strand = {"slug": "-home-x-drain-wc-2026-12-07-fabric", "status": "no-working-copy", "files": 2, "drainable": 1}
+        empty = {"slug": "-home-x-scratch", "status": "no-working-copy", "files": 1, "drainable": 0}
+        older = {"slug": "-home-x-old", "status": "no-working-copy", "files": 1}   # an older control agent: no count
+        amb = {"slug": "-home-x-projects-a-b", "status": "ambiguous-working-copy", "files": 3, "drainable": 2}
+        got = dd.stores_of([row("d", [strand, empty, older, amb, bundle("alpha", 3, 20.0)])], NOW)
+        check("a no-working-copy store with a count is stranded, its count kept, its age and bound unknown",
+              (got[0]["status"], got[0]["drainable"], got[0]["oldest_age_days"], got[0]["over_bound"]) == ("stranded", 1, None, None), got[0])
+        check("an ambiguous one is stranded too", (got[3]["status"], got[3]["drainable"]) == ("stranded", 2), got[3])
+        check("control: none drainable, or no count given, stays unknown as before",
+              [(g["status"], g["drainable"]) for g in got[1:3]] == [("unknown", None)] * 2 and "no-working-copy" in got[1]["why"], got[1:3])
+        check("control: a resolved store is untouched", (got[4]["status"], got[4]["drainable"], got[4]["over_bound"]) == ("ok", 3, True), got[4])
+        rep_s = dd.build_report([row("d", [strand, empty, amb])], NOW)
+        check("the totals count the stranded claims and stores, and the title says so",
+              rep_s["totals"] == {"claims": 3, "stores": 2, "oldest_age_days": None, "over_bound": 0, "unknown": 1, "stranded": 2}
+              and "3 claims in 2 stores" in dd.title_of(rep_s) and "2 stranded" in dd.title_of(rep_s), (rep_s["totals"], dd.title_of(rep_s)))
+        check("a fleet whose only work is stranded still earns a job and is an answer",
+              dd.summarize(dd.stores_of([row("d", [strand])], NOW))["claims"] == 1)
+
         print("fabric-drain-due: what cannot be told stays unknown")
         stale = bundle("old", 2, None)       # an older control agent: counts, no age
         for label, rows_, why in (
