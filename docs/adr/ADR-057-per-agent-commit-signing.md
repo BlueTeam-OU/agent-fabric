@@ -188,8 +188,8 @@ judged.
    one pipe, never a file, a store entry or a message; ownertrust is set;
    and the account is proved by `fabric-sign ready` run as it. The carry
    runs unattended only while the coordinator's copy has no passphrase
-   (gpg-agent's `keyinfo` protection `C` on both keygrips), and then the
-   account's copy has none either. With a passphrase on it (`P`, whether
+   (gpg-agent's `keyinfo` protection `C` on every keygrip of the key), and
+   then the account's copy has none either. With a passphrase on it (`P`, whether
    cached or not) it stops, naming the one line the owner runs at a
    terminal. The carry never sets, strips or reads a passphrase. A move
    or a new account that cannot sign is said, never finished silently.
