@@ -131,6 +131,9 @@ COPROC_WORD = re.compile(rf"\b{COPROC}\b")
 # What the lexer takes off a word, so `co""proc` and `co\proc` are coproc to the cheap test that gates it. bash runs
 # neither as the reserved word (`coproc: command not found`): the lexer's reading refuses them closed.
 UNQUOTED = str.maketrans("", "", "\"'\\")
+# What _reruns takes out before it reads words: the quotes and backslashes UNQUOTED takes, and `$`, whose `$''` is
+# an empty word bash joins to its neighbours.
+REWORDED = str.maketrans("", "", "\"'\\$")
 # What may stand right before a reserved word: a separator, a pipe, a subshell's parenthesis, a group's or a function
 # body's `{` (`f(){ coproc …; }` lexes `f`, `(`, `)`, `{`), or a word LEADING names. `{` was missed (review of #906, F5).
 COPROC_AFTER = SEPARATORS | PIPES | {"(", ")", "{"} | LEADING
@@ -330,17 +333,28 @@ def blank_substitutions(text: str) -> str:
     return text if blanked is None else blanked
 
 
-def literal_backticks_replaced(text: str) -> str:
-    """The text with its escaped backticks replaced when every backtick in it is escaped and no runner stands, else as
-    written (BACKTICK)."""
+def literal_backticks_replaced(text: str, command: str) -> str:
+    """The text with its escaped backticks replaced when every backtick in it is escaped and no runner stands in the
+    command, else as written (BACKTICK)."""
     marks = list(BACKTICK.finditer(text))
     if not marks or any(len(m.group(1)) % 2 == 0 for m in marks):
         return text
     replaced = BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, text)
-    # Asked of the text as bash joins and unquotes its words: an escaped backtick left in splits a chunk, so the `.`
-    # of `"run \`x\`."` read as a command (#972 F5); quotes and a continuation left in split a runner's name, so
-    # `b""ash -c` and `b\` NL `ash -c` read as no runner (#972 F1).
-    return text if _runner(continuations_joined(replaced).translate(UNQUOTED)) else replaced
+    return text if _reruns(command) else replaced
+
+
+def _reruns(command: str) -> bool:
+    """A runner's name, or `.` as a word, anywhere in the command as received, its quotes, `$` and continuations
+    taken out and its escaped backticks replaced. Wider than _runner on purpose, and asked of the command, not of
+    live_text's text: live_text has moved each single-quoted fragment to the end, so `'b'ash -c` and `ev'a'l` read
+    as no runner there; `b$''ash` and `x="a b" . <(…)` passed a command-word reading too (#972 F1, rounds 2 and 3).
+    A prose mention of a runner or a lone `.` beside an escaped backtick is refused as before j1130: a false deny
+    costs a rewording, a false pass a captured page. An escaped backtick left in would split a chunk, so the `.` of
+    `"run \\`x\\`."` would read as a word (#972 F5)."""
+    flat = continuations_joined(BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, command))
+    words = LOOSE_WORD.findall(flat.translate(REWORDED))
+    runners = _sibling("post-review-shape-guard").RUNNERS
+    return DOT in words or any(os.path.basename(w) in runners for w in words)
 
 
 def continuations_joined(text: str) -> str:
@@ -493,7 +507,7 @@ def refused(command: str) -> Verdict:
     # post-review guard refuses it (#915 round 10, F21).
     if cause == "heredoc":
         return Verdict.HEREDOC
-    live = blank_substitutions(continuations_joined(literal_backticks_replaced(text)))
+    live = blank_substitutions(continuations_joined(literal_backticks_replaced(text, command)))
     if "inbox" not in live:
         return Verdict.PASS
     piped_or_captured = "|" in live or bool(SUBSTITUTION.search(live))

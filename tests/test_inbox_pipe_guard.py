@@ -139,7 +139,7 @@ def main() -> int:
         ("a quoted `)(`", 'x=$(echo ")("; gzcoord-inbox)'),
         ("escaped parentheses", "x=$(echo \\)\\(; gzcoord-inbox)"),
         ("an escaped backtick", "x=`echo \\`gzcoord-inbox\\` `"),
-        # j1130: escaped backticks are dropped only when no other backtick stands, and an even run escapes the backslash.
+        # j1130: escaped backticks are replaced only when no other backtick stands, and an even run escapes the backslash.
         ("an escaped backslash before a backtick capture", "x=\\\\`gzcoord-inbox`"),
         ("a backslash-newline before a backtick capture", "x=\\\n`gzcoord-inbox`"),
         ("escaped backticks beside a real capture", 'echo "\\`" `gzcoord-inbox`'),
@@ -154,6 +154,11 @@ def main() -> int:
         ("a runner split by empty quotes", 'b""ash -c "x=\\`gzcoord-inbox\\`"'),
         ("a runner split by a continuation", 'b\\\nash -c "x=\\`gzcoord-inbox\\`"'),
         ("eval split by empty quotes", 'ev""al "x=\\`gzcoord-inbox\\`"'),
+        # #972 F1 round 3: live_text moves a single-quoted fragment away; the command as received still names the runner.
+        ("a runner split by a single-quoted fragment", "'b'ash -c \"x=\\`gzcoord-inbox\\`\""),
+        ("eval split by a single-quoted fragment", "ev'a'l \"x=\\`gzcoord-inbox\\`\""),
+        ("a runner split by an empty ANSI-C string", "b$''ash -c \"x=\\`gzcoord-inbox\\`\""),
+        ("a sourced payload after a quoted assignment", 'x="a b" . <(echo "y=\\`gzcoord-inbox\\`")'),
         # #972 F2 and the join it reached: after an even run of backslashes the newline is real.
         ("an escaped backtick then an escaped backslash before a newline", "echo \\\\\\`\ngzcoord-inbox | head"),
         ("an escaped backslash before a newline, a drain piped after", "echo \\\\\ngzcoord-inbox | head"),
