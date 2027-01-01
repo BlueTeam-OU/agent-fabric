@@ -181,10 +181,12 @@ def main() -> int:
         with open(os.path.join(cstore, "client", CLIENT, "notes.txt"), "w") as fh:
             fh.write("x")
         os.symlink("/etc/passwd", os.path.join(cstore, "client", CLIENT, "LINKED.gpg"))
+        os.symlink(tmp, os.path.join(cstore, "client", "linked"))
         p = status(child, "--json")
         doc = json.loads(p.stdout)
-        check("a client clients.json does not list, a stray file and a link: reported by path, none applied",
-              doc.get("unrecognised") == [f"client/{CLIENT}/LINKED.gpg", f"client/{CLIENT}/notes.txt", "client/ghost/OLD.gpg"]
+        check("a client clients.json does not list, a stray file and two links: reported by path, none applied",
+              doc.get("unrecognised") == [f"client/{CLIENT}/LINKED.gpg", f"client/{CLIENT}/notes.txt", "client/ghost/OLD.gpg",
+                                            "client/linked"]
               and doc.get("clients") == {CLIENT: ["ACME_TOKEN"]}, doc.get("unrecognised"))
         check("…and status stays OK: a report, not a failure", p.returncode == 0, p.stdout[:300])
         p = sync(child, "--json")
@@ -194,6 +196,7 @@ def main() -> int:
         shutil.rmtree(ghost)
         os.remove(os.path.join(cstore, "client", CLIENT, "notes.txt"))
         os.remove(os.path.join(cstore, "client", CLIENT, "LINKED.gpg"))
+        os.remove(os.path.join(cstore, "client", "linked"))
 
         print("sync: a file of a client the store no longer holds is removed; unknown is unknown")
         cdir = os.path.join(cfg, "clients")
