@@ -484,6 +484,36 @@ def main() -> int:
     check("with a terminal, the account's ready runs through the person's terminal (hostexec --tty), naming its pty for gpg and taking the key as an argument; without one it does not",
           rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and "GPG_TTY=" in tty_calls[0]["argv"][2] and tty_calls[0]["argv"][-1] == SHARED
           and SHARED not in tty_calls[0]["argv"][2] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
+    # Hx.through's stdin with --tty: the fake hostexec cannot see a pty, so the seam is read directly. A hostexec that reads its stdin
+    # exits 0 only when the person's own stdin (a pipe with a marker, here) reached it; without --tty it must read the devnull.
+    spy = os.path.join(WORK, "stdin-spy")
+    with open(spy, "w") as fh:
+        fh.write("#!/bin/sh\n[ \"$(cat)\" = person-typed ]\n")
+    os.chmod(spy, 0o755)
+    r_fd, w_fd = os.pipe()
+    os.write(w_fd, b"person-typed")
+    os.close(w_fd)
+    saved_fd0 = os.dup(0)
+    os.dup2(r_fd, 0)
+    try:
+        got_tty = Hx(spy, {}).through("h", ["x"], tty=True)
+    finally:
+        os.dup2(saved_fd0, 0)
+        os.close(saved_fd0)
+        os.close(r_fd)
+    r_fd, w_fd = os.pipe()
+    os.write(w_fd, b"person-typed")
+    os.close(w_fd)
+    saved_fd0 = os.dup(0)
+    os.dup2(r_fd, 0)
+    try:
+        got_plain = Hx(spy, {}).through("h", ["x"])
+    finally:
+        os.dup2(saved_fd0, 0)
+        os.close(saved_fd0)
+        os.close(r_fd)
+    check("Hx.through with tty inherits the person's stdin (ssh allocates a pty only then); without it the command reads the devnull",
+          got_tty == 0 and got_plain != 0, (got_tty, got_plain))
     lab2 = fresh(ready_rc=1, )
     lab2.terminal = True
     rc2b, said2b = lab2.move()
