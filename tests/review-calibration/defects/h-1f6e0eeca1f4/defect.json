@@ -1,0 +1,21 @@
+{
+  "base": "f822f49f885f7900b2d73979ce5351b642949568",
+  "blamed": {
+    "edf0d7d507da5d4e82fef63fe0d26def4b0f446d": 5
+  },
+  "fix": "1f6e0eeca1f4cdd97b476cecc0263c6e1cae341b",
+  "fix_exit": 0,
+  "head": "edf0d7d507da5d4e82fef63fe0d26def4b0f446d",
+  "head_exit": 1,
+  "id": "h-1f6e0eeca1f4",
+  "kind": "harvested",
+  "origin": "raised",
+  "repo": "blueteam-ou/agent-fabric",
+  "test_cmd": [
+    "python3",
+    "{test_files}"
+  ],
+  "test_files": [
+    "tests/test_prices_refresh.py"
+  ]
+}
