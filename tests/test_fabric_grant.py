@@ -107,6 +107,23 @@ def main() -> int:
         rc, out, err = run("mint", "--entry", gw.READ, "--to", "edge-hosting", "--scope", "s", "--expires-in", "1h", "--reason", "r", "--request", gw.REQUEST)
         check("a short grant is minted", rc == 0, (rc, err))
         check("…and is not due yet", run("sweep")[1] == "" and run("sweep")[0] == 0)
+        # the command reads the real clock; the suite moves it by wrapping the module call, not by waiting
+        real_sweep = fabric_grant.grant.sweep
+        fabric_grant.grant.sweep = lambda **kw: real_sweep(clock=lambda: datetime.now(timezone.utc) + timedelta(days=40), **kw)
+        try:
+            w.reset_provider()
+            prov.fail.add("revoke")
+            rc, out, err = run("sweep")
+            check("a due grant whose revoke is not confirmed: exit 1 and an `open <id>: <why>` line",
+                  rc == 1 and any(ln.startswith("open ") and ": " in ln for ln in out.splitlines()), (rc, out, err))
+            rc, out, err = run("sweep", "--json")
+            doc = json.loads(out) if out else {}
+            check("--json: one object, exit 1 while one is open", rc == 1 and doc.get("open") and "closed" in doc, (rc, out, err))
+            w.reset_provider()
+            rc, out, err = run("sweep")
+            check("once the provider confirms: exit 0 and `closed <id>` lines", rc == 0 and out.startswith("closed ") and "open " not in out, (rc, out, err))
+        finally:
+            fabric_grant.grant.sweep = real_sweep
 
         print("the forwarder")
         p = real("--help")
