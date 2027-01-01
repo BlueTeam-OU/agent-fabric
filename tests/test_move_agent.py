@@ -100,6 +100,7 @@ assert rest[0] == "--", argv
 cmd = rest[1:]
 with open(os.path.join(state, "calls.log"), "a") as fh:
     fh.write(json.dumps({"host": host, "as": login, "argv": cmd, "tty": tty}) + "\n")
+if cmd[:1] == ["env"] and cmd[1].startswith("TERM="): cmd = cmd[2:]      # hostexec's `env -i` is put back by the caller; the fake just runs what follows
 def out(s="", rc=0): sys.stdout.write(s); sys.exit(rc)
 def err(s, rc): sys.stderr.write(s + "\n"); sys.exit(rc)
 if cmd[0] in w.get("fail", {}).get(host, {}) or " ".join(cmd[:2]) in w.get("fail", {}).get(host, {}):
@@ -479,11 +480,20 @@ def main() -> int:
     check("an import that fails is refused, naming the import side and the account", rc2b == 1 and f"the import as {LOGIN}: gpg: import failed (injected)" in said2b
           and not any(c["argv"][0].endswith("fabric-secrets") for c in lab2.calls()), said2b)
     lab2 = fresh(); lab2.terminal = True
-    rc2b, said2b = lab2.move()
-    tty_calls = [c for c in lab2.calls() if c["argv"][0] == "sh" and "ready openpgp" in c["argv"][2]]
+    saved_term = os.environ.get("TERM")
+    os.environ["TERM"] = "xterm-256color"
+    try:
+        rc2b, said2b = lab2.move()
+    finally:
+        if saved_term is None:
+            os.environ.pop("TERM", None)
+        else:
+            os.environ["TERM"] = saved_term
+    tty_calls = [c for c in lab2.calls() if "sh" in c["argv"] and any("ready openpgp" in a for a in c["argv"])]
+    tty_script = lambda c: c["argv"][c["argv"].index("-c") + 1]           # noqa: E731
     check("with a terminal, the account's ready runs through the person's terminal (hostexec --tty), naming its pty for gpg and taking the key as an argument; without one it does not",
-          rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and "GPG_TTY=" in tty_calls[0]["argv"][2] and tty_calls[0]["argv"][-1] == SHARED
-          and SHARED not in tty_calls[0]["argv"][2] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
+          rc2b == 0 and [c["tty"] for c in tty_calls] == [True] and "GPG_TTY=" in tty_script(tty_calls[0]) and tty_calls[0]["argv"][-1] == SHARED
+          and SHARED not in tty_script(tty_calls[0]) and tty_calls[0]["argv"][:2] == ["env", "TERM=xterm-256color"] and [c["tty"] for c in calls if c["argv"][0].endswith("fabric-sign")] == [False], [c["tty"] for c in tty_calls])
     # Hx.through's stdin with --tty: the fake hostexec cannot see a pty, so the seam is read directly. A hostexec that reads its stdin
     # exits 0 only when the person's own stdin (a pipe with a marker, here) reached it; without --tty it must read the devnull.
     spy = os.path.join(WORK, "stdin-spy")

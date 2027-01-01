@@ -319,6 +319,12 @@ What it does, in order, each step safe to re-run:
    through two `hostexec` processes joined by one file descriptor this process never reads. No key byte is in a file, a log or an
    argument. Then ownertrust, a read-back of the primary and every live subkey fingerprint against the committed key (and each
    secret really there, not a stub), and a test signature with the signing subkey.
+   Step 2b, **the shared signing key** (ADR-057 rule 11), when the policy (`policies/signing.json` `default.key`) names one and the
+   account on the target lacks its secret: exported on this coordinator's keyring and imported as the account, by the pipe
+   new-agent step 11 uses; ownertrust 6; then `fabric-sign ready openpgp` as the account. Refused before any account is made:
+   the coordinator's keyring holds no secret of it, the policy is missing or malformed, the target account's keyring cannot be read, or there is no terminal and some
+   keygrip reads protection other than `C`. A failed export, import or ready is exit 1, naming the side. The carry never sets,
+   strips or reads a passphrase.
 3. **The store**, key ids unchanged: a `git bundle` of it as the account on the source, cloned as the account on the target, its
    remote and trust anchors (`agent-fabric.trustedbase`, `agent-fabric.firstcontact`) set to the source's; then
    `fabric-secrets sync --no-pull` there. The store is ciphertext and travels by the same pipe; git clones only from a file, so on the target it is a mode-0600 bundle in a scratch directory of the account's home until the clone ends (removed on exit, HUP, INT and TERM).
@@ -326,12 +332,6 @@ What it does, in order, each step safe to re-run:
    the source held (a clone that is not a registry project is said, not carried), bootstrap, the role, the carrier release, **the
    transport key minted fresh** and the roster row written with `host` (ADR-064 rule 3); agentd installed and **stopped**, and every other enabled `agent-fabric-*` unit (the state-backup timer would push into the store the two hosts share) stopped with it; the launch provider the source last launched on (`launch-provider.json`) is recorded on the target first, so the agent files follow it. The row
    is left for the coordinator, so this step ends exit 3 until the roster holds it.
-2b. **The shared signing key** (ADR-057 rule 11), when the policy (`policies/signing.json` `default.key`) names one and the
-   account on the target lacks its secret: exported on this coordinator's keyring and imported as the account, by the pipe
-   new-agent step 11 uses; ownertrust 6; then `fabric-sign ready openpgp` as the account. Refused before any account is made:
-   the coordinator's keyring holds no secret of it, the policy is missing or malformed, or there is no terminal and some
-   keygrip reads protection other than `C`. A failed export, import or ready is exit 1, naming the side. The carry never sets,
-   strips or reads a passphrase.
 5. **The jobs**: `fabric-jobs export` on the source piped to `import` on the target, ids kept.
 
 What is left to the coordinator: `roster-admit` refuses an agent id already in the roster, so the old row is removed first (ADR-064

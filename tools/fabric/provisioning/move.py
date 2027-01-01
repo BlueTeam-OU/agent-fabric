@@ -596,7 +596,10 @@ class Move:
         # on the terminal (as step 11's test signature does); with none it is captured, and a passphrase it cannot ask is the refusal.
         ready_cmd = [cfg.ACCOUNT_SIGN, "ready", "openpgp", key]
         if self.e.terminal():
-            rc = self.hx.through(self.target, ["sh", "-c", READY_TTY, "_", key], login=self.login, timeout=300, tty=True)
+            # hostexec's `env -i` also drops TERM, which a curses pinentry needs to draw on the pty: step 11 puts it back the same way.
+            term = os.environ.get("TERM", "")
+            term_env = ["env", f"TERM={term}"] if signing.TERM_VALUE.fullmatch(term) else []
+            rc = self.hx.through(self.target, [*term_env, "sh", "-c", READY_TTY, "_", key], login=self.login, timeout=300, tty=True)
             if rc != 0:
                 raise Refused(f"{self.login} cannot sign on {self.target} after the shared signing key was carried (fabric-sign ready openpgp exit {rc}, above)")
         else:

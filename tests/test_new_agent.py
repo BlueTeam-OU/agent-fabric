@@ -1313,7 +1313,14 @@ echo "ready openpgp"
             rc, err, calls = step11()
             check("a protected key whose passphrase is cached is still refused with no terminal: the cache is not what the export consults",
                   rc == 1 and "FAILED — no terminal, and the key is not stored without a passphrase" in err and not held(gB, fpr_c), f"rc={rc}\n{err}")
+            check("protected_why, unstubbed, for the protected key: the real reason, a protection",
+                  "stored with a passphrase" in signing.protected_why(), signing.protected_why())
             os.environ["GNUPGHOME"] = gA
+            put(gitconfig, f"[user]\n\tsigningkey = {fpr}\n")
+            check("…for a key with no passphrase: empty", signing.protected_why() == "", signing.protected_why())
+            put(gitconfig, "")
+            check("…with no user.signingkey: that reason, not a passphrase", "names no user.signingkey" in signing.protected_why()
+                  and "passphrase" not in signing.protected_why(), signing.protected_why())
             put(gitconfig, f"[user]\n\tsigningkey = {fpr}\n")
             signing.on_tty = lambda: True
             put(gitconfig, "")
