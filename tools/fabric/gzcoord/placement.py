@@ -11,10 +11,16 @@ it. The test needs no relay, so it runs before the presence ask and apart
 from it: send and compose both call it.
 
 CONTRACT:
-  placed_addresses()  the set control/presence.py checks against — each
-                      placement entry as <host>/<login>, each host's
-                      operator as <host>/<operator or "user"> (agentd.py
-                      account_addresses and operator_addresses). A registry
+  placed_addresses()  the account half and the host-operator half of what
+                      control/presence.py checks against — each placement
+                      entry as <host>/<login>, each host's operator as
+                      <host>/<operator or "user"> (agentd.py account_addresses
+                      and the host operators of operator_addresses). The
+                      registry's `coordinator` ENTRY adds nothing here, though
+                      presence.py admits it through operator_addresses: an
+                      address that is also a host's operator stays in, as that
+                      operator. placement.is_operator stays host-operator
+                      only too, ADR-009 rule 10 step 1. A registry
                       that cannot be read, or has no placement table, is
                       Unreadable: unknown is never "nobody is placed".
   judge(to, placed, roles)
@@ -73,9 +79,10 @@ def placed_addresses(path: str | None = None) -> set[str]:
 
 
 def is_operator(address: str, path: str | None = None) -> bool:
-    """Whether an address is a host's operator, which fix_line sends to fabric-ctl's carrier ops. The registry's coordinator is
-    deliberately not one here (the owner's step-1 contract): its fix line stays the agent's own, though fabric-ctl admits it. A registry that
-    cannot be read is False, not Unreadable: the caller then tells the reader what any login can do, and nothing it cannot."""
+    """Whether an address is a host's operator, which fix_line sends to fabric-ctl's carrier ops. The registry's coordinator
+    entry adds none (the owner's step-1 contract): a coordinator that is not also a host's operator is not one here, so its fix
+    line stays the agent's own, though fabric-ctl admits it. A registry that cannot be read is False, not Unreadable: the caller
+    then tells the reader what any login can do, and nothing it cannot."""
     try:
         doc = _read(registry_path() if path is None else path)
     except (OSError, ValueError):
