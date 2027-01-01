@@ -11,8 +11,8 @@ CONTRACT:
   exit    0, whatever happens: it must never block or fail a session start
 
 Appends one line to $CLAUDE_ENV_FILE, the file the harness sources into every later Bash call:
-`unset <the harness's credentials and every name sync wrote into secrets.env>  # agent-fabric: no secret in the
-session shell`. Names only, never a value.
+`unset <the harness's credentials and every name sync wrote into secrets.env and clients/*.env>  # agent-fabric: no
+secret in the session shell`. Names only, never a value.
 
 Two copies run it. The managed one is what a login cannot drop: session-start.py is a workspace hook a login can
 remove from its settings, and the seal is a guard (ADR-043 rule 2). The workspace one is session-start.py calling
@@ -31,9 +31,9 @@ import sys
 # inherited it, with whatever else the launch's shell carried; a reviewer
 # printed its environment and a key was rotated (#95). The file the
 # harness sources into every Bash call unsets the harness's credentials
-# and every name sync wrote into secrets.env, but the plain values in
-# env.sh. Names only, never a value; the harness keeps what it signs in
-# with. Once per file: the hook runs again on resume and compaction, and the
+# and every name sync wrote into secrets.env and into each clients/*.env,
+# but the plain values in env.sh. Names only, never a value; the harness
+# keeps what it signs in with. Once per file: the hook runs again on resume and compaction, and the
 # managed and the workspace copy may both run on the same file.
 SHELL_SEAL = "# agent-fabric: no secret in the session shell"
 HARNESS_CREDENTIALS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
@@ -51,6 +51,15 @@ def synced_names(path: str) -> list[str]:
         return []
 
 
+def client_files(cfg: str) -> list[str]:
+    directory = os.path.join(cfg, "clients")
+    try:
+        entries = sorted(os.listdir(directory))
+    except OSError:
+        return []
+    return [p for p in (os.path.join(directory, e) for e in entries) if p.endswith(".env") and os.path.isfile(p)]
+
+
 def seal_session_shell(env_file: str | None, home: str) -> None:
     if not env_file:
         return
@@ -65,7 +74,8 @@ def seal_session_shell(env_file: str | None, home: str) -> None:
     cfg = os.path.join(home, ".config", "agent-fabric")
     plain = set(synced_names(os.path.join(cfg, "env.sh")))
     names = list(HARNESS_CREDENTIALS)
-    names += [n for n in synced_names(os.path.join(cfg, "secrets.env")) if n not in names and n not in plain]
+    for path in [os.path.join(cfg, "secrets.env"), *client_files(cfg)]:
+        names += [n for n in synced_names(path) if n not in names and n not in plain]
     try:
         with open(env_file, "a", encoding="utf-8") as fh:
             fh.write(f"unset {' '.join(names)}  {SHELL_SEAL}\n")

@@ -4,10 +4,12 @@ refused (agent-fabric ADR-012 §5 rule 9). Borrowed from omerta (shcherbak-ai/om
 it searches for the account's ACTUAL values, not for shapes that look like keys, so a key of any format is caught.
 
 CONTRACT
-  values    the `export NAME=value` lines of $HOME/.config/agent-fabric/secrets.env, the file `fabric-secrets sync` writes
-            for this login (ADR-038), parsed as tools/fabric/launcher/secrets.py parses them. A value under MIN_CHARS, and
-            a name in IGNORE, is not searched. No file: nothing to search, every check admits. A file that exists but
-            cannot be read: the check cannot judge and REFUSES.
+  values    the `export NAME=value` lines of $HOME/.config/agent-fabric/secrets.env and of every
+            $HOME/.config/agent-fabric/clients/*.env, the files `fabric-secrets sync` writes for this login (ADR-038),
+            parsed as tools/fabric/launcher/secrets.py parses them. A value under MIN_CHARS, and a name in IGNORE, is
+            not searched. No file or no directory: nothing to search, every check admits. A file that exists but
+            cannot be read: the check cannot judge and REFUSES. A client file's variable is reported as
+            `client/<client>/<NAME>`, so two clients holding one NAME with different values are both searched.
   needles   each value as written, percent-encoded, JSON-escaped and base64-encoded (standard and URL-safe, at each of
             the three byte alignments, so a value inside a longer base64 run is found too).
   searched  staged      every staged path that differs from HEAD: the staged blob's bytes and the path's name; a gitlink
@@ -47,6 +49,7 @@ MIN_CHARS = 8
 # message of the account holds. A port offset or a count is under MIN_CHARS and needs no entry.
 IGNORE = frozenset({"AGENT_LOGIN"})
 SECRETS_FILE = (".config", "agent-fabric", "secrets.env")
+CLIENTS_DIR = (".config", "agent-fabric", "clients")
 GIT_TIMEOUT_S = 120
 # In a partial clone an absent object is fetched on first touch, one ssh round trip each, serially: on fabric-h2 a push
 # whose range held an estimated 125 absent blobs spent 4m38s against a 120 s budget fetching them. An absent
@@ -65,9 +68,12 @@ def secrets_path(home: str | None = None) -> str:
     return os.path.join(home or os.path.expanduser("~"), *SECRETS_FILE)
 
 
-def load(home: str | None = None) -> dict[str, str]:
-    """name → value for every value searched. A line shlex cannot read is skipped, as the launcher skips it."""
-    path = secrets_path(home)
+def clients_dir(home: str | None = None) -> str:
+    return os.path.join(home or os.path.expanduser("~"), *CLIENTS_DIR)
+
+
+def _read_exports(path: str, label: str = "") -> dict[str, str]:
+    """`label` prefixes each name; a missing file is empty."""
     try:
         with open(path, encoding="utf-8", errors="surrogateescape") as fh:
             text = fh.read()
@@ -84,7 +90,26 @@ def load(home: str | None = None) -> dict[str, str]:
         except (ValueError, IndexError):
             continue
         if name not in IGNORE and len(value) >= MIN_CHARS:
-            out[name] = value
+            out[label + name] = value
+    return out
+
+
+def load(home: str | None = None) -> dict[str, str]:
+    """variable → value for every value searched. A line shlex cannot read is skipped, as the launcher skips it.
+    A client file's variable is keyed `client/<client>/<NAME>`: keyed by NAME alone, two clients holding one NAME
+    would collapse to one value and the other would go unsearched."""
+    out = _read_exports(secrets_path(home))
+    directory = clients_dir(home)
+    try:
+        entries = sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return out
+    except OSError as e:
+        raise CannotJudge(f"cannot list {directory} to check for this account's secret values ({e.strerror})") from None
+    for entry in entries:
+        path = os.path.join(directory, entry)
+        if entry.endswith(".env") and os.path.isfile(path):
+            out.update(_read_exports(path, f"client/{entry[:-4]}/"))
     return out
 
 
