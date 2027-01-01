@@ -178,7 +178,7 @@ def old_ranges(repo: str, parent: str, fix: str, path: str) -> list[tuple[int, i
 
 
 def blame_commits(repo: str, parent: str, path: str, first: int, count: int) -> list[str]:
-    out = git(repo, *DIFF_PINS, "blame", "--ignore-revs-file=", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
+    out = git(repo, *DIFF_PINS, "blame", "--ignore-revs-file=", "--no-textconv", "--porcelain", "-L", f"{first},{first + count - 1}", parent, "--", path)
     # Porcelain gives every line its own `sha orig final` header; only the first line of a run adds the run's length
     # to it. Counting headers, not summing that length, is what keeps a run of N lines at N (a sum answered 2N-1).
     shas = [m.group(1) for line in out.decode("utf-8", "surrogateescape").split("\n") if (m := BLAME_HEADER.fullmatch(line))]
@@ -240,6 +240,10 @@ def run_test(argv: list[str], tree: str, files: list[str], timeout: float) -> in
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, label="review-harvest")
         except FileNotFoundError:
             raise Dropped("test-command-missing", cmd[0]) from None
+        except OSError as e:
+            # A command that exists but cannot run (no exec bit, not a binary) is the invoker's fault, not a
+            # property of the candidate: every candidate would drop the same way, so it stops the run.
+            raise rc.Refused(f"test command {cmd[0]} cannot be run: {e.strerror or e}") from None
         except subprocess.TimeoutExpired:
             raise Dropped("test-timeout", f"{timeout:g} s") from None
         return done.returncode
@@ -294,6 +298,18 @@ def pin_record(cand: Candidate, proof: Proof, test_cmd: list[str]) -> dict:
             "blamed": dict(sorted(proof.blamed.items()))}
 
 
+def read_record(defects: str, ident: str) -> dict:
+    path = os.path.join(defects, ident, "defect.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            rec = json.load(f)
+    except (OSError, ValueError) as e:
+        raise rc.Refused(f"{path} cannot be read: {e}") from None
+    if not isinstance(rec, dict):
+        raise rc.Refused(f"{path} is not a JSON object")
+    return rec
+
+
 def write_pin(defects: str, rec: dict) -> str:
     directory = os.path.join(defects, rec["id"])
     os.makedirs(defects, exist_ok=True)
@@ -305,6 +321,19 @@ def write_pin(defects: str, rec: dict) -> str:
     with open(path, "x", encoding="utf-8") as f:
         f.write(json.dumps(rec, indent=2, sort_keys=True) + "\n")
     return path
+
+
+def managed_repos() -> list[str]:
+    import results  # lazy: the registry reader pulls in the operator-tree roots
+    try:
+        return [r.lower() for r in results.registered_repos()]
+    except (OSError, ValueError) as e:
+        raise rc.Refused(f"the projects registry cannot be read, so {e.__class__.__name__}: a managed repository is unknown") from None
+
+
+def require_managed(repo: str) -> None:
+    if repo not in managed_repos():
+        raise rc.Refused(f"{repo} is not a managed repository (projects/registry.json); its defects are not pinned")
 
 
 def require_public(repo: str) -> None:
@@ -498,23 +527,40 @@ def main(argv: list[str] | None = None, out=None) -> int:
                 print(f"fabric-review-harvest: {unmatched} Answers: commit(s) matched no review round (no-review-round)", file=sys.stderr)
             return 0
         if args.command == "run":
+            require_managed(args.repo)
             require_public(args.repo)
-            pinned, dropped = [], {}
+            pinned, existing, dropped = [], [], {}
             cands, unmatched = scan(args.repo, args.clone, args.pr, args.tip)
             if unmatched:
                 dropped["no-review-round"] = unmatched
+
+            def summary() -> str:
+                return json.dumps({"pinned": pinned, "already-pinned": existing,
+                                   "dropped": dict(sorted(dropped.items()))}, sort_keys=True)
             for cand in cands:
                 try:
                     proof = prove(args.clone, cand, args.test_cmd, args.timeout)
+                    rec = pin_record(cand, proof, args.test_cmd)
+                    if os.path.exists(os.path.join(args.defects, rec["id"])):
+                        # A rerun meets its own earlier pins; what is on disk must be what this proof says.
+                        if read_record(args.defects, rec["id"]) != rec:
+                            raise rc.Refused(f"{rec['id']} is pinned with a different record; never overwritten")
+                        existing.append(rec["id"])
+                        continue
+                    write_pin(args.defects, rec)
                 except Dropped as e:
                     dropped[e.reason] = dropped.get(e.reason, 0) + 1
                     continue
-                write_pin(args.defects, pin_record(cand, proof, args.test_cmd))
-                pinned.append(defect_id(cand.fix))
-            print(json.dumps({"pinned": pinned, "dropped": dict(sorted(dropped.items()))}, sort_keys=True), file=out)
+                except rc.Refused as e:
+                    # What the run did before it stopped is named, so a retry knows where it stands.
+                    print(summary(), file=out)
+                    raise e
+                pinned.append(rec["id"])
+            print(summary(), file=out)
             return 0
         cand = Candidate(args.repo, args.base, args.head, args.fix, args.origin)
         if args.command == "pin":
+            require_managed(args.repo)
             require_public(args.repo)
         proof = prove(args.clone, cand, args.test_cmd, args.timeout)
         rec = pin_record(cand, proof, args.test_cmd)

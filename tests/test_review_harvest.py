@@ -125,6 +125,18 @@ def main() -> int:
           dropped(w, w.fix, ["python3", "-c", "import time; time.sleep(30)", "{test_files}"], 0.5) == "test-timeout")
     check("a test command that does not exist is dropped as such, not as a failing test",
           dropped(w, w.fix, ["/nonexistent/prover", "{test_files}"]) == "test-command-missing")
+    nonexec = os.path.join(tempfile.mkdtemp(prefix="nx-"), "prover.sh")
+    with open(nonexec, "w") as f:
+        f.write("#!/bin/sh\nexit 0\n")
+    os.chmod(nonexec, 0o644)
+    try:
+        dropped(w, w.fix, [nonexec, "{test_files}"])
+        outcome = "no refusal"
+    except rc.Refused as e:
+        outcome = str(e)
+    check("a test command that exists but cannot run is a refusal naming it, not a traceback or a drop",
+          "cannot be run" in outcome and nonexec in outcome, outcome)
+    shutil.rmtree(os.path.dirname(nonexec), ignore_errors=True)
 
     # --- step: blame attributes every line the fix changes to a commit of the range.
     check("a fix touching a line blamed outside the range is refused",
@@ -222,6 +234,8 @@ def main() -> int:
         json.dump(rec, f)
 
     real_api = rh.gh.api
+    real_managed = rh.managed_repos
+    rh.managed_repos = lambda: ["o/r"]
     rh.gh.api = lambda p, **kw: {"private": True}
     try:
         rh.require_public("o/r")
@@ -437,13 +451,33 @@ def main() -> int:
               (code, result))
         pinned = rc.read_pins(pins2)
         check("the pins carry their origin and read back", {p.origin for p in pinned.values()} == {"raised", "fixed-after"})
-        views["commits"].append({"oid": later, "messageHeadline": "x", "messageBody": ""})
+        buf = io.StringIO()
+        code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
+                        json.dumps(TEST_CMD), "--defects", pins2], out=buf)
+        again = json.loads(buf.getvalue())
+        check("a repeated run meets its own pins: none written, each named as already pinned",
+              code == 0 and again["pinned"] == [] and sorted(again["already-pinned"]) == sorted(result["pinned"]), again)
+        stored = os.path.join(pins2, "h-" + later[:12], "defect.json")
+        with open(stored) as f:
+            rec_later = json.load(f)
+        with open(stored, "w") as f:
+            json.dump(dict(rec_later, head_exit=2), f)
         buf = io.StringIO()
         with contextlib.redirect_stderr(io.StringIO()):
             code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
                             json.dumps(TEST_CMD), "--defects", pins2], out=buf)
-        check("a repeated run refuses to overwrite a pin", code == 1)
-        views["commits"].pop()
+        check("a pin that differs from this proof is refused, never overwritten, and the run names what it did first",
+              code == 1 and json.loads(buf.getvalue())["already-pinned"] == ["h-" + answers[:12]], (code, buf.getvalue()))
+        with open(stored, "w") as f:
+            json.dump(rec_later, f)
+        # F12: a public repository the registry does not name is not pinned.
+        rh.managed_repos = lambda: ["other/repo"]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
+                            json.dumps(TEST_CMD), "--defects", os.path.join(tmp, "defects5")], out=io.StringIO())
+        check("a repository the registry does not name is not pinned", code == 1 and "not a managed repository" in err.getvalue()
+              and not os.path.exists(os.path.join(tmp, "defects5")), err.getvalue())
+        rh.managed_repos = lambda: ["o/r"]
         views["reviews"] = [{"body": "no marker here"}]
         buf = io.StringIO()
         code = rh.main(["run", "--repo", "o/r", "--clone", src2, "--pr", "5", "--tip", "main", "--test-cmd",
@@ -457,7 +491,7 @@ def main() -> int:
                             json.dumps(TEST_CMD), "--defects", os.path.join(tmp, "defects3")], out=io.StringIO())
         check("run on a private repository pins nothing", code == 1 and not os.path.exists(os.path.join(tmp, "defects3")))
     finally:
-        rh.gh.pr_view, rh.gh.api = real_view, real_api
+        rh.gh.pr_view, rh.gh.api, rh.managed_repos = real_view, real_api, real_managed
 
 
     # --- F1: a changed file git would diff as binary, or the clone's attributes mark -diff, is still blamed.
@@ -495,6 +529,13 @@ def main() -> int:
     git(cfgd, "config", "blame.ignoreRevsFile", ignore)
     check("the clone's own blame.ignoreRevsFile does not change what blame attributes",
           rh.prove(cfgd, rh.Candidate("o/r", b3, h3, ok3, "fixed-after"), TEST_CMD, 30).blamed == {h3: 3})
+
+    txt = os.path.join(tmp, "textconv")
+    shutil.copytree(src3, txt)
+    write(txt, ".git/info/attributes", "lib.py diff=drop1\n")
+    git(txt, "config", "diff.drop1.textconv", "sed 1d")
+    check("the clone's own textconv filter does not change what blame attributes",
+          rh.prove(txt, rh.Candidate("o/r", b3, h3, ok3, "fixed-after"), TEST_CMD, 30).blamed == {h3: 3})
 
     # patience and myers attribute a repeated line differently: a clone's own setting must not move the blame.
     algo = os.path.join(tmp, "algo")
