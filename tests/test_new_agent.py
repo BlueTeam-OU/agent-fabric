@@ -375,7 +375,7 @@ def main() -> int:
         # the closing says so, prints no hand-import lines, and is not "done".
         text, _, _ = verify_with({"gpg --list-secret-keys": b""}, [], signing_next=True)
         check("…absent with step 11 to follow: said, no lines to run by hand, not yet done",
-              "new-agent imports it next, on this terminal (11)" in text and "gpg --batch --import" not in text
+              "new-agent imports it next (11)" in text and "gpg --batch --import" not in text
               and text.startswith("new-agent: 0-10 done; 11, the signing key, follows."), text)
         text, _, _ = verify_with({"gpg --list-secret-keys": SIGNING_SECRET}, [], signing_next=True)
         check("…present already: present and done, whatever follows", "the signing key's, present" in text
@@ -623,10 +623,6 @@ def main() -> int:
         check("…named in the usage and the help, the raw lines kept as the fallback",
               "--signing-key-only <login>" in nargs.USAGE and "new_agent.py --signing-key-only <login>" in nargs.HELP
               and "by hand follow it as the fallback" in nargs.HELP)
-        r = shim("--signing-key-only", "acct")
-        check("…with no terminal (a pipe here): refused, exit 1, naming why, nothing asked of a host",
-              r.returncode == 1 and r.stderr.count("\n") == 1 and "needs a person at this terminal" in r.stderr
-              and "pinentry" in r.stderr and "nothing done" in r.stderr, r.stderr)
         check("--no-signing-key is a flag of an agent's run",
               nargs.parse(["l", "r", "--no-claude-account", "--no-signing-key"])["no-signing-key"] is True)
         # A human login (ADR-044): its login and --host, nothing of a session.
@@ -759,6 +755,8 @@ esac
         signed: list[tuple[str, str]] = []
         vias: list[str] = []
         saved_terminal, saved_signing = na.on_terminal, na.signing_key
+        saved_gate = (na.cache_warm, na.signing_fpr, na.account_holds)
+        ORCH_FPR = "A" * 40
 
         scope_notice_real = na.scope_notice
         scope_calls: list = []
@@ -768,11 +766,15 @@ esac
             scope_calls.append(1)
             return scope_text[0]
 
-        def orchestrate(*argv, hosts_path=hosts, terminal=False, signing_rc=0):
+        def orchestrate(*argv, hosts_path=hosts, terminal=False, signing_rc=0, warm=False, held=True):
             if not any(a.startswith("--claude-account") or a in ("--no-claude-account", "--human") for a in argv):
                 argv = (*argv, "--claude-account", "acct-one")
             # Never the runner's own terminal: a case says whether there is one.
             na.on_terminal = lambda: terminal
+            # Whether gpg-agent holds the passphrase, and whether the account already has the key: each case says.
+            na.cache_warm = lambda: warm
+            na.signing_fpr = lambda: (ORCH_FPR, "")
+            na.account_holds = lambda login, host, fpr: held
             # The operator's gh is not asked (GitHub, the runner's token): the cases about the scope notice replace this.
             na.scope_notice = scope_notice_seen
             signed.clear()
@@ -898,9 +900,21 @@ esac
 
             # Step 11, the signing key: only with a person at the terminal, an
             # agent, and no --no-signing-key; finish is told it follows.
+            rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", held=False)
+            check("no terminal and a cold cache: no step 11, finish prints the lines as before — and the run says the account cannot sign, exit 3",
+                  rc == 3 and signed == [] and "--signing-key-next" not in calls and "11. the signing key: NOT carried" in err
+                  and f"echo warm | gpg --local-user {ORCH_FPR} --clearsign" in err and "new cannot sign commits until it is" in err
+                  and "--signing-key-only new" in err, f"{rc}\n{err}\n{calls}")
             rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account")
-            check("no terminal: no step 11, finish prints the lines as before",
-                  rc == 0 and signed == [] and "--signing-key-next" not in calls, calls)
+            check("…unless the account already holds the key: nothing said, exit 0",
+                  rc == 0 and signed == [] and "NOT carried" not in err, f"{rc}\n{err}")
+            rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", "--no-signing-key", held=False)
+            check("…--no-signing-key is the person's choice: the closing lines say it, exit 0", rc == 0 and signed == [] and "NOT carried" not in err, f"{rc}\n{err}")
+            rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", warm=True, held=False)
+            check("no terminal and a warm cache: step 11 runs — finish told the key follows, then step 11 for the account",
+                  rc == 0 and signed == [("new", "here")] and "finish new r --no-claude-account --signing-key-next" in calls, f"{signed}\n{calls}")
+            rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", "--dry-run", held=False)
+            check("…a dry run with no terminal and a cold cache says nothing of the key and exits 0", rc == 0 and signed == [] and "NOT carried" not in err, f"{rc}\n{err}")
             rc, msg, err, calls = orchestrate("new", "r", "--no-claude-account", terminal=True)
             check("a terminal: finish told the key follows, then step 11 for the account on its host",
                   rc == 0 and signed == [("new", "here")] and "finish new r --no-claude-account --signing-key-next" in calls,
@@ -947,8 +961,8 @@ esac
                 calls = open(f"{fk}/hx.calls").read() if os.path.exists(f"{fk}/hx.calls") else ""
                 return rc, msg, err.getvalue(), calls
             rc, msg, err, calls = key_only("new", terminal=False)
-            check("no terminal: refused, naming why, nothing asked", rc == 1 and "needs a person at this terminal" in msg
-                  and calls == "" and signed == [], f"{msg}\n{calls}")
+            check("no terminal: no refusal of its own (step 11 decides on the cache); an absent account is still refused first",
+                  rc == 1 and "new has no account on here" in msg and signed == [], f"{msg}\n{calls}")
             rc, msg, err, calls = key_only("new")
             check("an account the host does not have: refused before the key is exported",
                   rc == 1 and "new has no account on here" in msg and signed == [], f"{msg}\n{calls}")
@@ -964,6 +978,8 @@ esac
                 rc, msg, err, calls = key_only("person", hosts_path=put(f"{fk}/humans1.json", json.dumps({
                     "hosts": {"here": {"ssh": None}}, "placement": {"person": "here"}, "kinds": {"person": "human"}})))
                 check("…a human: refused (ADR-044 rule 3)", rc == 1 and "a human holds no signing key" in msg and signed == [], msg)
+                rc, msg, err, calls = key_only("new", terminal=False)
+                check("…with no terminal too: step 11 is reached (it stops itself on a cold cache)", rc == 0 and signed == [("new", "here")], f"{rc} {msg}")
             finally:
                 os.remove(f"{fk}/present")
 
@@ -1119,6 +1135,7 @@ esac
             else:
                 os.environ["AGENT_FABRIC_OPERATOR"] = saved[5]
             na.on_terminal, na.signing_key = saved_terminal, saved_signing
+            na.cache_warm, na.signing_fpr, na.account_holds = saved_gate
 
         print("step 11, the signing key, between two scratch keyrings")
         # The coordinator's keyring (gA) and the account's (gB), each its own
@@ -1136,10 +1153,18 @@ if [[ -e {fk}/import.fails && "$*" == *--import ]]; then cat >/dev/null; echo "g
 home={gB}; [[ -e {fk}/sign.fails && "$*" == *detach-sign* ]] && home={gEmpty}
 exec env GNUPGHOME="$home" "$@"
 """, 0o755)
+        # fabric-sign as the account would run it: it reads the account's keyring (the GNUPGHOME hxg gives it) for the key it is asked
+        # to prove, and a fault file makes it fail.
+        ready = put(f"{fk}/fabric-sign", f"""#!/usr/bin/env bash
+echo "$*" >> {fk}/ready.calls
+[[ -e {fk}/ready.fails ]] && {{ echo "fabric-sign ready: step 3 sign and timestamp: no calendar answered (injected)" >&2; exit 1; }}
+gpg --batch --list-secret-keys -- "$3" >/dev/null 2>&1 || {{ echo "fabric-sign ready: step 1 key: no secret key" >&2; exit 1; }}
+echo "ready openpgp"
+""", 0o755)
         gitconfig = f"{tmp}/coordinator.gitconfig"
         gpg_env = {"GNUPGHOME": gA, "GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "1", "GPG_TTY": ""}
         saved_env = {k: os.environ.get(k) for k in gpg_env}
-        saved_hx, saved_root = cfg.HX, cfg.ROOT
+        saved_hx, saved_root, saved_sign, saved_tty = cfg.HX, cfg.ROOT, cfg.ACCOUNT_SIGN, signing.on_tty
 
         def gpg(home: str, *argv: str, data: bytes | None = None) -> subprocess.CompletedProcess:
             return subprocess.run(["gpg", "--homedir", home, "--batch", *argv], input=data, capture_output=True, timeout=120)
@@ -1158,7 +1183,8 @@ exec env GNUPGHOME="$home" "$@"
             return r.returncode == 0 and vf.signs_with_secret(r.stdout.decode())
         try:
             os.environ.update(gpg_env)
-            cfg.HX, cfg.ROOT = hxg, f"{fk}/root"
+            cfg.HX, cfg.ROOT, cfg.ACCOUNT_SIGN = hxg, f"{fk}/root", ready
+            signing.on_tty = lambda: True       # the tty path first, as it has always run; the cases without one follow
             made = gpg(gA, "--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key",
                        "Fixture Signer <fixture@example.invalid>", "ed25519", "sign", "never")
             listing = gpg(gA, "--list-secret-keys", "--with-colons").stdout.decode()
@@ -1171,8 +1197,10 @@ exec env GNUPGHOME="$home" "$@"
             trust = gpg(gB, "--export-ownertrust").stdout.decode()
             check("imported and proved: the account's keyring holds the secret, trusted, and a signature was made as it",
                   rc == 0 and held(gB, fpr) and f"{fpr}:6:" in trust
-                  and "in new's keyring, trusted, and a test signature made as it — done" in err
+                  and "in new's keyring, trusted, a test signature made as it, and fabric-sign ready — done" in err
                   and "--tty --as new -- " in calls and "--detach-sign" in calls, f"rc={rc}\n{err}\n{calls}\n{trust}")
+            check("…and fabric-sign ready openpgp ran as the account, for that key, on the terminal path too",
+                  open(f"{fk}/ready.calls").read().strip().endswith(f"ready openpgp {fpr}") and f"--tty --as new -- " in calls.split("fabric-sign")[0].splitlines()[-1], calls)
             # The signature's stdout is the person's terminal, never a pipe:
             # over ssh -t pinentry's prompt comes back there (#118 review, F1).
             seen: list = []
@@ -1190,8 +1218,8 @@ exec env GNUPGHOME="$home" "$@"
             check("a re-run: already there, nothing exported or imported again, its ownertrust and signature again",
                   rc == 0 and "already in new's keyring" in err and imports == [] and "--import-ownertrust" in calls
                   and "--detach-sign" in calls and "— done" in err, f"{err}\n{calls}")
-            check("…the test signature runs with its stdout on the terminal, never captured",
-                  [out for cmd, out in seen if "--tty" in cmd] == [None], seen)
+            check("…the test signature and ready run with their stdout on the terminal, never captured",
+                  [out for cmd, out in seen if "--tty" in cmd] == [None, None], seen)
             # An ownertrust an earlier run did not set is repaired by the next
             # one, never reported done from the secret alone (#118 review, F2).
             gpg(gB, "--import-ownertrust", data=f"{fpr}:2:\n".encode())
@@ -1218,12 +1246,61 @@ exec env GNUPGHOME="$home" "$@"
                   rc == 1 and "fabric-host far run --as new -- gpg --batch --import" in err.getvalue() and "bin/fabric-host" not in err.getvalue()
                   and "sudo -u new" not in err.getvalue(), err.getvalue())
             os.remove(f"{fk}/import.fails")
+            put(f"{fk}/ready.fails", "")
+            rc, err, calls = step11()
+            check("a ready that fails after the signature is a failed step, naming ready and gpg's line",
+                  rc == 1 and "FAILED — fabric-sign ready openpgp as new: fabric-sign ready: step 3" in err, f"rc={rc}\n{err}")
+            os.remove(f"{fk}/ready.fails")
             put(f"{fk}/sign.fails", "")
             rc, err, calls = step11()
             check("a test signature that fails is a failed step, with gpg's line, though the import went in",
                   rc == 1 and "FAILED — the test signature as new: " in err and "gpg:" in err.split("test signature as new: ")[1]
                   and held(gB, fpr), f"rc={rc}\n{err}")
             os.remove(f"{fk}/sign.fails")
+
+            print("step 11 with no terminal (ADR-057 rule 11)")
+            signing.on_tty = lambda: False
+            subprocess.run(["gpgconf", "--homedir", gB, "--kill", "all"], capture_output=True, timeout=60)
+            subprocess.run(["gpgconf", "--homedir", gB, "--remove-socketdir"], capture_output=True, timeout=60)
+            shutil.rmtree(gB)
+            os.makedirs(gB, mode=0o700)
+            if os.path.exists(f"{fk}/ready.calls"):
+                os.remove(f"{fk}/ready.calls")
+            rc, err, calls = step11()
+            trust = gpg(gB, "--export-ownertrust").stdout.decode()
+            check("a warm cache (a key with no passphrase needs none) and no terminal: step 11 runs — imported, trusted, signed, ready",
+                  rc == 0 and held(gB, fpr) and f"{fpr}:6:" in trust and "gpg-agent holds its passphrase" in err
+                  and "a test signature made as it, and fabric-sign ready — done" in err
+                  and open(f"{fk}/ready.calls").read().strip().endswith(f"ready openpgp {fpr}"), f"rc={rc}\n{err}\n{calls}")
+            check("…with no --tty asked of the host executor: no terminal, no pty", "--tty" not in calls and "--detach-sign" in calls, calls)
+            put(f"{fk}/ready.fails", "")
+            rc, err, calls = step11()
+            check("…and a ready that fails without a terminal is the same failed step: exit 1, the account cannot sign",
+                  rc == 1 and "FAILED — fabric-sign ready openpgp as new:" in err, f"rc={rc}\n{err}")
+            os.remove(f"{fk}/ready.fails")
+
+            gC = f"{tmp}/gC"
+            os.makedirs(gC, mode=0o700)
+            made = gpg(gC, "--pinentry-mode", "loopback", "--passphrase", "zq-fixture-passphrase-91", "--quick-gen-key",
+                       "Protected Signer <protected@example.invalid>", "ed25519", "sign", "never")
+            fpr_c = signing.primary_fingerprint(gpg(gC, "--list-secret-keys", "--with-colons").stdout.decode())
+            check("fixture: a signing key with a passphrase, in a keyring whose agent has not been asked for it",
+                  made.returncode == 0 and len(fpr_c) == 40, made.stderr.decode())
+            subprocess.run(["gpgconf", "--homedir", gC, "--kill", "all"], capture_output=True, timeout=60)
+            put(gitconfig, f"[user]\n\tsigningkey = {fpr_c}\n")
+            os.environ["GNUPGHOME"] = gC
+            shutil.rmtree(gB)
+            os.makedirs(gB, mode=0o700)
+            rc, err, calls = step11()
+            check("a cold cache and no terminal: FAILED, naming the owner's one line; nothing exported or imported, the account untouched",
+                  rc == 1 and "FAILED — no terminal, and the passphrase is not cached: gpg-agent holds no passphrase for keygrip(s)" in err
+                  and f"echo warm | gpg --local-user {fpr_c} --clearsign" in err and "--import" not in calls.replace("--import-ownertrust", "")
+                  and not held(gB, fpr_c) and "zq-fixture-passphrase-91" not in err + calls, f"rc={rc}\n{err}\n{calls}")
+            check("…the line needs a terminal's pinentry and the run says where step 11 alone goes after it",
+                  "step 11 alone, in a terminal: python3 tools/fabric/new_agent.py --signing-key-only new" in err, err)
+            os.environ["GNUPGHOME"] = gA
+            put(gitconfig, f"[user]\n\tsigningkey = {fpr}\n")
+            signing.on_tty = lambda: True
             put(gitconfig, "")
             rc, err, calls = step11()
             check("no user.signingkey here: exit 1, said, nothing asked of the account",
@@ -1233,7 +1310,7 @@ exec env GNUPGHOME="$home" "$@"
             check("…a signing key this keyring does not hold: exit 1, said, nothing asked",
                   rc == 1 and "holds no signing secret for 0000" in err and calls == "", f"{err}\n{calls}")
         finally:
-            cfg.HX, cfg.ROOT = saved_hx, saved_root
+            cfg.HX, cfg.ROOT, cfg.ACCOUNT_SIGN, signing.on_tty = saved_hx, saved_root, saved_sign, saved_tty
             for k, v in saved_env.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -1241,7 +1318,7 @@ exec env GNUPGHOME="$home" "$@"
                     os.environ[k] = v
             # Each scratch keyring's agent, then its socket directory under
             # /run/user, which gpg made for it: nothing left that was not found.
-            for d in (gA, gB, gEmpty):
+            for d in (gA, gB, gEmpty, f"{tmp}/gC"):
                 subprocess.run(["gpgconf", "--homedir", d, "--kill", "all"], capture_output=True, timeout=60)
                 subprocess.run(["gpgconf", "--homedir", d, "--remove-socketdir"], capture_output=True, timeout=60)
 
