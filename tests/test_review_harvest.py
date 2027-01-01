@@ -137,6 +137,18 @@ def main() -> int:
     check("a test command that exists but cannot run is a refusal naming it, not a traceback or a drop",
           "cannot be run" in outcome and nonexec in outcome, outcome)
     shutil.rmtree(os.path.dirname(nonexec), ignore_errors=True)
+    # A test the fix adds with its exec bit runs on the head tree too, and fails there: a defect, not a refusal.
+    xs = os.path.join(tmp, "xsrc")
+    os.makedirs(xs)
+    git(xs, "init", "-q", "-b", "main")
+    xb = commit(xs, "base", lib_py=LIB0)
+    xh = commit(xs, "break", lib_py=LIB_BUG)
+    write(xs, "tests/run.sh", "#!/bin/sh\nexec python3 -c \"import sys; sys.path.insert(0, '.'); import lib; sys.exit(0 if lib.f(2) == 4 else 1)\"\n")
+    os.chmod(os.path.join(xs, "tests/run.sh"), 0o755)
+    write(xs, "lib.py", LIB_FIX)
+    xf = commit(xs, "fix lib and add an executable test")
+    check("a fix's executable test runs on head too, and the defect proves",
+          rh.prove(xs, rh.Candidate("o/r", xb, xh, xf, "fixed-after"), ["{test_files}"], 30).head_exit != 0)
 
     # --- step: blame attributes every line the fix changes to a commit of the range.
     check("a fix touching a line blamed outside the range is refused",
@@ -233,6 +245,26 @@ def main() -> int:
     with open(path, "w") as f:
         json.dump(rec, f)
 
+    opdir = os.path.join(tmp, "op")
+    write(opdir, "projects/registry.json", json.dumps({"projects": {"p": {"remotes": ["git@github.com:Mixed-Org/Mixed-Repo.git"]}}}))
+    saved_op = os.environ.get("AGENT_FABRIC_OPERATOR")
+    os.environ["AGENT_FABRIC_OPERATOR"] = opdir
+    try:
+        check("the registry's repositories are read lowercased, as --repo is", rh.managed_repos() == ["mixed-org/mixed-repo"],
+              rh.managed_repos())
+        os.environ["AGENT_FABRIC_OPERATOR"] = os.path.join(tmp, "no-such-operator")
+        try:
+            rh.managed_repos()
+            msg = "no refusal"
+        except rc.Refused as e:
+            msg = str(e)
+        check("an unreadable registry is a refusal that names the file and the reason",
+              "registry.json" in msg and "No such file" in msg, msg)
+    finally:
+        if saved_op is None:
+            os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+        else:
+            os.environ["AGENT_FABRIC_OPERATOR"] = saved_op
     real_api = rh.gh.api
     real_managed = rh.managed_repos
     rh.managed_repos = lambda: ["o/r"]
@@ -477,6 +509,13 @@ def main() -> int:
                             json.dumps(TEST_CMD), "--defects", os.path.join(tmp, "defects5")], out=io.StringIO())
         check("a repository the registry does not name is not pinned", code == 1 and "not a managed repository" in err.getvalue()
               and not os.path.exists(os.path.join(tmp, "defects5")), err.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = rh.main(["pin", "--repo", "o/r", "--clone", src2, "--base", m0, "--head", answers, "--fix", later,
+                            "--origin", "fixed-after", "--test-cmd", json.dumps(TEST_CMD),
+                            "--defects", os.path.join(tmp, "defects6")], out=io.StringIO())
+        check("pin refuses a repository the registry does not name and writes nothing",
+              code == 1 and "not a managed repository" in err.getvalue() and not os.path.exists(os.path.join(tmp, "defects6")),
+              err.getvalue())
         rh.managed_repos = lambda: ["o/r"]
         views["reviews"] = [{"body": "no marker here"}]
         buf = io.StringIO()

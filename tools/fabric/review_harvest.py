@@ -25,7 +25,9 @@ CONTRACT.
   prove       prints the proof as JSON, or `dropped: <reason>` on stderr and exit 1.
   pin         prove, then writes tests/review-calibration/defects/h-<fix12>/defect.json (refuses to overwrite).
               The repository must be public: a private one's defects are not pinned in a public tree.
-  run         scan, then pin every candidate that proves; prints the pinned ids and the drop reasons counted.
+  run         scan, then pin every candidate that proves; prints the pinned ids, the ids already pinned by an earlier
+              run, and the drop reasons counted (also before it exits 1 on a refusal, so a retry knows where it stands).
+              The repository must be in projects/registry.json: rule 7 harvests managed repositories only.
   replay      builds OUT/clone, holding `head` and nothing past it, on a branch `main`, and OUT/request.yaml, a
               review request that names no PR; verifies the clone before it reports success (rule 7: no fix, label,
               earlier review or finding may reach the reviewer). The review is dispatched from a session started in
@@ -227,6 +229,10 @@ def overlay(repo: str, fix: str, tree: str, files: list[str]) -> None:
             os.unlink(target)
         with open(target, "wb") as f:
             f.write(git(repo, "show", f"{fix}:{path}"))
+        # The head run must execute the test as the fix run does: a script the fix adds with its exec bit and
+        # the head tree holds without it would be refused as a command that cannot run, not run and failed.
+        mode = git(repo, "ls-tree", fix, "--", path).split(b" ", 1)[0]
+        os.chmod(target, 0o755 if mode == b"100755" else 0o644)
 
 
 def run_test(argv: list[str], tree: str, files: list[str], timeout: float) -> int:
@@ -241,8 +247,8 @@ def run_test(argv: list[str], tree: str, files: list[str], timeout: float) -> in
         except FileNotFoundError:
             raise Dropped("test-command-missing", cmd[0]) from None
         except OSError as e:
-            # A command that exists but cannot run (no exec bit, not a binary) is the invoker's fault, not a
-            # property of the candidate: every candidate would drop the same way, so it stops the run.
+            # A command that exists but cannot run (a bad interpreter line, not a binary) is the invoker's fault:
+            # overlay gives the head tree the fix's own modes, so no candidate's tree explains it.
             raise rc.Refused(f"test command {cmd[0]} cannot be run: {e.strerror or e}") from None
         except subprocess.TimeoutExpired:
             raise Dropped("test-timeout", f"{timeout:g} s") from None
@@ -328,7 +334,7 @@ def managed_repos() -> list[str]:
     try:
         return [r.lower() for r in results.registered_repos()]
     except (OSError, ValueError) as e:
-        raise rc.Refused(f"the projects registry cannot be read, so {e.__class__.__name__}: a managed repository is unknown") from None
+        raise rc.Refused(f"the projects registry cannot be read ({e}); a managed repository is unknown, so nothing is pinned") from None
 
 
 def require_managed(repo: str) -> None:
