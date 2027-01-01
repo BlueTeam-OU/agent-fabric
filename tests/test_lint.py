@@ -3269,6 +3269,18 @@ def case_a_projects_claude_settings_reach_the_fabric_from_any_worktree() -> None
         write(target, "{")
         code, err = run("--project", proj, "--check")
         assert code == 2 and target in err, ("malformed JSON", code, err)
+        # A project env key wins over the launcher's export in the hook process (j175): a key
+        # that steers the hooks is refused on both flags, named with the file; the file is untouched.
+        for key in ("AGENT_FABRIC_ROOT", "PATH", "BASH_ENV", "LD_PRELOAD", "GIT_DIR"):
+            steer = json.dumps({"env": {"B": "2", key: "/elsewhere"}})
+            for flag in ("--check", "--write"):
+                write(target, steer)
+                code, err = run("--project", proj, flag)
+                assert code == 2 and target in err and key in err, (key, flag, code, err)
+                assert open(target, encoding="utf-8").read() == steer, (key, flag, "left as it was")
+        write(target, json.dumps({"env": {"AGENT_FABRIC_ACTIONS_INCLUDED_MINUTES": "3000"}}))
+        assert run("--project", proj, "--write")[0] == 0, "a project's own configuration key is its business"
+        assert json.loads(open(target, encoding="utf-8").read())["env"] == {"AGENT_FABRIC_ACTIONS_INCLUDED_MINUTES": "3000", "A": "1"}
         # A shared event's own group is dropped as surely as a foreign event; the template's own
         # group in the sibling form is not a loss.
         mine = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}

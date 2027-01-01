@@ -154,7 +154,11 @@ the same command asks on one account and not on another.
    <working copy> --write`, reaching the fabric as
    `${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}`, never as
    `$CLAUDE_PROJECT_DIR/../agent-fabric`; `--check` says whether a copy
-   has drifted (A 2026-12-09).
+   has drifted (A 2026-12-09). A project `env` key reaches every hook
+   process over the launcher's export, so both flags refuse a file whose
+   `env` sets a variable that steers the hooks (`HOOK_STEERING_ENV`:
+   `AGENT_FABRIC_ROOT`, `HOME`, `PATH`, the shell, loader, git and
+   python start-up variables) (A 2027-01-02).
 10. An agent ends its own finished job with `fabric-fresh`: it writes a
     restart marker with `fresh` true and a one-line note, and stops its
     own session gracefully; the launcher relaunches with no `--resume`,
@@ -322,3 +326,4 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-12-10 | The watch has no exit 5 since W15-A | §5 rule 2: run again after a delivery, a quiet end and a timeout; the relay give-up (exit 5) is gone with the inbox's relay half |
 | 2026-12-19 | the worktree keep names a handing-over job | §5 rule 11: a worktree a queued, active, paused, blocked or handing-over job of the login names is kept, as `WANTED_STATES` and the branch keep say (#909 round 1 F5, j1405) |
 | 2026-12-31 | A doorbell starts no turn in a plan | §2, §5 rule 5: on `UserPromptSubmit` in `plan` mode the hook blocks a prompt that begins `<channel source="plugin:interweave:`, after writing the marker; the watch delivers the message on release; read back live after the managed reinstall (j1730) |
+| 2027-01-02 | A project's env cannot steer the hooks | §5 rule 9: a project settings `env` key wins over the launcher's export in the hook process (read back live on Claude Code 2.1.332, SessionStart and UserPromptSubmit; PreToolUse not measured); `fabric_settings.py --project` refuses a steering key on `--write` and `--check` (#838 review Risk 1, j175) |

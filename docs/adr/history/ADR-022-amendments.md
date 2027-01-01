@@ -450,3 +450,30 @@ turn, nothing is worse than before, and the carrier route is the
 fallback. The hook runs from the managed snapshot, so the change reaches
 a session only after the managed reinstall at the merge.
 
+
+### Amendment 2027-01-02 — A project's env cannot steer the hooks
+
+The review of #838 (Risk 1) asked whether a project's
+`.claude/settings.json` `env` key reaches hook processes over the
+launcher's export, since every rendered hook now finds its guard through
+`AGENT_FABRIC_ROOT`. Read back live on Claude Code 2.1.332 (j175): a
+scratch project set `env.AGENT_FABRIC_ROOT` and a control key, and
+`claude -p` ran with a different `AGENT_FABRIC_ROOT` exported. The
+`SessionStart` and `UserPromptSubmit` hooks saw the project's value and
+the control key; with the `env` block removed they saw the export. So a
+project key wins in the hook process.
+
+The render now refuses, on `--write` and `--check`, a project `env` that
+sets a variable the hooks depend on: the root and its default
+(`AGENT_FABRIC_ROOT`, `HOME`), how `bash` and `grep` are found (`PATH`),
+and what the shell, the loader, git and python read before the guard's
+first line. It is a named set, not an allowlist: the managed checkouts
+carry only the template's own key and one project's
+`AGENT_FABRIC_ACTIONS_INCLUDED_MINUTES`, which is the project's business.
+
+Not measured: `PreToolUse`, where every guard at risk runs (the nested
+session had no login, and the launch credential is refused to
+`fabric-secret-run` by design); interactive mode; and
+`.claude/settings.local.json`, which the render does not read. Where the
+managed settings name a guard, the workspace entry exits first, so the
+exposure was limited to hosts without them.

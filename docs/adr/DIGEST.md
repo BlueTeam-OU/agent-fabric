@@ -713,6 +713,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   keep do (§5 rule 11).
 - A 2026-12-31 — a doorbell in a plan is blocked at
   `UserPromptSubmit`; the watch delivers on release (r5).
+- A 2027-01-02 — a project `env` key that steers the hooks
+  (`AGENT_FABRIC_ROOT`, `PATH`, ...) is refused by the render (r9).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, doorbell, channel turn, branch sweep,
