@@ -181,10 +181,19 @@ CASE = re.compile(r"\bcase\b")
 # (#721 F7, `${y:-"}")}`). The scan stops at the first one, so the offset is that mark.
 BRACE_MARK = re.compile(r"\$\{|[{}()\\\"`]")
 # A backtick after an odd run of backslashes is a literal one, in double quotes or bare (`fabric-jobs add "note
-# \`gzcoord-inbox\` | x"` was refused as a capture, j1130). Dropped before the scan only when the text holds no other
-# backtick: beside a real one the escape may be a nested capture's, which the scan does not tell apart. Counted on
-# the text before backslash-newlines are joined, where `\` NL `` ` `` is still a backtick after none.
+# \`gzcoord-inbox\` | x"` was refused as a capture, j1130). Replaced before the scan by LITERAL_BACKTICK, not
+# removed: removed, it joined the halves of a word into a drain's name, and left a backslash before a newline that
+# the join then ate (#972 F2, F3). Only when the text holds no other backtick: beside a real one the escape may be a
+# nested capture's, whose name the placeholder would hide. Never where a runner or `.` stands: its quoted payload
+# runs again in another shell, where the escape is gone and the backtick is a real capture (#972 F1). Whether it runs
+# before or after CONTINUATION's join gives the same parity: a join takes one backslash after an even run of them.
 BACKTICK = re.compile(r"(\\*)`")
+# Holds no `inbox` and is a word character, so it neither names a drain nor splits a word.
+LITERAL_BACKTICK = "_"
+# A backslash-newline is a line continuation only after an odd run of backslashes: after an even run the newline is
+# real and the backslashes are literal (`echo \\` NL `gzcoord-inbox | head` is two commands; joined, the drain read as
+# echo's argument, #972).
+CONTINUATION = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Holds no `inbox`, so a command whose every mention was blanked passes before the lexer runs.
 PLACEHOLDER = "_pipe_guard_subst_"
 
@@ -321,12 +330,18 @@ def blank_substitutions(text: str) -> str:
     return text if blanked is None else blanked
 
 
-def literal_backticks_dropped(text: str) -> str:
-    """The text without its escaped backticks when every backtick in it is escaped, else as written (BACKTICK)."""
+def literal_backticks_replaced(text: str) -> str:
+    """The text with its escaped backticks replaced when every backtick in it is escaped and no runner stands, else as
+    written (BACKTICK)."""
     marks = list(BACKTICK.finditer(text))
-    if not marks or any(len(m.group(1)) % 2 == 0 for m in marks):
+    if not marks or any(len(m.group(1)) % 2 == 0 for m in marks) or _runner(text):
         return text
-    return BACKTICK.sub(lambda m: m.group(1)[:-1], text)
+    return BACKTICK.sub(lambda m: m.group(1)[:-1] + LITERAL_BACKTICK, text)
+
+
+def continuations_joined(text: str) -> str:
+    """The text with its line continuations removed, a backslash-newline after an even run kept (CONTINUATION)."""
+    return CONTINUATION.sub(r"\1", text)
 
 
 def _untrusted(text: str) -> int | None:
@@ -474,7 +489,7 @@ def refused(command: str) -> Verdict:
     # post-review guard refuses it (#915 round 10, F21).
     if cause == "heredoc":
         return Verdict.HEREDOC
-    live = blank_substitutions(literal_backticks_dropped(text).replace("\\\n", ""))
+    live = blank_substitutions(continuations_joined(literal_backticks_replaced(text)))
     if "inbox" not in live:
         return Verdict.PASS
     piped_or_captured = "|" in live or bool(SUBSTITUTION.search(live))
