@@ -698,12 +698,19 @@ def _tree_reason(store: str, base: str | None, tip: str, *, agent_id: str | None
             return f"it holds {path!r} as mode {mode}, not a regular file"
         if mode != "000000":
             added.append(path)
-    # Context only after every path's shape is judged: a fact that cannot be read raises, and a raise from an
-    # early good path must not hide a later path outside the set, whose refusal is a recorded security event.
+    # Context only after every path's shape is judged, and a fact that cannot be read is raised only when no path is
+    # refused: a raise from an early good path must not hide a later refusal, a recorded security event.
+    unknown: StoreError | None = None
     for path in added:
-        why = _context_reason(path, facts)
+        try:
+            why = _context_reason(path, facts)
+        except StoreError as e:
+            unknown = unknown or e
+            continue
         if why:
             return why
+    if unknown:
+        raise unknown
     return None
 
 

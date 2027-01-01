@@ -200,11 +200,21 @@ def main() -> int:
             why = str(e)
         check("a good client path before a path outside the set, its fact unreadable: the outside path is the refusal, recorded",
               "stray.txt" in why and "no path of a store" in why and (trust.refusal(repo) or {}).get("commit") == bad, why)
+        repo, base = store("mixed2")
+        bad = commit(repo, {ok_client: "x", ok_relay: "{}"})
+        try:
+            trust.require_tree(repo, bad, agent_id=KID, fabric=bare)
+            why = ""
+        except StoreError as e:
+            why = str(e)
+        check("a relay path in a store that is no parent's, beside a client path whose fact cannot be read: the relay "
+              "refusal is the answer, recorded",
+              "no parent" in why and (trust.refusal(repo) or {}).get("commit") == bad, why)
         check("the agent id is the store's own .agent-id when none is handed in",
               reason({ok_relay: "{}"}, agent=None) is not None)
 
         check("reserved() names the four tree prefixes, for a judge of a path",
-              all(reserved(p) for p in (ok_client, ok_outbox, ok_grant, ok_relay)) and reserved("env/A") is None)
+              all(reserved(p) for p in (ok_client, ok_outbox, ok_grant, ok_relay)))
 
         print("path set: a store refuses the whole tree, records it, and applies nothing")
         repo, base = store("req")

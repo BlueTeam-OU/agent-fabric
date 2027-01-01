@@ -887,7 +887,8 @@ def sync(force: bool, as_json: bool, quiet: bool = False, pull: bool = True) -> 
     if client_errs:
         obj["error"] = "; ".join(client_errs)
     if gh_failed:
-        obj["error"] = f"applied, but gh does not hold the token: {gh_failed}"
+        why = f"applied, but gh does not hold the token: {gh_failed}"
+        obj["error"] = f"{obj['error']}; {why}" if obj.get("error") else why
     if obj["withheld"]:
         why = f"a human login's store holds an agent's names, not applied: {', '.join(obj['withheld'])}"
         obj["error"] = f"{obj['error']}; {why}" if obj.get("error") else why
