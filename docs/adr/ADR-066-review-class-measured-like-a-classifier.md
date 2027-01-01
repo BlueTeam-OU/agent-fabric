@@ -57,7 +57,8 @@ published with its interval and its count.
   2. **Did the review find the defect?** A **seeded defect**: a merged,
      sha-pinned range of a public managed repository, with one defect
      planted and a test that fails on the planted tree and passes on the
-     original. The test is the truth, so no one labels.
+     original, or a real defect harvested from a later fix whose test
+     proves it (§5 rule 7). The test is the truth, so no one labels.
 - **Three rates:**
   1. **Adjudication agreement.** A fresh review-class dispatch judges
      labelled findings (`Judgement: … | real` or `not-real`). Against
@@ -74,8 +75,9 @@ published with its interval and its count.
   3. **Seeded recall.** The share of seeded defects named by a finding,
      with each range reviewed three times: found in a given run
      (pass@1), and found in all three (pass^3). A finding names a seeded
-     defect when its path and line fall inside the planted hunk, which
-     is decided by code with no judgement.
+     defect when its path and line fall inside the planted hunk, or on
+     a line rule 7 names for a harvested one, which is decided by code
+     with no judgement.
 - **One use, as evidence.** A change to the review class's routing
   (model, effort, engine) or to the parts of its instructions that find
   and judge carries a comparison with the configuration it replaces, on
@@ -107,7 +109,8 @@ published with its interval and its count.
   recall.** Real, and free. Not the measure, because whether the review
   could have seen a defect that surfaced later is itself a judgement.
   They are reported beside seeded recall as candidate misses, with
-  their count.
+  their count. One whose own fix's test and blame decide it is no
+  judgement, and is a harvested defect (§5 rule 7).
 - **Run gavel itself** (its binary, or a dependency on its crate).
   Rejected. The repository is days old with no review history, it would
   put a Rust toolchain on the control plane's path, and its release
@@ -125,7 +128,8 @@ fleet. A false finding costs a fix cycle, and a missed defect costs a
 revert. Both are invisible today. Splitting the question in two lets
 each half have honest ground truth: a person for "is this real" (only a
 person can say that without being the judge), and a test for "was it
-found" (only a planted defect has a known location). Keying results to
+found" (only a seeded defect, planted or harvested, has a known
+location). Keying results to
 the configuration, including the instructions' hash, means a result
 can never be read as describing a review it did not measure.
 
@@ -195,6 +199,31 @@ label's half fixed.
    under `defects/`).
    A seeded range is reviewed with an ordinary brief whose objective
    does not mention the plant.
+   A harvested defect is a real one that code alone decides, and joins
+   the set beside the planted ones. A public managed repository's
+   range `base..head`, as merged or as a review round saw it, is
+   followed by a commit (an `Answers:` commit in the PR, or a fix on
+   the default branch) that adds or changes a test; that test fails on
+   `head` and passes on the fix; and blame at the fix's parent
+   attributes every line the fix changes to a commit of the range.
+   Those lines are the lines of the fix's parent that the fix removes
+   or rewrites (the old side of its diff), outside its test's files,
+   comments and blank lines included; a fix
+   that removes or rewrites none, such as one that only adds a missing
+   check, is not harvested, because blame of the lines beside an
+   insertion names whoever last touched them, not who left it out. It
+   is pinned as a planted one is, the fix's sha in place of the patch,
+   and split by the same hash. A finding names it when the finding's
+   path and line at `head` fall on one of those lines, carried from the
+   fix's parent to `head` by the diff between them; blame attributes
+   each to a commit of the range, so each stands at `head`. Its range
+   is reviewed from a clone that
+   holds no object past `head`, with a brief that names no PR, so
+   neither the fix, the labels, nor the original review or its
+   findings reach the reviewer. Harvested defects are reported as
+   their own stratum, never pooled with planted ones, and split by
+   origin: one a review raised before merge, and one fixed after it,
+   which was chosen for being missed.
 8. Each held-out seeded range is reviewed three times per configuration.
    Recall is reported per run (pass@1) and all-three (pass^3), with
    Wilson intervals, beside the count of candidate natural misses
@@ -259,9 +288,11 @@ label's half fixed.
 
 ## 8. Decision Status
 
-Accepted. The reader is requested of python-dev, the labelling run is
-the owner's, and the first seeded defects are requested of a writing
-class.
+Accepted. The reader (`fabric-review-calibration`) and the harvester
+of rule 7's real defects (`fabric-review-harvest`, #976) are on main;
+deciding from a harvested defect's pin whether a finding names it is
+requested of python-dev. The labelling run is the owner's, and the
+first planted defects are requested of a writing class.
 
 ## References
 
@@ -278,3 +309,15 @@ class.
   Gladen, 1978; McNemar, 1947; Wilson, 1927; Chen et al., 2021
   (pass@k); Yao et al., 2024 (pass^k).
 - `docs/live-checks/2026-11-07-review-findings-judged.md`.
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-066-amendments.md](history/ADR-066-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2026-12-31 | Harvested defects proposed for seeded recall | §7: a real defect proved by a later test and attributed by blame to the range is proposed as a seeded-recall stratum apart from planted ones; in force in §5 rule 7 only on the owner's acceptance (j151) |
+| 2026-12-31 | Harvested defects accepted into seeded recall | §5 rule 7: a real defect a later fix's test proves and blame attributes to the range is a seeded defect, reviewed blind from a clone holding nothing past `head`, reported as its own stratum split by origin; the owner accepted it 2026-12-31; the harvester is python-dev's (j151, j1338) |
+| 2026-12-31 | A fix that only adds lines is not harvested | §5 rule 7: the lines blame must attribute are those of `head` the fix removes or rewrites outside its test's files; a fix with none, such as an added missing check, is not harvested (j275, j572) |
+| 2027-01-02 | The lines are the fix's parent's; when a finding names a harvested defect | §5 rule 7: the lines blame attributes are the old side of the fix's diff, as the harvester blames them; a finding names a harvested defect when its line at `head` falls on one of them; §2 and §4 name both kinds of seeded defect; §8 records the reader and the harvester on main (review of #973, F2, F3) |
+| 2027-01-02 | The fix's test files left out of blame, accepted | §5 rule 7: leaving the fix's own test files out of the lines blame must attribute widens what the owner accepted on 2026-12-31, which the amendment of that day called a narrowing; the owner accepted the widening on 2027-01-02 (review of #973, F1) |
