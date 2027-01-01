@@ -70,6 +70,33 @@ def main() -> int:
         r = run(tree(os.path.join(sandbox, "headers"), {"a": (1, "AAA\n")}), jobs="1")
         check("the suite's header and output precede the count", "== tests/test_a.py\nAAA\n" in r.stdout and r.stdout.index("AAA") < r.stdout.index("FAILED_SUITES="), r.stdout)
 
+        # --suites: the selection replaces the glob, combines with --entries in either order, and a malformed value is exit 2
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import run_python_suites as rps
+        ent = '[["e", ["true"]]]'
+        ok = ([("e", ["true"])], ["tests/test_a.py"])
+        check("parse_arguments: suites alone, entries alone, both orders, neither",
+              rps.parse_arguments(["--suites", '["tests/test_a.py"]']) == ([], ["tests/test_a.py"])
+              and rps.parse_arguments(["--entries", ent]) == ([("e", ["true"])], None)
+              and rps.parse_arguments(["--entries", ent, "--suites", '["tests/test_a.py"]']) == ok
+              and rps.parse_arguments(["--suites", '["tests/test_a.py"]', "--entries", ent]) == ok
+              and rps.parse_arguments([]) == ([], None))
+        check("parse_arguments: malformed values are None",
+              all(rps.parse_arguments(a) is None for a in (
+                  ["--suites"], ["--suites", "nope"], ["--suites", '{"a": 1}'], ["--suites", "[1]"], ["--suites", '[""]'],
+                  ["--suites", "[]", "--suites", "[]"], ["--bogus", "[]"], ["--entries", "nope", "--suites", "[]"])))
+        base = tree(os.path.join(sandbox, "selected"), {"a": (1, "AAA\n"), "b": (0, "BBB\n"), "c": (1, "CCC\n")})
+        script = os.path.join(base, "tests", "run_python_suites.py")
+        r = subprocess.run([sys.executable, script, "--suites", '["tests/test_a.py", "tests/test_b.py"]', "--entries",
+                            '[["ent", ["true"]]]'], capture_output=True, text=True, timeout=120, cwd=base,
+                           env={**os.environ, "AGENT_FABRIC_TEST_JOBS": "2"})
+        check("--suites runs only those files (and the entries), counts their failures",
+              r.returncode == 1 and "== tests/test_a.py" in r.stdout and "== tests/test_b.py" in r.stdout
+              and "== ent" in r.stdout and "CCC" not in r.stdout and last_line(r) == "FAILED_SUITES=1", (r.stdout, r.stderr))
+        r = subprocess.run([sys.executable, script, "--suites", "nope"], capture_output=True, text=True, timeout=120, cwd=base)
+        check("a malformed --suites is the usage exit 2, nothing ran",
+              r.returncode == 2 and "usage" in r.stderr and "==" not in r.stdout, f"{r.returncode} {r.stderr!r}")
+
     print(f"{'FAIL' if fails else 'ok'}: {fails} failure(s)")
     return 1 if fails else 0
 
