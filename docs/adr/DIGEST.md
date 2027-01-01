@@ -1012,10 +1012,12 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-09 — a REPLY section starting ACCEPTED or DECLINED is a
   verdict on a request, read only from the verified addressee; a
   convention, not a field (SEMANTICS).
+- A 2026-12-31 — a cut delivery's notice names fabric-history --thread
+  <MESSAGE-ID> --full, not a relay --replay line (SEMANTICS prose).
 - Keywords: GZCoord, GZCOORD/1, GZCOORD/2, protocol, SPEC, grammar,
   freeze, frozen, compatibility, narrowing, conformance, validator,
   extension, X-, protocol change, WAIVES, waiver, TO-HOST, host
-  addressing, ACCEPTED, DECLINED, verdict.
+  addressing, ACCEPTED, DECLINED, verdict, cut delivery.
 
 ### ADR-033 — GZCoord's transports: the human relay, the adapter contract, Telegram retired; the relay is central today (Accepted)
 
@@ -1693,7 +1695,8 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-03 — one shared key for now, the owner's, in OpenPGP through fabric-sign; rollout staged by host, only copies passing the check switch; fabric-h2 and InterWeave first; gzapp's wrapper goes when develop-qzapp signs through fabric-sign (§5 r1, r2, r9, §6).
 - A 2026-12-06 — an imported history: what a tip under signing.json `imported` reaches is judged by neither the unsigned refusal nor rule 5; the commit bringing it in is; a tip the clone lacks refuses (§5 rule 10, rule 1).
 - A 2026-12-07 — a listed imported tip also counts the paths only it brings in as read in review coverage (§5 rule 10, ADR-065 rule 4).
-- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots, imported history, filter-repo, unsigned import.
+- A 2026-12-31 — new-agent and move carry the shared key's secret half from the coordinator's keyring by pipe while the coordinator's copy has no passphrase, the owner's standing word; proved by fabric-sign ready; a protected copy stops with the owner's one step (§5 rule 11).
+- Keywords: signing, fabric-sign, since, rule 5, forge, web-flow, Update branch, Dependabot, OpenTimestamps, ots, readiness check, gzapp infra/signing, shared key, staged by host, fabric-h2, install_ots, imported history, filter-repo, unsigned import, carry, move_agent, new-agent step 11, secret half.
 
 ### ADR-058 — A reflection pass turns an agent's own messages into memory candidates (Accepted)
 

@@ -633,6 +633,9 @@ CONTRIBUTOR_NEVER = (
     "tests/run.py", "tests/static.py", "tests/run_python_suites.py",
     "tools/fabric/secretstore/lineage.py", "tests/test_lineage_fence.py",
     "tests/test_contributors.py", "tests/test_agent_fabric_dir_authority.py", "tests/test_charter_authority.py",
+    # ci.yml's tripwire (ADR-045 rule 7): ci.yml itself is never a contributor's, but a contributor who weakened its
+    # pin would let the next ci.yml change, a Dependabot bump included, land without being read against the rules.
+    "tests/test_ci_operator_step_order.py",
     # The fence's own cases and the closure walk's tables (ACCEPTED_EDGES and the rest): in a contributor's tests/ they
     # could accept its own edge or drop the case (#946 review round 7 §1, j1665).
     "tests/test_lint_fence.py",
