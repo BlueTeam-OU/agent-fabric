@@ -84,17 +84,45 @@ def _read_exports(path: str, label: str = "") -> dict[str, str]:
         raise CannotJudge(f"cannot read {path} to check for this account's secret values ({e.strerror})") from None
     out: dict[str, str] = {}
     for name, value in _exports(text.split("\n")):
-        if name not in IGNORE and len(value) >= MIN_CHARS:
-            out[label + name] = value
+        if name in IGNORE or len(value) < MIN_CHARS:
+            continue
+        key = label + name
+        if out.setdefault(key, value) != value:
+            # One name, two values: the two readings of _exports disagree on it. Keyed by name alone, one would go unsearched.
+            out.setdefault(f"{key} (as one line)", value)
     return out
 
 
 def _exports(lines: list[str]):
-    """(NAME, value) for each `export NAME=value` entry, read as the shell reads it: a quoted value that spans lines (a PEM
-    key, a JSON key file — sync writes shlex.quote, whose quotes hold newlines) takes the lines up to its closing quote,
-    and those lines are not read as entries of their own. Read line by line, such a value's first line raised and the
-    whole entry went unsearched. An entry whose quote never closes is skipped alone and the next line read
-    on, as before: refusing every commit over one hand-broken line of secrets.env would stop the account, not a leak."""
+    """(NAME, value) for each `export NAME=value` entry, in two readings, and every entry either yields is searched.
+    Read as the shell reads it, a quoted value that spans lines (a PEM key, a JSON key file — sync writes shlex.quote,
+    whose quotes hold newlines) takes the lines up to its closing quote; read line by line, such a value's first line
+    does not parse and the whole entry went unsearched. But a hand-broken line whose quote never closes (`export X='oops`)
+    is closed, in the shell's reading, by any later quote — an apostrophe in a comment will do — and every entry between
+    the two is swallowed into X's value; read line by line, each of those is an entry. Neither reading alone searches
+    what the other does, so both are yielded: a line inside a multi-line value that reads as an entry adds a needle cut
+    from a secret, never a missed one. An entry neither reading parses is skipped alone: refusing every commit over one
+    hand-broken line of secrets.env would stop the account, not a leak."""
+    yield from _exports_as_the_shell_reads(lines)
+    for line in lines:
+        if line.startswith("export ") and "=" in line:
+            yield from _entry(_words(line[len("export "):]))
+
+
+def _words(text: str) -> list[str] | None:
+    """The shell's words of `text`; None where a quote in it never closes."""
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return None
+
+
+def _entry(words: list[str] | None):
+    if words and "=" in words[0]:
+        yield tuple(words[0].split("=", 1))
+
+
+def _exports_as_the_shell_reads(lines: list[str]):
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -102,15 +130,11 @@ def _exports(lines: list[str]):
         if not (line.startswith("export ") and "=" in line):
             continue
         for end in range(i, len(lines) + 1):
-            try:
-                words = shlex.split("\n".join([line[len("export "):], *lines[i:end]]))
-            except ValueError:
-                continue
-            if words and "=" in words[0]:
-                name, value = words[0].split("=", 1)
-                yield name, value
-            i = end
-            break
+            words = _words("\n".join([line[len("export "):], *lines[i:end]]))
+            if words is not None:
+                yield from _entry(words)
+                i = end
+                break
 
 
 def load(home: str | None = None) -> dict[str, str]:

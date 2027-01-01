@@ -10,7 +10,8 @@ Mutations each case fails on: _check_secret_values removed from pre_commit (stag
 placed after the owner's return (the owner case); a needle form dropped from needles() (the form cases); _base64_runs at one
 alignment only (the base64 offsets); a value under MIN_CHARS searched (the short case); IGNORE ignored (the ignored case); the path
 printed with a name hit (the name case); a missing file raising (no-file case); a value read line by line (the multi-line case), or an unclosed quote
-swallowing the entries after it (the unclosed case); an unreadable one admitting (unreadable case); the
+swallowing the entries after it (the unclosed case), the line-wise reading dropped (the apostrophe case) or the one-line value of a name
+the two readings disagree on (the same case); an unreadable one admitting (unreadable case); the
 scissors' tail searched or comment lines dropped (the message cases); scan_objects reading blobs only (the history message case); a
 gitlink read (the submodule case); the history capped at twenty (the many-findings case); _cat joining its feeder before it ends
 git (the hang case, which then hangs), or the feeder's broken pipe uncaught (the same case, by its stderr); the unread count
@@ -115,12 +116,23 @@ class Load(unittest.TestCase):
         self.assertEqual(got, {"FAKE_TOKEN": VALUE, "client/acme/ACME_KEY": PASS})
         self.assertEqual(sv.find(PASS.encode(), sv.needles(got)), [("client/acme/ACME_KEY", "as written")])
 
-    def test_a_quoted_value_over_several_lines_is_searched_whole_and_its_lines_are_no_entries(self):
-        pem = f"-----BEGIN FIXTURE KEY-----\n{VALUE}\nexport NOT_AN_ENTRY={VALUE}x\n-----END FIXTURE KEY-----"
+    def test_a_quoted_value_over_several_lines_is_searched_whole(self):
+        # A line inside the value that reads as an entry is searched too: a needle cut from the secret, never a missed one.
+        pem = f"-----BEGIN FIXTURE KEY-----\n{VALUE}\nexport INSIDE_THE_KEY={VALUE}x\n-----END FIXTURE KEY-----"
         write_client(self.fabric.home, "acme", f"export ACME_PEM={shlex.quote(pem)}\nexport ACME_KEY='{PASS}'\n")
         got = sv.load(self.fabric.home)
-        self.assertEqual(got, {"client/acme/ACME_PEM": pem, "client/acme/ACME_KEY": PASS})
-        self.assertEqual(sv.find(pem.encode(), sv.needles(got)), [("client/acme/ACME_PEM", "as written")])
+        self.assertEqual(got, {"client/acme/ACME_PEM": pem, "client/acme/INSIDE_THE_KEY": VALUE + "x", "client/acme/ACME_KEY": PASS})
+        self.assertIn(("client/acme/ACME_PEM", "as written"), sv.find(pem.encode(), sv.needles(got)))
+
+    def test_an_unclosed_quote_closed_by_a_later_apostrophe_swallows_no_entry(self):
+        # The shell's reading closes BROKEN's quote at the comment's apostrophe and takes every line between as its value.
+        other = "fixture-other-value-9876543210"
+        write_secrets(self.fabric.home, f"export BROKEN='oops\nexport FAKE_TOKEN={VALUE}\n# don't\nexport BROKEN={other}\n")
+        got = sv.load(self.fabric.home)
+        self.assertEqual(got["FAKE_TOKEN"], VALUE)
+        self.assertEqual(got["BROKEN"], f"oops\nexport FAKE_TOKEN={VALUE}\n# dont")
+        self.assertEqual(got["BROKEN (as one line)"], other)
+        self.assertEqual(sv.find(VALUE.encode(), sv.needles(got)), [("FAKE_TOKEN", "as written")])
 
     def test_an_unclosed_quote_skips_its_entry_alone(self):
         write_client(self.fabric.home, "acme", f"export BROKEN='unterminated\nexport ACME_KEY={VALUE}\n")
