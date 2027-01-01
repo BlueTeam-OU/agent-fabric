@@ -172,7 +172,7 @@ undelivered, never by going somewhere else.
    `names` and `values` never try to decrypt its outbox, which it cannot.
    This changes ADR-038 §5 rule 3 in one place: `outbox/` in a sender's
    store holds ciphertext to one other agent's committed key, until the
-   relay removes it; `.gpg-id` and `env/` stay the agent's key alone. The
+   relay or the sweep removes it; `.gpg-id` and `env/` stay the agent's key alone. The
    amendment to ADR-038 lands with the build, after this record is
    accepted, so that no accepted record says it first. The verifier that
    admits the new paths reaches every account, the parent first, before
@@ -193,12 +193,14 @@ undelivered, never by going somewhere else.
      recipient's store is encrypted to that same key (the check `put`
      makes);
    - `<ENTRY>` is of the form `client/<client>/<NAME>.gpg`, whatever the
-     policy lists, and its grant record is not marked `revoke-failed`.
+     policy lists, and its grant record is neither marked
+     `revoke-failed`, nor closed, nor past its expiry.
      The path set (rule 2) is what enforces the form: a verified refresh
      refuses the whole mirror of a store holding another form, a store
      refusal (ADR-042 rule 5) that blocks every `put` to that child until
      repaired, and the relay never sees it. The relay's own form check is
-     defence in depth, for a mirror it reads past the verifier;
+     defence in depth there, and the only enforcement for the root's own
+     store, which no verified refresh reads;
    - the recipient is the one agent id the grant record names, whose
      login `lineage.json` records as the login the record names; a
      missing record or a mismatch is refused;
@@ -262,7 +264,9 @@ undelivered, never by going somewhere else.
    revokes every minted token whose recorded expiry has passed, and every
    one whose record is marked `revoke-failed` whatever its expiry, then
    marks its record closed, and removes any outbox ciphertext beside it;
-   a revoke the sweep cannot confirm leaves the record open; the granter runs it before each new grant.
+   a revoke or a narrowing the sweep cannot confirm leaves the record
+   open and the ciphertext in place; the granter runs it before each new
+   grant.
    What holds it is the relay: on each cycle it reads the `grants/`
    records in the granters' mirrors it has just refreshed and reports,
    with each record marked `revoke-failed`, by `fabric-secrets status` and
@@ -310,7 +314,10 @@ undelivered, never by going somewhere else.
    `revoke-failed`, with ciphertext beside it, refused; a
    `revoke-failed` record before its expiry, reported by the relay and
    revoked by the next sweep; an `env/` entry the policy lists, refused
-   by the relay on a mirror built past the verifier.
+   by the relay on a mirror built past the verifier, and in the root's
+   own store; a sweep whose revoke or narrowing fails (a fake provider),
+   leaving the record open, reported by the relay, and its ciphertext in
+   place; a handoff past its expiry, refused.
    Then: an interrupted relay finished and not refused; a relay that
    never holds a decrypted byte (a fake gpg that fails on any decrypt);
    a seal command that writes nothing of the value anywhere (a fake
