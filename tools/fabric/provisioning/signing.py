@@ -100,7 +100,7 @@ def keygrips(fpr: str, gpg: str = "gpg") -> tuple[list[str], str]:
     return grips, "" if grips else f"this keyring lists no keygrip with a secret part for {fpr[-16:]}"
 
 
-def needs_passphrase(fpr: str, *, gpg: str = "gpg", agent: str = "gpg-connect-agent") -> str:
+def protection_problem(fpr: str, *, gpg: str = "gpg", agent: str = "gpg-connect-agent") -> str:
     """"" when every secret part of `fpr` is stored without a passphrase, else why not. Read from gpg-agent's `keyinfo --list`,
     the protection column (`C` clear, `P` protected): never the cached column, which says only that a passphrase was typed
     lately and which the secret-key export does not consult (gpg 2.4.9, measured). A keygrip the agent does not list, a
@@ -142,9 +142,9 @@ def signing_fpr() -> tuple[str, str]:
 
 def protected_why() -> str:
     """"" when step 11 can run with no terminal (the key this login signs with is stored without a passphrase), else the
-    real reason it cannot: no signing key here, or what needs_passphrase found."""
+    real reason it cannot: no signing key here, or what protection_problem found."""
     fpr, why = signing_fpr()
-    return needs_passphrase(fpr) if fpr else why
+    return protection_problem(fpr) if fpr else why
 
 
 def signing_key(login: str, host: str, *, via: str = "") -> int:
@@ -180,7 +180,7 @@ def signing_key(login: str, host: str, *, via: str = "") -> int:
         say(f"11. the signing key {fpr[-16:]}: already in {login}'s keyring; its ownertrust and a test signature follow")
     else:
         if not terminal:
-            held = needs_passphrase(fpr)
+            held = protection_problem(fpr)
             if held:
                 return failed(f"no terminal, and the key is not stored without a passphrase: {held}")
         why = import_key(login, fpr, as_account, terminal=terminal)

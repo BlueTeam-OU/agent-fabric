@@ -357,7 +357,7 @@ class Move:
             return [f"the shared signing key {key[-16:]} cannot be carried to {self.target}: {why}"]
         if self.e.terminal():
             return []
-        held = signing.needs_passphrase(key, gpg=self.e.gpg, agent=self.e.agent)
+        held = signing.protection_problem(key, gpg=self.e.gpg, agent=self.e.agent)
         if held:
             return [f"the shared signing key {key[-16:]} must be carried to {self.login} on {self.target}, and there is no terminal for "
                     f"pinentry and {held}; the owner's one line, at a terminal: python3 tools/fabric/move_agent.py {self.login} --to {self.target}"]
