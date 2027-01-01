@@ -21,8 +21,10 @@ carry the word and puts its commits on the line, each judged: a sync over refuse
 
 THE THRESHOLDS (thresholds()): the repository's commits.advice_over and refuse_over as this account last read them from
 GitHub (arm_policy.load writes cache_path(repo) after each read), else the fleet's policies/arming.json in the operator repository, else
-FLEET below. The hook makes no GitHub call: a commit must not wait on the network, and a copy one read old is the
-owner's chosen trade (2026-11-24). Which source answered is always said.
+FLEET below: a clone without the file, or with one of an unusable shape. No operator tree at all (operator_missing) is
+a refusal of a work commit in the hook, and the default said everywhere else (#890 F1, j1489). The hook makes no
+GitHub call: a commit must not wait on the network, and a copy one read old is the owner's chosen trade (2026-11-24).
+Which source answered is always said.
 
 CLI (CI's leg, and a by-hand check):
   branch_size.py ci                                      the pull request's range (GITHUB_EVENT_PATH), as ci() says
@@ -85,8 +87,27 @@ def _pair(doc: object) -> tuple[int, int] | None:
     return (a, r) if ok and r > a else None
 
 
+def operator_missing(environ=None) -> str | None:
+    """Why the fleet's arming.json has no operator tree to be read from, or None when there is one: the variable names
+    what is not a directory, no clone can be named (no home in the password database), or the login's clone is not
+    there. Keyed on the tree, never the file, as commit_hooks.owner_role and the pre-push hook are (#890 F1): a clone
+    that lacks arming.json, or holds one of an unusable shape, is the built-in default as it always was."""
+    if roots.operator_named(environ):
+        named = roots.operator_root(environ)
+        return None if os.path.isdir(named) else f"{roots.ENV_OPERATOR} names {named}, which is not a directory"
+    try:
+        root = roots.operator_root(environ)
+    except ValueError as e:
+        return f"no operator clone can be named ({e})"
+    return None if os.path.isdir(root) else f"no operator clone at {root}"
+
+
 def fleet(path: str | None = None) -> tuple[int, int, str]:
-    path = path or roots.policy("arming.json")
+    if path is None:
+        missing = operator_missing()
+        if missing:
+            return FLEET["advice_over"], FLEET["refuse_over"], f"built-in default ({missing})"
+        path = roots.policy("arming.json")
     try:
         with open(path, encoding="utf-8") as f:
             commits = json.load(f).get("commits", {})
@@ -99,18 +120,29 @@ def fleet(path: str | None = None) -> tuple[int, int, str]:
     return pair[0], pair[1], "fleet policy"
 
 
+def own_copy(repository: str | None) -> tuple[int, int, str] | None:
+    """The account's copy of `repository`'s thresholds, with where it came from; None when there is none usable."""
+    if not repository:
+        return None
+    try:
+        path = cache_path(repository)
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (ValueError, OSError):
+        doc = None
+    pair = _pair(doc)
+    if pair is not None and doc.get("repository") == repository:
+        return pair[0], pair[1], f"{repository}'s policy as read {doc.get('read_at', 'at an unknown time')}"
+    return None
+
+
 def thresholds(repository: str | None, fleet_path: str | None = None) -> tuple[int, int, str]:
-    """(advice_over, refuse_over, source); source names the copy and when it was read, or the fleet."""
-    if repository:
-        try:
-            path = cache_path(repository)
-            with open(path, encoding="utf-8") as f:
-                doc = json.load(f)
-        except (ValueError, OSError):
-            doc = None
-        pair = _pair(doc)
-        if pair is not None and doc.get("repository") == repository:
-            return pair[0], pair[1], f"{repository}'s policy as read {doc.get('read_at', 'at an unknown time')}"
+    """(advice_over, refuse_over, source); source names the copy and when it was read, or the fleet. Never refuses:
+    the session-start line and fabric-jobs say the default they fell to; the commit-msg hook is the one that refuses
+    where the fleet's copy has no operator tree (hook)."""
+    copy = own_copy(repository)
+    if copy is not None:
+        return copy
     a, r, src = fleet(fleet_path)
     return a, r, src + (f" (no copy of {repository}'s own read yet)" if repository else "")
 
@@ -250,7 +282,19 @@ def hook(msg_path: str, amend: bool, merge_head: str = "", cwd: str | None = Non
     work = not merging and _work("\n".join(kinds), " ".join(v for k, v in pairs if k == "answers"), False)
     before = count(base, heads[:1], cwd)
     after = count(base, heads, cwd) + work
-    advice, refuse, src = thresholds(repository_of(cwd))
+    repository = repository_of(cwd)
+    # The fleet's rung with no operator tree under it: FLEET would stand in for a refuse_over the operator may have
+    # lowered, without a word. Only a commit that brings work is refused, the one refuse_over decides; a fix or a merge
+    # that brings none never needs the word, so it is made and the missing clone said (#890 F1, j1489).
+    missing = operator_missing() if own_copy(repository) is None else None
+    if missing:
+        why = (f"{missing} (ADR-045): commits.refuse_over is read from its policies/arming.json, and this account "
+               f"holds no copy of {repository or 'this repository'}'s own")
+        if after > before:
+            return 1, [f"commit-msg: {why} — not committed. Clone the operator repository there, or name one with "
+                       f"{roots.ENV_OPERATOR}."]
+        return 0, [f"commit-msg: {why}; this commit brings no work, so no threshold is asked."]
+    advice, refuse, src = thresholds(repository)
     words = [v for k, v in pairs if k == "owner-word"]
     if after > refuse and after > before and not (words and OWNER_WORD.fullmatch(words[-1])):
         return 1, [f"commit-msg: this commit takes the branch to {after} work commits, over commits.refuse_over {refuse} "
