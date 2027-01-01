@@ -9,8 +9,10 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             toplevel
   env       AGENT_FABRIC_CHARTER_BASE (the base ref, tried first),
             GITHUB_BASE_REF (origin/<it>, <it>, then one shallow fetch of it),
-            AGENT_FABRIC_ROOT (where to find policies/authority.json when the
-            repository has none; default <toplevel>/../agent-fabric),
+            AGENT_FABRIC_OPERATOR (the operator tree whose
+            policies/authority.json names the owner role in a managed
+            project; default the login's clone, and with none the default
+            owner, said on stdout),
             AGENT_FABRIC_OPERATOR_GIT (the operator repository whose committed
             authority.json the engine reads once its base keeps no operator
             tree; default <home>/projects/blueteam-fabric, home from the
@@ -224,6 +226,19 @@ def owner_role_of(top: str, env: dict[str, str], base: str) -> str:
         text = fabric_authority(top, base, env)
         role = common.role_of(text) if text is not None else None
         return role or common.DEFAULT_ROLE
+    # No operator tree at all: the default owner stands in for a policy this run cannot read, so it is said. Not a
+    # refusal, as commit_hooks.owner_role's is (#890 F1): a managed project's CI checks out the engine alone, and a
+    # refusal here would turn every one of its pull requests red at its next fabric-ref move, guarded or not (j1489).
+    try:
+        tree = roots.operator_root(env)
+    except ValueError as e:
+        tree, why = None, f"no operator clone can be named ({e})"
+    else:
+        why = f"no operator clone at {tree}"
+    if tree is None or not os.path.isdir(tree):
+        say(f"check_agent_fabric_dir_authority: the owner role is {common.DEFAULT_ROLE} by default: {why} "
+            "(ADR-045), whose policies/authority.json names it")
+        return common.DEFAULT_ROLE
     # The guard's own environment, so an exported operator's authority.json is the one read.
     for f in (roots.policy("authority.json", environ=env),):
         if not os.path.isfile(f):

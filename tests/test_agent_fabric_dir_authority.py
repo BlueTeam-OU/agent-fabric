@@ -119,8 +119,19 @@ def main() -> int:
         no_clone = os.path.join(tmp, "home-without-a-clone")
         os.makedirs(no_clone)
         with login_home_at(roots, no_clone):
-            check("a sibling checkout's operator/ beside the project is not looked in",
-                  da.owner_role_of(top, {}, "main") == common.DEFAULT_ROLE)
+            o = io.StringIO()
+            with redirect_stdout(o):
+                owner = da.owner_role_of(top, {}, "main")
+            check("a sibling checkout's operator/ beside the project is not looked in", owner == common.DEFAULT_ROLE)
+            # Mutation: the isdir branch in owner_role_of removed; the default is then taken without a word.
+            check("no clone: the default owner is said, the clone named (j1489)",
+                  f"no operator clone at {roots.operator_clone(no_clone)} (ADR-045)" in o.getvalue())
+            o = io.StringIO()
+            os.makedirs(roots.operator_clone(no_clone))
+            with redirect_stdout(o):
+                da.owner_role_of(top, {}, "main")
+            os.rmdir(roots.operator_clone(no_clone))
+            check("the control: a clone without the file keeps the default unsaid", o.getvalue() == "")
             check("$AGENT_FABRIC_ROOT naming a tree whose operator/ names a role does not select it",
                   da.owner_role_of(top, {"AGENT_FABRIC_ROOT": elsewhere}, "main") == common.DEFAULT_ROLE)
 
