@@ -85,14 +85,21 @@ def main() -> int:
 
     with open(CI, "rb") as f:
         real = f.read()
+    if not real:
+        # Every alteration below needs a byte to change; an empty ci.yml is itself the failure.
+        check(".github/workflows/ci.yml has content", False, "     ci.yml is empty.")
+        print(f"{fails} FAILED")
+        return 1
     middle = len(real) // 2
     # Each altered copy goes through the same read and digest as ci.yml, from a
-    # file: a read of a prefix, of stripped or of newline-folded text, or a digest
-    # of any of those, would pass one of these.
+    # file: a read of a prefix, of a suffix (skipping leading bytes), of stripped
+    # or of newline-folded text, or a digest of any of those, would pass one of these.
     with tempfile.TemporaryDirectory() as tmp:
         for label, altered in (
                 ("a byte added at the end", real + b"\n"),
                 ("a byte added at the start", b"#" + real),
+                ("whitespace added at the start", b" \n" + real),
+                ("a byte changed at the start", bytes([real[0] ^ 1]) + real[1:]),
                 ("a byte changed at the end", real[:-1] + bytes([real[-1] ^ 1])),
                 ("a byte dropped in the middle", real[:middle] + real[middle + 1:]),
                 ("line endings changed", real.replace(b"\n", b"\r\n")),
