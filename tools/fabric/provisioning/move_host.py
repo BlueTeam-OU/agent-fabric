@@ -66,8 +66,8 @@ class Hx:
         self.path = path
         self.env = env
 
-    def argv(self, host: str, cmd: list[str], login: str | None = None) -> list[str]:
-        return [self.path, host, *(["--as", login] if login else []), "--", *cmd]
+    def argv(self, host: str, cmd: list[str], login: str | None = None, tty: bool = False) -> list[str]:
+        return [self.path, host, *(["--tty"] if tty else []), *(["--as", login] if login else []), "--", *cmd]
 
     def resolve(self, host: str) -> Result:
         return self._run([self.path, "--resolve", host], None, 60)
@@ -87,12 +87,14 @@ class Hx:
             return Result(127, "", f"{argv[0]}: {exc.strerror or exc}")
         return Result(r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace"))
 
-    def through(self, host: str, cmd: list[str], *, login: str | None = None, timeout: float = 3600) -> int:
-        """A command whose output is the person's to read as it comes (the worker's phases); its status."""
+    def through(self, host: str, cmd: list[str], *, login: str | None = None, timeout: float = 3600, tty: bool = False) -> int:
+        """A command whose output is the person's to read as it comes (the worker's phases); its status. `tty` asks hostexec for
+        a pty, for a command whose pinentry needs the person's terminal and the person's stdin is inherited, as for step 11's
+        test signature: ssh allocates a pty only when stdin is a terminal."""
         sys.stderr.flush()
-        argv = self.argv(host, cmd, login)
+        argv = self.argv(host, cmd, login, tty)
         try:
-            return subprocess.run(argv, stdin=subprocess.DEVNULL, timeout=timeout, env=self.env).returncode
+            return subprocess.run(argv, stdin=None if tty else subprocess.DEVNULL, timeout=timeout, env=self.env).returncode
         except subprocess.TimeoutExpired:
             print(f"move-agent: {os.path.basename(argv[0])} {host}: no answer within {round(timeout)} s", file=sys.stderr)
             return 124
