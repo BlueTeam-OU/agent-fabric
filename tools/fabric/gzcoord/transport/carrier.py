@@ -19,8 +19,8 @@ NAME = CARRIER_NAME
 def fix_line(t: i18n.Printer, address: str) -> str:
     """The {fix} of every carrier line, by who reads it: fabric-ctl refuses a login that is neither a host operator nor the
     registry's coordinator, so an agent told to run it could do nothing (2026-11-18, two agents asked the owner). Only a host
-    operator (placement.is_operator) is sent to it: the coordinator, though fabric-ctl admits it, gets the agent's own line, by
-    the owner's step-1 contract (ADR-009 rule 10). Anyone else is told what they can do."""
+    operator (placement.is_operator) is sent to it: a coordinator that is not also a host operator, though fabric-ctl admits it,
+    gets the agent's own line, by the owner's step-1 contract (ADR-009 rule 10). Anyone else is told what they can do."""
     if address and placement.is_operator(address):
         return t("carrier.fix", {"login": address.rpartition("/")[2], "name": CARRIER_NAME})
     return t("carrier.fix-agent", {})

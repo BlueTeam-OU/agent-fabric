@@ -11,13 +11,16 @@ it. The test needs no relay, so it runs before the presence ask and apart
 from it: send and compose both call it.
 
 CONTRACT:
-  placed_addresses()  the set control/presence.py checks against — each
-                      placement entry as <host>/<login>, each host's
-                      operator as <host>/<operator or "user"> (agentd.py
-                      account_addresses, and operator_addresses less the
-                      registry's `coordinator` address, which this set does
-                      not add: placement.is_operator stays host-operator
-                      only too, ADR-009 rule 10 step 1). A registry
+  placed_addresses()  the account half and the host-operator half of what
+                      control/presence.py checks against — each placement
+                      entry as <host>/<login>, each host's operator as
+                      <host>/<operator or "user"> (agentd.py account_addresses
+                      and the host operators of operator_addresses). The
+                      registry's `coordinator` ENTRY adds nothing here, though
+                      presence.py admits it through operator_addresses: an
+                      address that is also a host's operator stays in, as that
+                      operator. placement.is_operator stays host-operator
+                      only too, ADR-009 rule 10 step 1. A registry
                       that cannot be read, or has no placement table, is
                       Unreadable: unknown is never "nobody is placed".
   judge(to, placed, roles)
