@@ -603,7 +603,7 @@ class Memory(Base):
         base = os.path.join(h, ".claude", "projects")
         ds = sorted(ops.memory_dirs(h), key=lambda x: x["slug"])
         want = sorted([
-            {"slug": "-home-elsewhere-old-checkout", "memory": os.path.join(base, "-home-elsewhere-old-checkout", "memory"), "files": 1, "working_copy": None},
+            {"slug": "-home-elsewhere-old-checkout", "memory": os.path.join(base, "-home-elsewhere-old-checkout", "memory"), "files": 1, "working_copy": None, "drainable": 0},
             {"slug": slug(dotted), "memory": os.path.join(base, slug(dotted), "memory"), "files": 1, "working_copy": dotted},
             {"slug": slug(wc), "memory": os.path.join(base, slug(wc), "memory"), "files": 1, "working_copy": wc}], key=lambda x: x["slug"])
         self.assertEqual(ds, want)
@@ -629,7 +629,89 @@ class Memory(Base):
         self.assertEqual(ops.memory_dirs(h, projects, elsewhere)[0]["working_copy"], elsewhere, "the checkout the op runs from, wherever it is")
         import shutil
         shutil.rmtree(fabric)
-        self.assertEqual(ops.memory_dirs(h), [{"slug": ops.memory_slug(projects), "memory": d, "files": 1, "working_copy": None}], "no checkout: not guessed")
+        self.assertEqual(ops.memory_dirs(h), [{"slug": ops.memory_slug(projects), "memory": d, "files": 1, "working_copy": None, "drainable": 0}], "no checkout: not guessed")
+
+    def test_memory_dirs_a_no_working_copy_row_counts_its_memories_with_a_roles_class(self):
+        h = self.scratch("mem-strand-")
+        wc = os.path.join(h, "projects", "gzapp")
+        os.makedirs(wc)
+        slug = ops.memory_slug
+        base = os.path.join(h, ".claude", "projects")
+        scratch = os.path.join(base, slug(os.path.join(h, "drain-wc", "2026-12-07", "fabric")), "memory")
+        write(os.path.join(scratch, "lesson.md"), "---\nname: lesson\nmetadata:\n  type: project\n  roles_class: solution\n---\nbody")
+        write(os.path.join(scratch, "private.md"), "---\nname: private\nmetadata:\n  type: user\n---\nbody")
+        write(os.path.join(scratch, "MEMORY.md"), "---\nroles_class: solution\n---\n- index")
+        write(os.path.join(base, slug(wc), "memory", "fact.md"), "---\nname: fact\nroles_class: solution\n---\nx")
+        rows = {r["slug"]: r for r in ops.memory_dirs(h)}
+        stray = rows[slug(os.path.join(h, "drain-wc", "2026-12-07", "fabric"))]
+        self.assertEqual((stray["files"], stray["working_copy"], stray["drainable"]), (2, None, 1))
+        self.assertEqual(rows[slug(wc)], {"slug": slug(wc), "memory": os.path.join(base, slug(wc), "memory"), "files": 1, "working_copy": wc},
+                         "control: a resolved row is unchanged, and is not read for a count")
+        os.makedirs(os.path.join(h, "projects", "a.b"))
+        os.makedirs(os.path.join(h, "projects", "a-b"))
+        write(os.path.join(base, slug(os.path.join(h, "projects", "a.b")), "memory", "x.md"), "---\nname: x\nroles_class: domain\n---\nx")
+        amb = next(r for r in ops.memory_dirs(h) if r.get("ambiguous"))
+        self.assertEqual(amb["drainable"], 1, "an ambiguous row is counted too")
+        m = ops.memory(h, root="/r", run=lambda *a, **k: self.fail("no harvest"), dirs=[stray, amb])
+        self.assertEqual([(b["status"], b["drainable"]) for b in m["bundles"]], [("no-working-copy", 1), ("ambiguous-working-copy", 1)])
+
+    def test_drainable_counts_as_the_harvester_reads_and_never_blocks_or_guesses(self):
+        h = self.scratch("mem-drainable-")
+        d = os.path.join(h, ".claude", "projects", "-scratch-clone", "memory")
+        write(os.path.join(d, "top.md"), "---\nname: a\nroles_class: solution\n---\nx")
+        write(os.path.join(d, "meta.md"), "---\nname: b\nmetadata:\n  roles_class: 'domain'\n---\nx")
+        write(os.path.join(d, "empty.md"), "---\nname: c\nroles_class: \"\"\n---\nx")
+        write(os.path.join(d, "nested.md"), "---\nname: d\nextra:\n  roles_class: solution\n---\nx")
+        write(os.path.join(d, "none.md"), "---\nname: e\n---\nx")
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "top level or under metadata, a non-empty value, as the harvester reads it")
+        os.mkfifo(os.path.join(d, "pipe.md"))
+        import signal
+        signal.alarm(20)   # a regression is an open() that never returns
+        try:
+            self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a FIFO named *.md is skipped, not opened blocking")
+        finally:
+            signal.alarm(0)
+        import socket
+        sock = socket.socket(socket.AF_UNIX)
+        self.addCleanup(sock.close)
+        sock.bind(os.path.join(d, "sock.md"))
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a socket named *.md is no memory, not an unreadable one")
+        os.mkdir(os.path.join(d, "folder.md"))
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a directory named *.md is not a memory, and not an unreadable one")
+        os.symlink(os.path.join(d, "top.md"), os.path.join(d, "link.md"))
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 3, "a link to a regular memory is read as the harvester reads it")
+        os.chmod(os.path.join(d, "top.md"), 0)
+        if os.geteuid() != 0:
+            self.assertIsNone(ops.memory_dirs(h)[0]["drainable"], "a memory that cannot be read makes the count unknown, not smaller")
+            m = ops.memory(h, root="/r", run=lambda *a, **k: self.fail("no harvest"))
+            self.assertEqual(m["bundles"][0]["drainable"], None)
+
+    def test_resolves_to_working_copy_is_the_rule_memory_dirs_applies(self):
+        h = self.scratch("mem-resolves-")
+        # The default fabric checkout is AGENT_FABRIC_ROOT's: the runner's own must not decide the cases below.
+        from unittest import mock
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("AGENT_FABRIC_ROOT", None)
+        projects = os.path.join(h, "projects")
+        for n in ("gzapp", "a.b", "a-b", "agent-fabric"):
+            os.makedirs(os.path.join(projects, n))
+        s = ops.memory_slug
+        self.assertTrue(ops.resolves_to_working_copy(s(os.path.join(projects, "gzapp")), h))
+        self.assertTrue(ops.resolves_to_working_copy(s(projects), h), "the projects root, with the fabric checkout")
+        self.assertFalse(ops.resolves_to_working_copy(s(os.path.join(h, "drain-wc", "d", "p")), h))
+        self.assertFalse(ops.resolves_to_working_copy(s(os.path.join(projects, "a.b")), h), "ambiguous")
+        self.assertFalse(ops.resolves_to_working_copy(s(os.path.join(projects, "gzapp", "sub")), h), "not a direct child")
+        import shutil
+        shutil.rmtree(os.path.join(projects, "agent-fabric"))
+        self.assertFalse(ops.resolves_to_working_copy(s(projects), h, fabric=os.path.join(projects, "agent-fabric")), "the root without a fabric checkout")
+        elsewhere = os.path.join(h, "checkouts", "fabric")
+        os.makedirs(elsewhere)
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": elsewhere}):
+            self.assertTrue(ops.resolves_to_working_copy(s(projects), h), "the default is the checkout the drain files the root under")
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": os.path.join(h, "absent")}):
+            self.assertFalse(ops.resolves_to_working_copy(s(projects), h))
 
     def test_memory_the_projects_roots_store_is_harvested_as_its_own_the_checkouts_as_before(self):
         calls: list[list[str]] = []
@@ -679,7 +761,7 @@ class Memory(Base):
         self.assertEqual(later, ok["_parts"], "the gzip header carries no clock: the same tar is the same bytes")
         self.assertEqual(ok["report"], {"claims": 2, "oldest_drainable_ms": 1700000000000, "drainable": 1, "counts": {"in_scope": 3, "total": 3}, "needs_rendering": ["ka-note"], "skipped_no_roles_class": ["private"]})
         self.assertNotIn("memory_dir", ok["report"], "only the whitelisted report keys travel")
-        self.assertEqual(stray, {"slug": "s-stray", "files": 1, "status": "no-working-copy"})
+        self.assertEqual(stray, {"slug": "s-stray", "files": 1, "status": "no-working-copy"}, "a row with no count gives none")
         self.assertEqual(broken["status"], "harvest-failed")
         self.assertIn("refusing rather than guessing", broken["error"])
         self.assertEqual(len(calls), 2, "one run per harvestable directory, none for the stray")

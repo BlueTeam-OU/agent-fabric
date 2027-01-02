@@ -25,7 +25,10 @@ CONTRACT.
             2. <that directory>/report.json: per store (an account's memory directory) the drainable count, the age in
                days of its oldest undrained memory and whether that is over the bound (harvest_memory.DRAIN_BOUND_DAYS).
                An account that did not answer, a store whose harvest failed and a report with no age are "unknown":
-               status "unknown", never 0 and never over_bound false.
+               status "unknown", never 0 and never over_bound false. A store no working copy owns (no-working-copy,
+               ambiguous-working-copy) that holds memories with a roles_class is "stranded": its count is in the
+               totals and the job's title, its age is unknown (over_bound null) and nothing resolves it by remote or
+               path; with none it stays "unknown".
             3. One job on this login's own list (fabric-jobs, topic drain-due): "drain <date>: N claims in M stores,
                oldest D d (bound 14)", priority high when any store is over the bound, normal otherwise. A job of that
                topic that is still queued, active, paused or blocked is updated in place (title; priority only while it
@@ -113,6 +116,9 @@ def utc_date(now_ms: int) -> str:
     return datetime.datetime.fromtimestamp(now_ms / 1000, datetime.UTC).strftime("%Y-%m-%d")
 
 
+STRANDED_STATUSES = ("no-working-copy", "ambiguous-working-copy")
+
+
 def _count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
@@ -124,6 +130,11 @@ def store_of(row: dict, bundle: dict, now_ms: int) -> dict:
     out: dict[str, Any] = {"account": login, "store": slug + (":projects-root" if bundle.get("projects_root") else ""),
                            "drainable": None, "oldest_age_days": None, "over_bound": None, "status": "unknown"}
     status = bundle.get("status")
+    if status in STRANDED_STATUSES and _count(bundle.get("drainable")):
+        # No working copy owns this directory, so the harvester never ran on it: the count is the daemon's own read of
+        # the front matter and there is no age. Work that waits, whose owner is unknown: neither unknown nor ok.
+        out.update(drainable=bundle["drainable"], status="stranded", why=f"bundle {status}: memories with a roles_class in a directory no working copy owns")
+        return out
     if status != "ok":
         out["why"] = f"bundle {status}"
         return out
@@ -178,7 +189,8 @@ def summarize(stores: list[dict]) -> dict:
     return {"claims": sum(s["drainable"] for s in counted), "stores": len(counted),
             "oldest_age_days": max(ages) if ages else None,
             "over_bound": sum(1 for s in stores if s["over_bound"]),
-            "unknown": sum(1 for s in stores if s["status"] == "unknown")}
+            "unknown": sum(1 for s in stores if s["status"] == "unknown"),
+            "stranded": sum(1 for s in stores if s["status"] == "stranded")}
 
 
 def build_report(rows: list[dict], now_ms: int) -> dict:
@@ -191,6 +203,7 @@ def title_of(report: dict) -> str:
     t = report["totals"]
     age = "?" if t["oldest_age_days"] is None else f"{t['oldest_age_days']:.1f}"
     return (f"drain {report['date']}: {t['claims']} claims in {t['stores']} stores, oldest {age} d (bound {report['bound_days']})"
+            + (f", {t['stranded']} stranded (no working copy owns them)" if t["stranded"] else "")
             + (f", {t['unknown']} unknown" if t["unknown"] else ""))
 
 
