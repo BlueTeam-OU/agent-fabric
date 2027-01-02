@@ -97,6 +97,9 @@ jobs:
       - name: the host contract, from the profile's own package map
         run: |
           set -e
+          # The floating tag lags AlmaLinux's errata until it is republished;
+          # fabric-h2 and the gzapp VMs run them, so the leg takes them first.
+          dnf upgrade -y --refresh --setopt=install_weak_deps=False
           $INSTALL bash git ca-certificates   # enough to check out and read the map
           dnf install -y epel-release
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
