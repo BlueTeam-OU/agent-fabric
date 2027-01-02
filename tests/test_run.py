@@ -244,8 +244,56 @@ def main() -> int:
         for args in (["bogus"], ["all", "extra"], ["--static"]):
             r = run(base, *args)
             check(f"{args}: exit 2, said on stderr, nothing run and no directory made",
-                  r.returncode == 2 and "no section" in r.stderr and "(all, static, python, bash)" in r.stderr
+                  r.returncode == 2 and "no section" in r.stderr and "(all, static, python, bash, live)" in r.stderr
                   and "RAN-A" not in r.stdout and not runs_left(base), (r.returncode, r.stderr, r.stdout))
+
+        print("the live section: the files that read the operator, selected by syntax")
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("run_under_test", os.path.join(TESTS, "run.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        reads = mod.reads_the_operator
+        for label, src in (("live(p)", "x = live(p)\n"), ("live_json(p)", "import json\nx = live_json(p)\n"),
+                           ("live_glob(d, 'x')", "x = live_glob(d, 'x')\n"),
+                           ("instance_fixtures.OPERATOR", "import instance_fixtures\nx = instance_fixtures.OPERATOR\n"),
+                           ("instance_fixtures.live_json(p)", "import instance_fixtures\ninstance_fixtures.live_json(p)\n"),
+                           ("from instance_fixtures import OPERATOR, live", "from instance_fixtures import OPERATOR, live\n"),
+                           ("a reader inside a function", "def f():\n    return live_json(1)\n")):
+            check(f"selected: {label}", reads(src) is True, src)
+        for label, src in (("alive(p)", "alive(p)\n"), ("self.live(p)", "self.live(p)\n"),
+                           ("a comment", "# live(p) and instance_fixtures.OPERATOR\nx = 1\n"),
+                           ("a string", "x = 'live(p) instance_fixtures.OPERATOR'\n"),
+                           ("other names of instance_fixtures", "from instance_fixtures import FIXTURE_ID, tree\n"
+                            "import instance_fixtures\ninstance_fixtures.tree()\n")):
+            check(f"not selected: {label}", reads(src) is False, src)
+        check("selected: source that does not parse, so it runs and goes red", reads("def (:\n") is True)
+        real = mod.live_suites(ROOT)
+        check("the real tree: operator_data and adr are read in, this file is not",
+              "tests/test_operator_data.py" in real and "tests/test_adr.py" in real and "tests/test_run.py" not in real
+              and real == sorted(real), real)
+        base = fresh(files={"tests/test_plain.py": suite("print('RAN-PLAIN')\n")})
+        r = run(base, "live")
+        check("an empty selection is a failure, never a pass: exit 1, the broken-selection line, nothing run",
+              r.returncode == 1 and "tests/run.py: live: no engine test reads the operator" in r.stdout
+              and "the selection is broken" in r.stdout and "RAN-PLAIN" not in r.stdout and "1 suite(s) FAILED" in r.stdout,
+              (r.returncode, r.stdout, r.stderr))
+        base = fresh(files={"tests/test_reads.py": suite("print('RAN-READS')\nif 0:\n    from instance_fixtures import OPERATOR\n"),
+                            "tests/test_plain.py": suite("print('RAN-PLAIN')\n")})
+        r = run(base, "live", AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE="1")
+        check("with the checks-elsewhere variable set: exit 1, its line, nothing run",
+              r.returncode == 1 and "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE is set" in r.stdout and "skip" in r.stdout
+              and "RAN-READS" not in r.stdout and "RAN-PLAIN" not in r.stdout, (r.returncode, r.stdout, r.stderr))
+        r = run(base, "live")
+        check("a selection runs only the files that read, says how many, and adds no lint or routing check",
+              r.returncode == 0 and "tests/run.py: live: 1 test file(s) read the operator's data" in r.stdout
+              and "== tests/test_reads.py" in r.stdout and "RAN-READS" in r.stdout and "RAN-PLAIN" not in r.stdout
+              and "== corpus lint" not in r.stdout and r.stdout.rstrip().endswith("all suites passed"),
+              (r.returncode, r.stdout, r.stderr))
+        r = subprocess.run([sys.executable, "-I", "-c", "import sys\nsys.path[:0] = sys.argv[1:]\nimport run\nimport roots\n"
+                            "print(run.CHECKS_ELSEWHERE_VARIABLE == roots.ENV_CHECKS_ELSEWHERE, 'live' in run.SECTIONS)",
+                            TESTS, os.path.join(ROOT, "tools", "fabric")], capture_output=True, text=True, timeout=60)
+        check("run.py's CHECKS_ELSEWHERE_VARIABLE is roots.py's own, and live is a section",
+              r.stdout.split() == ["True", "True"], (r.stdout, r.stderr))
 
         print("the python section: the suites' count, the lint and the routing check")
         base = fresh(files={"tests/test_ok.py": suite("print('fine')\n"),

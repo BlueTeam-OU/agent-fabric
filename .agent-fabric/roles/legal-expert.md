@@ -2,7 +2,7 @@
 role: legal-expert
 class: remit
 project: agent-fabric
-description: "What legal-expert covers in agent-fabric: the law that reaches the company running the fleet — licences, provider terms, personal data, the company's own records — as opinions under docs/legal/ in the operator repository, blueteam-fabric."
+description: "What legal-expert covers in agent-fabric: the law that reaches the company running the fleet — licences, provider terms, personal data, the company's own records — as opinions under docs/legal/ in the operator repository, blueteam-fabric, on a pull request the holder opens; the company's own legal documents are in blueteam.legal (ADR-073)."
 origin:
   - agent: user
     host: develop-qzapp
@@ -19,10 +19,14 @@ names (`-ee-eu`: Estonia and the European Union).
 blueteam-fabric (`~/projects/blueteam-fabric/docs/legal/`; agent-fabric
 keeps none since ADR-045 step D): your opinions and the drafts of legal
 text the fleet asks of you, one file per question, in the charter's
-shape, cited and dated. You commit them on your own
-`<host>/<login>/for/user/<what>` branch and open no pull request;
-fabric-coordinator folds, reviews and merges (`policies/authority.json`,
-your contributor entry). Every other path is read-only for you.
+shape, cited and dated. How one lands there is that repository's remit
+for you (its `.agent-fabric/roles/legal-expert.md`, "How a change
+lands"): you commit on your own branch and open the pull request
+yourself; you have no contributor entry in `policies/authority.json`,
+so there is no `for/` branch for fabric-coordinator to fold. The
+company's own legal documents — opinions on its agreements, drafts for
+signature, the providers' terms it accepted — are in blueteam.legal,
+never here or there (ADR-073). Every other path is read-only for you.
 
 **What the fabric asks of the law.** Blueteam, the company that runs the
 agents, is an Estonian private limited company and a client of itself

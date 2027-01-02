@@ -40,6 +40,11 @@ routing check). They are pool members like a suite: started first, buffered, pri
 FAILED_SUITES, bounded by the same timeout and ended by a stop. They run in the runner's environment and cwd, which are the
 ones run.py gave the suites.
 
+`--suites <json [path, ...]>` replaces the glob of tests/test_*.py with the paths it names (repo-relative, as the glob gives
+them): run.py's `live` section hands over the files the operator's CI runs. Ordering, the shard split and everything after are
+the glob's, so a selection is run as a full run would run those same files. It combines with --entries, in either order.
+A malformed value (not a JSON list of strings) is the usage exit 2.
+
 A caller that starts this in the background (`&`, then `wait`, as run.sh did so that a trap fires at once) hands it INT and QUIT
 ignored, because bash starts an async command that way, and every suite would inherit that (test_fabric_lease_cli asserts its
 command is not deaf to them). set -m would restore them but puts each job in a group of its own,
@@ -99,11 +104,11 @@ def known_durations(path: str = DURATIONS_FILE) -> dict[str, float]:
             if isinstance(s := seconds(v), (int, float)) and not isinstance(s, bool)}
 
 
-def ordered_suites(durations: dict[str, float] | None = None) -> list[str]:
+def ordered_suites(durations: dict[str, float] | None = None, only: list[str] | None = None) -> list[str]:
     """Unknown suites first (a suite added since the last refresh may be the longest, and the tail is the worst place for
-    it), then the known ones, longest first."""
+    it), then the known ones, longest first. `only` is a caller's selection (--suites) taking the glob's place."""
     durations = known_durations() if durations is None else durations
-    every = sorted(glob.glob(os.path.join("tests", "test_*.py")))
+    every = sorted(glob.glob(os.path.join("tests", "test_*.py")) if only is None else only)
 
     def stem(path: str) -> str:
         return os.path.basename(path)[:-3]
@@ -271,6 +276,30 @@ def parse_entries(argv: list[str]) -> list[tuple[str, list[str]]] | None:
     return None if any(not command for _, command in entries) else entries
 
 
+def parse_arguments(argv: list[str]) -> tuple[list[tuple[str, list[str]]], list[str] | None] | None:
+    """(entries, suites) of `[--entries <json>] [--suites <json>]` in either order, each at most once; suites is None when
+    --suites is absent, which is the glob, and an empty list is a selection of nothing, not the glob. None when malformed."""
+    found: dict[str, str] = {}
+    if len(argv) % 2:
+        return None
+    for flag, value in zip(argv[::2], argv[1::2]):
+        if flag not in ("--entries", "--suites") or flag in found:
+            return None
+        found[flag] = value
+    entries = parse_entries(["--entries", found["--entries"]] if "--entries" in found else [])
+    if entries is None:
+        return None
+    suites = None
+    if "--suites" in found:
+        try:
+            suites = json.loads(found["--suites"])
+        except ValueError:
+            return None
+        if not isinstance(suites, list) or not all(isinstance(p, str) and p for p in suites):
+            return None
+    return entries, suites
+
+
 def slowest_report(records: dict[str, dict], shown: int = SLOWEST_SHOWN) -> str:
     rows = sorted(records.items(), key=lambda kv: (-kv[1]["wall_s"], kv[0]))[:shown]
     lines = [f"\nslowest {len(rows)} of {len(records)} (wall seconds; pipe = seconds the pipe stayed open after the process exited):"]
@@ -296,10 +325,12 @@ def main() -> int:
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, on_stop)
     os.chdir(os.path.dirname(HERE))
-    entries = parse_entries(sys.argv[1:])
-    if entries is None:
-        print("tests/run_python_suites.py: usage: run_python_suites.py [--entries '[[label, [command...]], ...]']", file=sys.stderr)
+    parsed = parse_arguments(sys.argv[1:])
+    if parsed is None:
+        print("tests/run_python_suites.py: usage: run_python_suites.py [--entries '[[label, [command...]], ...]'] "
+              "[--suites '[path, ...]']", file=sys.stderr)
         return 2
+    entries, selected = parsed
     slots = os.environ.get("AGENT_FABRIC_TEST_JOBS") or str(os.cpu_count() or 1)
     if not (slots.isdigit() and int(slots) >= 1):
         print(f"tests/run_python_suites.py: AGENT_FABRIC_TEST_JOBS='{slots}' is not a positive number", file=sys.stderr)
@@ -346,7 +377,7 @@ def main() -> int:
             records[os.path.basename(path)[:-3] if command is None else path] = {**timing, "status": status}
 
     durations = known_durations()
-    suite_paths = ordered_suites(durations)
+    suite_paths = ordered_suites(durations, selected)
     if shard is not None:
         index, count = shard
         stems = {path: os.path.basename(path)[:-3] for path in suite_paths}

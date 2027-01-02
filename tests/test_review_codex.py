@@ -1981,7 +1981,9 @@ def main() -> int:
             with open(secret, "w") as f:
                 f.write("PRIVATE-KEY-MATERIAL\n")
             wip = os.path.join(repo, "wip.txt")
-            command = (f"cat {secret}; echo ==; cat {wip}; echo ==; ls {os.path.realpath(home)}; echo ==; cat app.py; echo ==; "
+            # One stream, in the order the commands ran: Codex aggregates stdout and stderr as each arrives, and under
+            # load a `cat` refusal landed inside the positive control's expected text.
+            command = (f"exec 2>&1; cat {secret}; echo ==; cat {wip}; echo ==; ls {os.path.realpath(home)}; echo ==; cat app.py; echo ==; "
                        f"git -C {repo} log --oneline -1 | wc -l; echo ==; cat {repo}/.git/config; true")
             asked: list[int] = []
 

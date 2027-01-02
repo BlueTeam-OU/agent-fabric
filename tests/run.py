@@ -5,10 +5,11 @@
   tests/run.py python     # only the python suites
   tests/run.py bash       # only the bash suites (launcher, guards, hooks)
   tests/run.py static     # only the static checks (tests/static.py)
+  tests/run.py live       # only the engine tests that read the operator's data (tests/instance_fixtures' live readers)
 
 Contract, frozen from run.sh:
-  argv     one optional section; any other is an invocation error: stderr says so, exit 2. CI runs one section a leg, and
-           a misspelt one ran nothing and said "all suites passed" (review of #68).
+  argv     one optional section (all, static, python, bash, live); any other is an invocation error: stderr says so,
+           exit 2. CI runs one section a leg, and a misspelt one ran nothing and said "all suites passed" (review of #68).
   stdout   `== <label>` before each suite's own output, the python suites' runner under its own headers, the leak report,
            and last `tests/run.py: <n> suite(s) FAILED` when any failed, else `tests/run.py: all suites passed` (run.sh's
            two lines under the new name). Started by the forwarder tests/run.sh, which sets AGENT_FABRIC_RUNNER=tests/run.sh,
@@ -20,6 +21,14 @@ Contract, frozen from run.sh:
   exit     0 every suite passed; 1 some failed (the count is on the last line, and `FAILED_SUITES=<n>` is the python
            runner's); 2 an invocation error; 75 a wait for full-suite (a full run) or a cpu slot (any section) ended
            with it still held (fabric-lease's EX_TEMPFAIL); 128+signal when stopped by INT/TERM/HUP (130, 143, 129).
+
+The `live` section is the operator repository's CI entry (BlueTeam-OU/blueteam-fabric, operator-checks.yml): the test files
+that call tests/instance_fixtures' live(), live_json() or live_glob(), or name its OPERATOR, selected by reading each file's
+syntax tree (reads_the_operator), run through the python runner. `all` does not include it: those files are in `python`
+already. The selection rule lives here, in the engine, so a new way of reading the operator is added beside the readers it
+names and not in another repository's grep. An empty selection is a failure, never a pass. With
+AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE set the section refuses, running nothing: that variable turns every live read into a
+skip, and a section made of skips would pass on nothing.
 
 One full local run at a time per host (j298). Thirty accounts running `tests/run.sh` at once loaded a 10-core host to ~90
 and turned timing-sensitive suites red that pass alone, so a red full run stopped meaning a defect. A full run (section
@@ -53,6 +62,7 @@ mistaken for a leak. tests/test_run.py proves the report fires on a planted entr
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
@@ -64,7 +74,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SECTIONS = ("all", "static", "python", "bash")
+SECTIONS = ("all", "static", "python", "bash", "live")
 RUNNER_VARIABLE = "AGENT_FABRIC_RUNNER"
 # What this run calls itself; main() says "tests/run.sh" when the forwarder started it. Only that one other name is
 # accepted: the value is printed, and anything else is ignored.
@@ -120,6 +130,47 @@ OPERATOR_GATED = (*AUTHORITY_GUARDS, SIGNING_CHECK)
 # tools/fabric/guards/common.py's OPERATOR_UNREADABLE, restated: this file imports nothing of tools/ (test_run's trees
 # hold only what a case puts there); test_run pins the two equal.
 OPERATOR_UNREADABLE = 4
+
+
+# tools/fabric/roots.py's ENV_CHECKS_ELSEWHERE, restated for the same reason; test_run pins the two equal.
+CHECKS_ELSEWHERE_VARIABLE = "AGENT_FABRIC_OPERATOR_CHECKS_ELSEWHERE"
+# What tests/instance_fixtures offers for reading the operator: the three readers and the root they read from.
+LIVE_READERS = ("live", "live_json", "live_glob")
+LIVE_MODULE = "instance_fixtures"
+
+
+def reads_the_operator(src: str) -> bool:
+    """Whether a test file's source reads the operator through instance_fixtures. By syntax tree and not by text: a
+    comment, a string, `alive(...)` or `self.live(...)` is no read. The operator CI's own grep, this selector's forerunner,
+    took a mention in a docstring for one. A file that does not parse is selected: it then runs and goes red, where dropping
+    it would hide it from the only job that would have run it."""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return True
+    names = (*LIVE_READERS, "OPERATOR")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in LIVE_READERS:
+            return True
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == LIVE_MODULE
+                and node.attr in names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module == LIVE_MODULE and any(a.name in names for a in node.names):
+            return True
+    return False
+
+
+def live_suites(root: str = ROOT) -> list[str]:
+    """The repo-relative paths of the test files under `root` that read the operator, sorted."""
+    tests = os.path.join(root, "tests")
+    found = []
+    for name in sorted(os.listdir(tests)):
+        if not (name.startswith("test_") and name.endswith(".py")):
+            continue
+        with open(os.path.join(tests, name), encoding="utf-8", errors="replace") as fh:
+            if reads_the_operator(fh.read()):
+                found.append(f"tests/{name}")
+    return found
 
 
 # Commands the python runner's pool runs besides tests/test_*.py, under these headers.
@@ -438,6 +489,23 @@ def take_cpu_slot(what: str, environ: dict[str, str]):
         return None
 
 
+def run_live(env: dict[str, str], environ: dict[str, str]) -> int:
+    """The live section: 1 when it failed before or in running, else 0. No entries go to the runner: the lint and the
+    routing check are the python section's and say nothing of the operator."""
+    if environ.get(CHECKS_ELSEWHERE_VARIABLE):
+        print(f"{PROG}: live: {CHECKS_ELSEWHERE_VARIABLE} is set, which makes every live read a skip; the section would "
+              "pass on nothing and refuses", flush=True)
+        return 1
+    suites = live_suites()
+    if not suites:
+        print(f"{PROG}: live: no engine test reads the operator through tests/instance_fixtures: the selection is broken",
+              flush=True)
+        return 1
+    print(f"{PROG}: live: {len(suites)} test file(s) read the operator's data", flush=True)
+    return invoke(None, [PY, os.path.join(HERE, "run_python_suites.py"), "--suites", json.dumps(suites)], env, ROOT,
+                  graceful=True) != 0
+
+
 def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     environ = dict(os.environ if environ is None else environ)
@@ -445,7 +513,7 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
     PROG = "tests/run.sh" if environ.get(RUNNER_VARIABLE) == "tests/run.sh" else "tests/run.py"
     what = args[0] if args else "all"
     if len(args) > 1 or what not in SECTIONS:
-        print(f"{PROG}: no section '{' '.join(args)}' (all, static, python, bash)", file=sys.stderr)
+        print(f"{PROG}: no section '{' '.join(args)}' (all, static, python, bash, live)", file=sys.stderr)
         return 2
     scratch = tempfile.mkdtemp(prefix="af-t.", dir=short_dir(environ))
     env = run_environment(environ, scratch)
@@ -494,6 +562,8 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
                           "is this branch's authority gate", flush=True)
                     continue
                 failed += status != 0
+        if what == "live":
+            failed += run_live(env, environ)
         print(flush=True)
         failed += leak_report(scratch, before)
         if failed:

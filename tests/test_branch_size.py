@@ -217,6 +217,9 @@ def hook_cases() -> list[tuple[str, bool]]:
         json.dump({"commits": {"advice_over": 2, "refuse_over": 3}}, f)
     real = branch_size.fleet
     branch_size.fleet = lambda path=None: real(fleet)
+    # The operator tree the fleet's rung reads from is there: no-clone is operator_cases'.
+    real_missing = branch_size.operator_missing
+    branch_size.operator_missing = lambda environ=None: None
     try:
         r = repo()
         git(r, "update-ref", "refs/remotes/origin/main", "main")
@@ -302,6 +305,76 @@ def hook_cases() -> list[tuple[str, bool]]:
             os.chdir(here)
     finally:
         branch_size.fleet = real
+        branch_size.operator_missing = real_missing
+    return out
+
+
+def operator_cases() -> list[tuple[str, bool]]:
+    """No operator tree under the fleet's rung: the hook refuses a work commit naming what is missing, and makes a fix
+    (#890 F1, j1489); a clone without arming.json keeps the built-in default, and an account copy of the repository's
+    own policy needs no clone. Mutation: hook() without its operator_missing refusal passes the first case."""
+    sys.path.insert(0, ROOT)
+    import roots
+    from tests.instance_fixtures import login_home_at
+    out = []
+    state = scratch("branch-size-op-")
+    home = os.path.join(state, "home")
+    os.makedirs(home)
+    r = repo()
+    git(r, "update-ref", "refs/remotes/origin/main", "main")
+    msg = os.path.join(state, "msg")
+    saved = {k: os.environ.get(k) for k in (roots.ENV_OPERATOR, "AGENT_FABRIC_STATE_DIR")}
+    os.environ.pop(roots.ENV_OPERATOR, None)
+    os.environ["AGENT_FABRIC_STATE_DIR"] = os.path.join(state, "state")
+
+    def judge(text: str) -> tuple[int, list[str]]:
+        with open(msg, "w") as f:
+            f.write(text)
+        return branch_size.hook(msg, False, cwd=r)
+
+    try:
+        with login_home_at(roots, home):
+            clone = roots.operator_root()
+            rc, lines = judge("a\n\nKind: work\n")
+            out.append(("no clone: a work commit is refused, the clone named",
+                        rc == 1 and f"no operator clone at {clone} (ADR-045)" in "".join(lines[:1]), lines))
+            rc, lines = judge("b\n\nAnswers: F1\nKind: review-fix\n")
+            out.append(("no clone: a review fix is made, the clone said", rc == 0 and "no operator clone" in "".join(lines[:1]), lines))
+            out.append(("no clone: thresholds() says the default it fell to, never refuses",
+                        f"no operator clone at {clone}" in branch_size.thresholds(None)[2]))
+            os.environ[roots.ENV_OPERATOR] = os.path.join(state, "nowhere")
+            rc, lines = judge("a\n\nKind: work\n")
+            out.append(("a named operator that is not a directory: refused, the name said",
+                        rc == 1 and "which is not a directory" in "".join(lines[:1]), lines))
+            os.environ.pop(roots.ENV_OPERATOR)
+            os.makedirs(clone)
+            rc, lines = judge("a\n\nKind: work\n")
+            out.append(("the control: a clone without arming.json keeps the built-in default", (rc, lines) == (0, []), lines))
+            os.rmdir(clone)
+            git(r, "remote", "add", "origin", "https://github.com/o/r.git")
+            path = branch_size.cache_path("o/r")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w") as f:
+                json.dump({"repository": "o/r", "read_at": "2027-01-01T00:00:00Z", "advice_over": 5, "refuse_over": 7}, f)
+            out.append(("no clone, but the account's copy of the repository's own: admitted",
+                        judge("a\n\nKind: work\n") == (0, [])))
+        saved_home = roots.login_home
+        def no_home():
+            raise ValueError("this login has no home directory in the password database")
+        roots.login_home = no_home
+        try:
+            git(r, "remote", "remove", "origin")  # takes refs/remotes/origin/* with it: the base put back
+            git(r, "update-ref", "refs/remotes/origin/main", "main")
+            rc, lines = judge("a\n\nKind: work\n")
+            out.append(("no clone can be named: refused, said so", rc == 1 and "can be named" in "".join(lines[:1]), lines))
+        finally:
+            roots.login_home = saved_home
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     return out
 
 
@@ -372,7 +445,7 @@ def split_cases() -> list[tuple[str, bool]]:
 
 
 def main() -> int:
-    results = cases() + split_cases()
+    results = cases() + operator_cases() + split_cases()
     fails = sum(not ok for _, ok, *_ in results)
     for label, ok, *why in results:
         print(f"  {'ok  ' if ok else 'FAIL'} {label}" + (f": {why[0]}" if why and not ok else ""))

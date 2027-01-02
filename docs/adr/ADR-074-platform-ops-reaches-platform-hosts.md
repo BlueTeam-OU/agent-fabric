@@ -47,9 +47,10 @@ A new role, `platform-ops`, operates a project's platform: the virtual
 machines its services run on, entered through each one's operating
 account, and the hypervisor layer that carries them, kept apart from
 them. Its first holder is `platform-ops-gzapp`, placed on fabric-h2,
-reaching `op` on `gzapp-staging-h3` and `gzapp-production-h4`. Those two
-are reached hosts, not placements: nothing of the fabric is installed on
-them.
+reaching the operating account `gzops` on `gzapp-staging-h3` and
+`gzapp-production-h4`; `op` on each is the owner's own administrative
+login, not the operating account. Those two are reached hosts, not
+placements: nothing of the fabric is installed on them.
 
 The holder makes one ssh key per platform host in its own account. A key
 rests only as gzapp's ADR-044 §5 rule 13 says, and is used from a key
@@ -266,7 +267,8 @@ as the owner's exception.
   hold the same first (rule 5), but for devex-tooling's copy on
   develop-qzapp, the exception rule 7 names.
 - An unlocked production key on fabric-h2 is a shell on production's
-  `op` for whoever runs as that login while it is loaded, and an
+  `gzops`, and whatever its sudo grants, for whoever runs as that login
+  while it is loaded, and an
   unlocked hypervisor credential is every act its permissions on the
   node allow, every guest's included, for the same people (rule 4).
   devex-tooling's copy of the token moves out of its store once its host
@@ -298,14 +300,17 @@ whose read is in the history note and reaches the operator's live
 checks before the next key or credential is unlocked there (rule 5).
 `platform-ops-gzapp` holds its copy of the token, handed over from
 devex-tooling's, as rule 3 kept it before its file-per-secret clause
-(A 2026-12-31).
+(A 2026-12-31). Both platform VMs run AlmaLinux 10.2, and on staging
+`gzops` holds one key line restricted to the agents' host, both read
+by the holder on that host.
 
 Not built: the file-per-secret custody and the keyring hold of rule 3
 (A 2026-12-31); until they are, both volumes' operating slot is the one
 gzapp's ADR-044 §5 rule 13 names as its gap, the token stays held as
 said above, and nothing is loaded into
 a keyring before the coordinator's reply to the holder's read-back.
-Neither platform VM has an operating system, and
+Production's release and operating account are the owner's statement
+until the holder's key is first used there, and
 devex-tooling's copy of the token is still in its store and loaded in
 its sessions. develop-qzapp, the host it is placed on, fails rule 5's swap and
 core-dump conditions, its hibernation unread, and the owner chose not to change that host now; the copy
@@ -331,3 +336,4 @@ The body above reads current; each change's full note is in [history/ADR-074-ame
 | 2026-12-14 | a platform host's keys are pinned from a read on the host | §5 rule 2: the keys are pinned in the holder's own `~/.ssh/known_hosts.platform` from a read on the host, never a keyscan or a first connection; ssh names that file with `GlobalKnownHostsFile none`, `StrictHostKeyChecking yes` and `UpdateHostKeys no`; a changed key is refused and re-pinned only from a new read |
 | 2026-12-30 | one unscopable account, its token held twice | header, §2, §4, §5 rules 4, 5, 7, §6, §8: no narrower user, token or pool is to be had, so the account reaches every guest and rule 7 with the fence of rules 4 and 5 is what holds; the token has two holders, `platform-ops-<project>` and devex-tooling, each copy under rule 3 custody, not rotated; a memory snapshot or suspend of the agents' host is named as open; devex-tooling's copy stays in its store, outside the fence, until its host passes rule 5, an exception the rule names; every other credential of the account stays bound; the first-launch read-back clause, spent, is gone |
 | 2026-12-31 | a secret that is no ssh key rests in its own file and is held opened in the kernel keyring | header, §2, §3, §4, §5 rules 3, 4, 5, 7, §6, §8: the volume key and the hypervisor credential rest each in a file under its fence's passphrase, distinct from every other the owner holds; the owner types it at the holder's terminal only, never through a session; what is held is the opened secret in one `user` keyring entry with the word's timeout (staging's, none: until revoked or a restart), never the passphrase but while a new file is written; removal revokes; the production volume key is behind the fence; a held secret is readable by the login, and expiry takes back no read; rule 5 adds hibernation and a keyring read-back by serial, description and expiry |
+| 2027-01-02 | the gzapp VMs' operating account is `gzops` | §2, §6, §8: the operating account on both platform VMs is `gzops`, not `op`, which is the owner's own administrative login on each; a production key is a shell on `gzops` and its sudo; §8's "no operating system" is gone: both run AlmaLinux 10.2, staging's read on the host, production's the owner's statement until the holder's key is used there; no rule changes |

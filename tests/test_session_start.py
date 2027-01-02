@@ -1477,8 +1477,13 @@ def test_the_jobs_line_says_the_branch_size(tmp: str) -> None:
     os.makedirs(os.path.dirname(cache))
     with open(cache, "w", encoding="utf-8") as fh:
         json.dump({"repository": "o/r", "read_at": "2026-11-24T00:00:00+00:00", "advice_over": 2, "refuse_over": 3}, fh)
-    old = {k: os.environ.get(k) for k in ("AGENT_FABRIC_STATE_DIR",)}
+    old = {k: os.environ.get(k) for k in ("AGENT_FABRIC_STATE_DIR", "AGENT_FABRIC_OPERATOR")}
     os.environ["AGENT_FABRIC_STATE_DIR"] = state
+    # An operator tree of its own, holding no arming.json: the fleet rung is then what answers once the copy is gone,
+    # wherever this runs; with none named, the login's home is looked in, and a CI runner has no clone there (j1489).
+    operator = os.path.join(tmp, "operator")
+    os.makedirs(operator)
+    os.environ["AGENT_FABRIC_OPERATOR"] = operator
     try:
         assert hook.branch_clause(wc) == "", "the default branch has no clause"
         g(wc, "checkout", "-q", "-b", "feature")

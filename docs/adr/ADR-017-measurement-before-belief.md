@@ -7,7 +7,7 @@
 **Scope:** docs/live-checks/; tools/fabric/adr.py (the Evidence field); tools/fabric/lint.py (`harness_source_findings`, `doc_path_findings`); runtime/openrouter/launch (`--print`); tools/fabric/launch_prompt.py (`MAX_CHARS`); tests/test_launch_prompt.py; identities/roles/fabric-coordinator/brief.md; identities/prompt/team.md and identities/prompt/memory.md (verifying before asserting)
 **Pillar:** P2
 **Class:** engine
-**Evidence:** docs/live-checks/2026-09-15-append-system-prompt.md, docs/live-checks/2026-09-23-opus-5-5.md
+**Evidence:** docs/live-checks/2026-09-15-append-system-prompt.md, docs/live-checks/2026-09-23-opus-5-5.md, docs/live-checks/2026-12-15-new-agent-batched-calls-663.md
 
 ## 1. Context and Problem
 
@@ -102,6 +102,13 @@ role to the author of the change.
    that shows the measurement was live, and what was not verified
    (`identities/prompt/team.md`); a claim about a repository is made from
    the fetched remote ref (`identities/prompt/memory.md`).
+8. A read-back moves nothing it reads (A 2027-01-02).
+   `runtime/openrouter/launch --print` fetches, judges and refuses as a launch does, and says on
+   stderr, as a `launch:` line, what a launch would move; it fast-forwards
+   no checkout (the engine, the operator's, the working copy), re-executes
+   nothing, and leaves the `launch-prompt.md` a live session was stamped
+   with as it was. A read-back run as another account (new-agent's step
+   10) may run under that account's live session.
 
 ## 6. Consequences
 
@@ -149,3 +156,11 @@ read-back.
   `.agent-fabric/memory/fabric-coordinator/workflow/guard-must-catch-the-shape-it-replaced.md`.
 - ADR-000 (P2), ADR-001 (§5 rule 8), ADR-005 (a model after a read-back),
   ADR-008 (harness behaviour).
+
+## Amendments
+
+The body above reads current; each change's full note is in [history/ADR-017-amendments.md](history/ADR-017-amendments.md).
+
+| Date | Amendment | Effect |
+|---|---|---|
+| 2027-01-02 | A read-back moves nothing it reads | §5 rule 8: `launch --print` fetches, judges and refuses as a launch does and says what a launch would move, but fast-forwards no checkout, re-executes nothing and leaves a live session's `launch-prompt.md` as it was |

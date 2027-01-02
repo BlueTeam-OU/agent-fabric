@@ -545,8 +545,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   renders every role under `MAX_CHARS` (§5 rule 5).
 - A guard is proved on the shapes its fix removed; a finding says how it
   was verified (§5 rules 6–7). Mostly practice, not mechanised (§6).
+- A 2027-01-02 — `launch --print` fetches, judges and refuses as a
+  launch does, but fast-forwards no checkout, re-executes nothing and
+  leaves a live session's `launch-prompt.md`; new-agent's step 10 may
+  run under a live session (rule 8).
 - Keywords: live check, read-back, measurement, evidence, control,
-  launch --print, MAX_CHARS, prompt ceiling, verify, guard.
+  launch --print, MAX_CHARS, prompt ceiling, verify, guard, dry run,
+  step 10.
 
 ### ADR-018 — Authority: one writer role per surface; a guard is hook + CI + suite; the read-only fence (Accepted)
 
@@ -1395,6 +1400,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-30 — rule 8: each distribution first moves engine-ref forward to a commit on the engine's origin/main, by a one-file operator PR under the class engine-pin (no owner word, review kept), judged by the operator's CI before the merge; rollback is a revert; a pin off origin/main holds the engine.
 - A 2026-12-31 — rule 8: the pin is read from the operator checkout's origin/main as last fetched, on any branch, never its HEAD; a local branch, an unpushed commit or the working tree is no pin; commits but no origin/main is refused.
 - A 2026-12-31 — rule 1's transition ends: engine_root() is the code's own checkout and reads no AGENT_FABRIC_ROOT, nor does identity.py; an engine fixture is a copy of the code or an explicit engine; checkout_root() and sibling_checkout() keep the variable (§5 rule 1).
+- A 2027-01-01 — rule 9: check-hashes runs in the operator's CI against the engine at engine-ref, like the other operator checks, never agent-fabric's main; a literal or registry change rides the pin's PR past the engine PR that rehashes it (ADR-050 r12).
 - Keywords: split, engine, operator, client, engagement, roots, open
   source, publish, instance data, Blueteam, Gzapi,
   operator repository, blueteam-fabric, move plan, extraction,
@@ -1531,6 +1537,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-12 — `/home/runner`, GitHub's hosted-runner home, is no login's: it stays in a slice; any other `/home/<login>` is still redacted, and a service account is exempted only once observed (§5 r12).
 - A 2026-12-12 — generic patterns (addresses, paths, links, owners) are the engine's, `hygiene-generic.json`; `hygiene-hashes.json` keeps unkeyed hashes of the operator's names and project names, which lint judges engine text by, operator or not; `fabric-hygiene` exports, adds, checks (counts only); a guess is confirmable, a name never listed (§5 r12).
 - A 2026-12-23 — `section_writers` leaves the drain report for `drain-writers.json` beside it, each file holding its own repository's paths; a writer lacking host or date is not recorded (§5 r3).
+- A 2027-01-01 — check-hashes compares the operator's literals with `hygiene-hashes.json` at the operator's `engine-ref`, the hashes a host lints with, never agent-fabric's `main` (§5 r12; ADR-045 r9).
 - Keywords: stale, anchors, memory_check, maybe-stale, stale-hard, flag,
   memory_mark, horizon, lesson, record, retire, shared_with, drain report,
   hygiene hashes, fabric-hygiene, generic patterns.
@@ -2055,7 +2062,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   under a distinct fence passphrase, typed at the holder's terminal only;
   the opened secret is held in a revocable keyring entry, readable by the
   login while held; rule 5 adds hibernation and a keyring read-back (rules 3, 4, 5).
-- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
+- A 2027-01-02 — the gzapp VMs' operating account is `gzops`; `op` is the
+  owner's administrative login; both VMs run AlmaLinux 10.2 (§2, §6, §8).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, gzops, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
 
 ### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)
 
