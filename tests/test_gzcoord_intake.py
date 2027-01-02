@@ -891,6 +891,9 @@ from gzcoord import intake
 if how == "predangling":
     # already there when the watch starts (an editor's leftover, a file the upgrade unlinked): the stamp must still be taken
     os.symlink("nowhere", os.path.join(tree, "tools", "fabric", "left_behind.py"))
+if how == "unreadable":
+    # a directory the walk cannot enter (the os.walk error path; a dangling link is no such path, lstat answers for it)
+    os.chmod(os.path.join(tree, "tools", "fabric", "lint_rules"), 0)
 print("unstamped:", intake.engine_moved())
 intake.stamp_engine()
 print("same:", intake.engine_moved())
@@ -909,6 +912,8 @@ elif how == "dangling":
 elif how == "vanish":
     os.rename(os.path.join(tree, "tools"), os.path.join(tree, "tools.gone"))
 print("after:", intake.engine_moved())
+if how == "unreadable":
+    os.chmod(os.path.join(tree, "tools", "fabric", "lint_rules"), 0o755)
 """
 
 
@@ -918,7 +923,7 @@ def _():
     scratch = tempfile.mkdtemp(prefix="j276-")
     P.SCRATCH.append(scratch)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": scratch, "TMPDIR": scratch, "PYTHONDONTWRITEBYTECODE": "1"}
-    for how, moved in (("none", False), ("edit", True), ("touch", True), ("add", True), ("remove", True), ("vanish", True), ("dangling", True), ("predangling", False)):
+    for how, moved in (("none", False), ("edit", True), ("touch", True), ("add", True), ("remove", True), ("vanish", True), ("dangling", True), ("predangling", False), ("unreadable", False)):
         tree = os.path.join(scratch, how)
         for sub in ("tools", "runtime", os.path.join("communication", "gzcoord")):
             shutil.copytree(os.path.join(HERE, sub), os.path.join(tree, sub), ignore=shutil.ignore_patterns("__pycache__", "tests"))
