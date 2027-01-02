@@ -36,7 +36,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 from . import grant_record, handoff_policy, identities, mirrors
-from .core import AGENT_ID_RE, StoreError, children_dir, git, gpg, own_agent_id, store_dir, write_confined
+from .core import StoreError, children_dir, git, gpg, own_agent_id, store_dir, write_confined
 from .entries import _after_commit, _before_write, _branch, _remote, _require_clean
 from .grant import _entry_parts, encryption_keyids, one_session_packet_for
 from .keys import _key_file_fingerprint, key_of_store
