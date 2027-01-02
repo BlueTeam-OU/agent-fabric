@@ -3,6 +3,7 @@ A part of the ops package, whose __init__.py is the contract every
 extractor here keeps."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -14,6 +15,18 @@ from gzcoord import jsvalues as js  # noqa: E402 — util puts tools/fabric on s
 from gzcoord.inbox_parts.tokens import synced_var  # noqa: E402
 import chatgpt_signin  # noqa: E402 — util puts tools/fabric on sys.path
 import gateway_token  # noqa: E402
+
+def relay_attention(doc: dict) -> list[str]:
+    """secretstore/relay.py's attention(), for a report read as JSON: the same lines, written once there and once here
+    because the ops package reads files and imports none of the store's modules."""
+    out = [f"{f['sender']} handoff {f['handoff']} {f['entry']}: {f['state']}" + (f" — {f['reason']}" if f["reason"] else "")
+           for f in doc["findings"] if f["state"] in ("refused", "waiting")]
+    out += [f"{g['sender']} grant {g['id']} {g['entry']} ({g['provider']} token {g['token_id']}): "
+            + ("marked revoke-failed" if g["revoke_failed"] else f"past its expiry {g['expires']}") + ", not closed"
+            for g in doc["open_grants"]]
+    out += [f"problem: {p}" for p in doc["problems"]]
+    return out
+
 
 KEY_NAMES = ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "GH_TOKEN", "CLAUDE_BRIDGE_AUTH_TOKEN",
              "SERPAPI_API_KEY", "BRAVE_SEARCH_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
@@ -188,6 +201,30 @@ def codex_signin(home: str | None = None, runtime_root: str = gateway_token.RUNT
         return {"name": CODEX_ROW, "present": True, "via": via, "state": "expired" if expired else "ok",
                 "expires_at": util.iso_ms(exp * 1000), "expired": expired}
     return {"name": CODEX_ROW, "present": False}
+
+
+# The parent's relay of sealed handoffs (ADR-076 rule 3): what its last cycle left refused, waiting or open past its expiry,
+# read from the report the cycle writes (secretstore/relay.py, the same path under the home). No row on an account whose
+# cycle has never written one. An unreadable report is said as such, never as a clean one.
+RELAY_ROW = "store relay"
+
+
+def relay_report(home: str | None = None) -> dict | None:
+    home = os.path.expanduser("~") if home is None else home
+    path = os.path.join(home, ".local", "state", "agent-fabric", "store-relay.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"name": RELAY_ROW, "present": True, "state": "unreadable", "attention": []}
+    try:
+        attention = relay_attention(doc)
+        return {"name": RELAY_ROW, "present": True, "state": "attention" if attention else "clear", "at": doc["at"],
+                "attention": attention}
+    except (KeyError, TypeError):
+        return {"name": RELAY_ROW, "present": True, "state": "unreadable", "attention": []}
 
 
 def signing_secret(run: Callable[..., Any] = subprocess.run) -> dict:

@@ -54,7 +54,7 @@ from .usage import (clean_tiers, USAGE_URL, MESSAGES_URL, PROBE_MODEL, usage, wi
                     ACCOUNT_SLUG, accounts_dir, take_read_lock, account_slugs, claude_bin, parse_usage_report,
                     read_account, accounts, TOKEN_RATIOS, TOKENS_DAYS, equivalent, cache_hit, tokens)
 from .daily_counts import ACTIVITY_DAYS, daily_activity  # noqa: F401 — not `activity`: that name is the ops/activity.py submodule
-from .keys import KEY_NAMES, keys, STORE_ROW, store_refusal, SIGNING_ROW, signing_secret, CODEX_ROW, codex_signin  # noqa: F401
+from .keys import KEY_NAMES, keys, STORE_ROW, store_refusal, SIGNING_ROW, signing_secret, CODEX_ROW, codex_signin, RELAY_ROW, relay_report  # noqa: F401
 from .host import host, DISK_TIMEOUT_MS, DISK_MAX_BUFFER, DISK_TOP, disk  # noqa: F401
 from .activity import (script_counts, langid_cmd, languages, recall_kind, recall, notes_dir, script,  # noqa: F401
                        WORKER_TYPE, worker_transcripts, source_locale, SOURCE_TAG)
@@ -163,8 +163,9 @@ def _host(ctx: Mapping[str, Any]) -> Any:
 
 def _keys(ctx: Mapping[str, Any]) -> Any:
     run = ctx.get("run")
+    relay_row = relay_report(ctx.get("home"))
     return [*keys(ctx.get("home")), signing_secret(**({"run": run} if run else {})),
-            store_refusal(ctx.get("home"), ctx.get("store_dir")),
+            store_refusal(ctx.get("home"), ctx.get("store_dir")), *([relay_row] if relay_row else []),
             codex_signin(ctx.get("home"), **({"runtime_root": ctx["runtime_root"]} if ctx.get("runtime_root") else {}))]
 
 

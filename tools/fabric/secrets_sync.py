@@ -349,6 +349,17 @@ def fetch_verification() -> tuple[list[dict], list[dict], str | None]:
         return [], [], f"the stores' refusals and trusted bases could not be read: {e}"
 
 
+def fetch_relay() -> tuple[dict | None, str | None]:
+    """(the parent's last relay cycle, as `{"at", "attention"}`, or None on an account whose cycle never wrote one; an
+    error). A report that cannot be read is said, never taken for a clean one."""
+    try:
+        from secretstore import relay
+        doc = relay.read_report()
+        return (None if doc is None else {"at": doc["at"], "attention": relay.attention(doc)}), None
+    except Exception as e:  # noqa: BLE001 — the report's error, names and ids only
+        return None, f"the relay's report could not be read: {e}"
+
+
 def clients_file_dir() -> str:
     return os.path.join(os.path.dirname(env_file()), "clients")
 
@@ -661,7 +672,8 @@ def _base_line(b: dict) -> str:
 
 def _verification_lines(obj: dict) -> list[str]:
     return [_refused_line(r) for r in obj.get("refused") or []] + \
-        [_base_line(b) for b in obj.get("no_trusted_base") or []]
+        [_base_line(b) for b in obj.get("no_trusted_base") or []] + \
+        [f"RELAY: {line} (ADR-076; the cycle of {obj['relay'].get('at', '?')})" for line in (obj.get("relay") or {}).get("attention") or []]
 
 
 def report(obj: dict, as_json: bool, quiet: bool, ok: bool) -> None:
@@ -745,6 +757,13 @@ def status(as_json: bool, quiet: bool = False) -> int:
         ok = False
     if verr:
         obj["error"] = f"{obj['error']}; {verr}" if obj.get("error") else verr
+        ok = False
+    relayed, rerr = fetch_relay()
+    if relayed:
+        obj["relay"] = relayed
+        ok = ok and not relayed["attention"]
+    if rerr:
+        obj["error"] = f"{obj['error']}; {rerr}" if obj.get("error") else rerr
         ok = False
     ls = obj["local"]
     ok = ok and ls["env_file_mode"] == "0600" and ls["bashrc_sources_shell_env"] and not ls["bashrc_sources_secrets"] \
