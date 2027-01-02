@@ -52,8 +52,7 @@ def _holders(authority: object) -> set[str]:
     return out
 
 
-def lookup(who: str, *, key: bool = False, fabric: str | None = None) -> Identity:
-    """The agent `who` names, a login or an agent id; `key` also reads its committed key."""
+def _read(fabric: str | None) -> tuple[list[tuple[str, dict]], list[str], set[str]]:
     rels = (LINEAGE, CATALOG, AUTHORITY)
     files = trust.operator_files(*rels, required=rels, fabric=fabric)
     lineage = _json(files[LINEAGE], LINEAGE)
@@ -61,19 +60,37 @@ def lookup(who: str, *, key: bool = False, fabric: str | None = None) -> Identit
     roles = catalog.get("roles") if isinstance(catalog, dict) else None
     if not isinstance(lineage, dict) or not isinstance(roles, list):
         raise StoreError(f"{LINEAGE} or {CATALOG} at the operator's main is not the shape read")
-    found = [(aid, rec) for aid, rec in lineage.items()
-             if isinstance(rec, dict) and AGENT_ID_RE.fullmatch(aid) and who in (aid, rec.get("login"))]
-    if len(found) != 1:
-        raise StoreError(f"{who!r} is {'no agent' if not found else 'more than one agent'} {LINEAGE} at the operator's main records")
-    aid, rec = found[0]
+    agents = [(aid, rec) for aid, rec in lineage.items() if isinstance(rec, dict) and AGENT_ID_RE.fullmatch(aid)]
+    return (agents, [r["id"] for r in roles if isinstance(r, dict) and isinstance(r.get("id"), str)],
+            _holders(_json(files[AUTHORITY], AUTHORITY)))
+
+
+def _identity(aid: str, rec: dict, role_ids: list[str], holders: set[str]) -> Identity:
     login = rec.get("login")
     if not isinstance(login, str) or not login:
         raise StoreError(f"{LINEAGE} records no login for {aid}")
-    role = persona.role_of(login, [r["id"] for r in roles if isinstance(r, dict) and isinstance(r.get("id"), str)],
-                           _holders(_json(files[AUTHORITY], AUTHORITY)))
     parent = rec.get("parent")
+    return Identity(aid, login, parent if isinstance(parent, str) else None, persona.role_of(login, role_ids, holders))
+
+
+def agents(fabric: str | None = None) -> list[Identity]:
+    """Every agent lineage.json records, each with the role `lookup` derives, from one reading of the three files.
+    An agent whose record has no login is left out, not guessed at: `lookup` refuses it by name."""
+    recs, role_ids, holders = _read(fabric)
+    return [_identity(aid, rec, role_ids, holders) for aid, rec in recs
+            if isinstance(rec.get("login"), str) and rec.get("login")]
+
+
+def lookup(who: str, *, key: bool = False, fabric: str | None = None) -> Identity:
+    """The agent `who` names, a login or an agent id; `key` also reads its committed key."""
+    recs, role_ids, holders = _read(fabric)
+    found = [(aid, rec) for aid, rec in recs if who in (aid, rec.get("login"))]
+    if len(found) != 1:
+        raise StoreError(f"{who!r} is {'no agent' if not found else 'more than one agent'} {LINEAGE} at the operator's main records")
+    aid, rec = found[0]
+    ident = _identity(aid, rec, role_ids, holders)
     material = None
     if key:
         rel = f"identities/keys/{aid}.asc"
         material = trust.operator_files(rel, required=(rel,), fabric=fabric)[rel]
-    return Identity(aid, login, parent if isinstance(parent, str) else None, role, material)
+    return Identity(ident.agent_id, ident.login, ident.parent, ident.role, material)

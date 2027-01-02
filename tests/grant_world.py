@@ -97,6 +97,9 @@ class World:
         self.write_operator()
         subprocess.run(["git", "clone", "-q", self.remote, self.mirror], check=True, env=self.root, capture_output=True)
         self._run(self.root, "trust-base", "--store", self.mirror)
+        self.rmirror = os.path.join(tmp, "root", ".local", "share", "agent-fabric", "children", self.recipient_id)
+        subprocess.run(["git", "clone", "-q", self.rremote, self.rmirror], check=True, env=self.root, capture_output=True)
+        self._run(self.root, "trust-base", "--store", self.rmirror)
         self.provider_dir = os.path.join(tmp, "providers")
         os.makedirs(self.provider_dir)
         with open(os.path.join(self.provider_dir, "edge.py"), "w") as fh:

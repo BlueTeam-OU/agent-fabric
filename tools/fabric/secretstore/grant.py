@@ -104,7 +104,7 @@ def _minting_reader(store: str, entry: str) -> Callable[[], bytes]:
     return read
 
 
-def _encryption_keyids(key: bytes) -> set[str]:
+def encryption_keyids(key: bytes) -> set[str]:
     """The key ids of the encryption-capable keys in `key`, as gpg lists them."""
     listing = gpg("--show-keys", "--with-colons", "--keyid-format", "long", stdin=key).stdout.decode()
     ids = set()
@@ -119,7 +119,7 @@ def _seal(value: bytes, key: bytes) -> bytes:
     """`value` encrypted to `key` alone. The bytes are checked before anyone is told they are sealed: one public-key
     session packet for an encryption key of `key`, no symmetric one, so that the handoff can be read by the recipient
     and by nobody the sender's own gpg.conf adds."""
-    wanted = _encryption_keyids(key)
+    wanted = encryption_keyids(key)
     if not wanted:
         raise StoreError("the recipient's committed key has no usable encryption key; nothing sealed")
     with tempfile.TemporaryDirectory(prefix="grant-key-") as tmp:
