@@ -717,6 +717,8 @@ its record disagree, the record wins. Look it up, never read it whole:
   `UserPromptSubmit`; the watch delivers on release (r5).
 - A 2027-01-02 — a project `env` key that steers the hooks
   (`AGENT_FABRIC_ROOT`, `PATH`, ...) is refused by the render (r9).
+- A 2027-01-02 — the start drain ends in one stdout verdict line,
+  so a refused or failed drain is never silence (r2).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, doorbell, channel turn, branch sweep,

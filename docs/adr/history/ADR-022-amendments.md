@@ -477,3 +477,23 @@ session had no login, and the launch credential is refused to
 `.claude/settings.local.json`, which the render does not read. Where the
 managed settings name a guard, the workspace entry exits first, so the
 exposure was limited to hosts without them.
+
+### Amendment 2027-01-02 — The start drain ends in a verdict
+
+A managed project rendered from the workspace template lost its own
+drain line, which had ended every outcome in one verdict; the template's
+`[ -x "$f" ] && "$f"; true` showed only the drain's stdout (observation
+from devex-tooling, j190). A harness shows a hook's stdout at exit 0, and
+the inbox's entry exits 0 when nothing can start, with its reason on
+stderr; so a refusal (no pinned Python, no token) or a failed drain
+reached the session as silence, which reads as "nothing new".
+
+The template's line, and this repository's own `.claude/settings.json`,
+now capture stderr and the exit and end in exactly one verdict: the
+drain above is a snapshot (stderr shown as notes), found nothing new,
+did not run (stderr only at exit 0), FAILED (exit N), mktemp failed (the
+two streams mixed, said), or no drain ran (the command missing).
+`tests/test_session_start_drain.py` runs each file's line against a
+stub drain for all seven cases; on the previous line it fails 24 of 26
+checks. The line carries no watch sentence: the session-start hook's
+`NO INBOX WATCH` line says that.

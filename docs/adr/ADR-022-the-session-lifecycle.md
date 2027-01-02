@@ -104,7 +104,10 @@ the same command asks on one account and not on another.
    --follow`) runs under the session; the watch is never a Monitor, whose
    30-minute cap rang the Fleet Deck every quiet half hour; the
    workspace settings also drain the inbox once at session
-   start, which a hold does not stop. The line, the opening prompt and
+   start, which a hold does not stop, and end every outcome in the one
+   verdict line on stdout that is true: a snapshot, nothing new, did not
+   run, FAILED with its exit, mktemp failed, or no drain ran
+   (A 2027-01-02). The line, the opening prompt and
    the gzcoord-receive skill say when the watch is run again: after a
    delivery, a quiet end at its deadline and its Bash timeout; on any
    other exit the session reads the reason and does not
@@ -327,3 +330,4 @@ The body above reads current; each change's full note is in [history/ADR-022-ame
 | 2026-12-19 | the worktree keep names a handing-over job | §5 rule 11: a worktree a queued, active, paused, blocked or handing-over job of the login names is kept, as `WANTED_STATES` and the branch keep say (#909 round 1 F5, j1405) |
 | 2026-12-31 | A doorbell starts no turn in a plan | §2, §5 rule 5: on `UserPromptSubmit` in `plan` mode the hook blocks a prompt that begins `<channel source="plugin:interweave:`, after writing the marker; the watch delivers the message on release; read back live after the managed reinstall (j1730) |
 | 2027-01-02 | A project's env cannot steer the hooks | §5 rule 9: a project settings `env` key wins over the launcher's export in the hook process (read back live on Claude Code 2.1.332, SessionStart and UserPromptSubmit; PreToolUse not measured); `fabric_settings.py --project` refuses a steering key on `--write` and `--check` (#838 review Risk 1, j175) |
+| 2027-01-02 | The start drain ends in a verdict | §5 rule 2: the workspace template's drain line says on stdout which of six outcomes happened; a refusal or failure on stderr alone reached the session as silence (j190, `tests/test_session_start_drain.py`) |
