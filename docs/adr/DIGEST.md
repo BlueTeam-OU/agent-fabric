@@ -545,8 +545,13 @@ its record disagree, the record wins. Look it up, never read it whole:
   renders every role under `MAX_CHARS` (§5 rule 5).
 - A guard is proved on the shapes its fix removed; a finding says how it
   was verified (§5 rules 6–7). Mostly practice, not mechanised (§6).
+- A 2027-01-02 — `launch --print` fetches, judges and refuses as a
+  launch does, but fast-forwards no checkout, re-executes nothing and
+  leaves a live session's `launch-prompt.md`; new-agent's step 10 may
+  run under a live session (rule 8).
 - Keywords: live check, read-back, measurement, evidence, control,
-  launch --print, MAX_CHARS, prompt ceiling, verify, guard.
+  launch --print, MAX_CHARS, prompt ceiling, verify, guard, dry run,
+  step 10.
 
 ### ADR-018 — Authority: one writer role per surface; a guard is hook + CI + suite; the read-only fence (Accepted)
 
