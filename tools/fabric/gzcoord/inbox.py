@@ -155,7 +155,8 @@ CONTRACT, frozen from the Node:
             1 a usage line, replay of no such message, an unreadable
             journal, the --held "not held", the retired --keyword; 2 replay not addressed (--json too);
             8 --until-delivery showed a REQUEST it could not put on the job list (stdout names it and the
-            `fabric-jobs add --request` that queues it; the delivery was acknowledged);
+            `fabric-jobs add --request` that queues it, or, for a REQUEST whose MESSAGE-ID is no id,
+            says to add it by title; the delivery was acknowledged);
             7
             --until-delivery's last resort. Anything unforeseen is
             `gzcoord inbox: <why>`, exit 0 for every mode but
@@ -649,7 +650,7 @@ def main(argv: list[str]) -> int:
                     r["ledger"].release()
                     print(ENGINE_MOVED, flush=True)
                     return ended("engine-moved", 0)
-                failed: list[tuple[str, str]] = []
+                failed: list[tuple[str | None, str]] = []
                 show_page(r, lambda: print(with_queued(render(r, me, channel, taxonomy, cap=NOTIFICATION_CAP, t=t,
                                                                 reminder=reminder), r["classified"], me, failed), flush=True))
                 if until_delivery:

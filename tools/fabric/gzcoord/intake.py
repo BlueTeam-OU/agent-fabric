@@ -103,8 +103,9 @@ def stamp_engine() -> None:
 def engine_moved() -> bool:
     """Has the engine checkout changed since stamp_engine()? A watch imports modules lazily, so after an upgrade a
     delivery would run the new tree's code against modules already loaded from the old one (j276: work/ called the old
-    roots.py with a keyword it did not have). A spot that cannot be read is part of the stamp (see _engine_stamp), never
-    taken for unchanged. A process that never stamped (a drain) has no older engine."""
+    roots.py with a keyword it did not have). A spot whose readability changed moves the stamp (see _engine_stamp); one
+    unreadable at both reads compares equal, its contents being unknown both times: taking it as moved would hold every
+    REQUEST, on every re-arm, for as long as it stays unreadable. A process that never stamped (a drain) has no older engine."""
     if "stamp" not in _started:
         return False
     return _engine_stamp() != _started["stamp"]
