@@ -401,11 +401,17 @@ def cases(w: World) -> None:
           r is not None and not why and r.returncode == 0 and "engine checkout changed" not in r.stdout
           and len([j for j in jobs_list(w) if (j.get("source") or {}).get("message_id") == cmid]) == 1,
           f"{why} {r and (r.returncode, r.stdout, r.stderr)}")
-    mmid, mbody = text("REQUEST", 16, PEER, ME, "REQUEST:\nafter the upgrade\n")
 
     def upgrade() -> None:
         with open(os.path.join(engine, "tools", "fabric", "registry_id.py"), "a", encoding="utf-8") as fh:
             fh.write("\n# an upgrade replaced this file\n")
+    # Only a REQUEST is held back: anything else delivered after the engine moved is shown as before.
+    imid2, ibody2 = text("INFO", 18, PEER, ME, "NOTES:\nnot a request\n")
+    r, why = watch(w, ibody2, inbox=copy_inbox, after_start=upgrade)
+    check("engine moved: a delivery that is no REQUEST is shown, exit 0, no re-arm line",
+          r is not None and not why and r.returncode == 0 and imid2 in r.stdout and "engine checkout changed" not in r.stdout,
+          f"{why} {r and (r.returncode, r.stdout, r.stderr)}")
+    mmid, mbody = text("REQUEST", 16, PEER, ME, "REQUEST:\nafter the upgrade\n")
     r, why = watch(w, mbody, inbox=copy_inbox, after_start=upgrade)
     held = [j for j in jobs_list(w) if (j.get("source") or {}).get("message_id") == mmid]
     check("engine moved: the watch holds the REQUEST back (no job, not shown, exit 0, the re-arm line on stdout)",

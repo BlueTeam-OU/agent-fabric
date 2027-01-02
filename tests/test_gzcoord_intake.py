@@ -872,8 +872,12 @@ def _():
     shown = inbox.with_queued("page", [delivery()], {"address": ME}, failed)
     check(inbox.NOT_QUEUED_LINE.format(mid=MID, why="list unreadable") in shown.split("\n"), shown)
     bad: list = []
-    intake.queue_received([delivery(mid="nope")], {"address": ME}, jobs=FakeJobs(), err=io.StringIO(), failed=bad)
-    check(len(bad) == 1, bad)
+    hostile = "$(touch /x)`id`"
+    intake.queue_received([delivery(mid=hostile)], {"address": ME}, jobs=FakeJobs(), err=io.StringIO(), failed=bad)
+    check(len(bad) == 1 and bad[0][0] is None, bad)
+    line = inbox.with_queued("page", [delivery(mid=hostile)], {"address": ME}, bad).split("\n")[-1]
+    # no runnable `add --request <text>` for an id that is none, and the sender's text only as a repr
+    check("add --request" not in line and repr(hostile) in line and "fabric-jobs add -- <title>" in line, line)
     ok: list = []
     lines = intake.queue_received([delivery()], {"address": ME}, jobs=FakeJobs(), err=io.StringIO(), failed=ok)
     check(len(lines) == 1 and ok == [], (lines, ok))      # the control: a queued REQUEST is no failure
@@ -884,6 +888,9 @@ import os, sys
 tree, how = sys.argv[1], sys.argv[2]
 sys.path.insert(0, os.path.join(tree, "tools", "fabric"))
 from gzcoord import intake
+if how == "predangling":
+    # already there when the watch starts (an editor's leftover, a file the upgrade unlinked): the stamp must still be taken
+    os.symlink("nowhere", os.path.join(tree, "tools", "fabric", "left_behind.py"))
 print("unstamped:", intake.engine_moved())
 intake.stamp_engine()
 print("same:", intake.engine_moved())
@@ -897,19 +904,21 @@ elif how == "add":
     open(os.path.join(tree, "tools", "fabric", "new_module.py"), "w").write("X = 1\n")
 elif how == "remove":
     os.remove(target)
+elif how == "dangling":
+    os.symlink("nowhere", os.path.join(tree, "tools", "fabric", "left_behind.py"))
 elif how == "vanish":
     os.rename(os.path.join(tree, "tools"), os.path.join(tree, "tools.gone"))
 print("after:", intake.engine_moved())
 """
 
 
-@case("the watch's engine stamp moves with a changed, touched, added or removed module or an unreadable tree, and not without one")
+@case("the watch's engine stamp moves with a changed, touched, added or removed module, or an unreadable or dangling one, and not without one")
 def _():
     import shutil
     scratch = tempfile.mkdtemp(prefix="j276-")
     P.SCRATCH.append(scratch)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": scratch, "TMPDIR": scratch, "PYTHONDONTWRITEBYTECODE": "1"}
-    for how, moved in (("none", False), ("edit", True), ("touch", True), ("add", True), ("remove", True), ("vanish", True)):
+    for how, moved in (("none", False), ("edit", True), ("touch", True), ("add", True), ("remove", True), ("vanish", True), ("dangling", True), ("predangling", False)):
         tree = os.path.join(scratch, how)
         for sub in ("tools", "runtime", os.path.join("communication", "gzcoord")):
             shutil.copytree(os.path.join(HERE, sub), os.path.join(tree, sub), ignore=shutil.ignore_patterns("__pycache__", "tests"))

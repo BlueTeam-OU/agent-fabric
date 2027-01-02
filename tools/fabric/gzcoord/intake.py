@@ -72,21 +72,27 @@ _started: dict[str, Any] = {}
 
 def _engine_stamp() -> tuple:
     """(path, mtime_ns, size) of every .py the engine checkout holds under tools/ and runtime/. What an upgrade
-    replaces is files, so a changed file or HEAD moves this; an unreadable tree raises OSError."""
-    rows = []
+    replaces is files, so a changed, added or removed .py moves this. It never raises, because it runs at the watch's start,
+    where a raise would end a watch that was about to serve (a dangling symlink, a file unlinked by the upgrade in progress):
+    what cannot be read is a row saying so ((path, errno, None)), so the same unreadable spot reads alike twice and a
+    spot that became readable, or unreadable, moves the stamp."""
+    rows: list[tuple] = []
+
+    def unreadable(e: OSError) -> None:
+        rows.append((e.filename, e.errno, None))
     for tree in _ENGINE_TREES:
-        for top, dirs, files in os.walk(os.path.join(paths.CHECKOUT, tree), onerror=_raise):
+        for top, dirs, files in os.walk(os.path.join(paths.CHECKOUT, tree), onerror=unreadable):
             dirs[:] = sorted(d for d in dirs if d != "__pycache__")
             for f in sorted(files):
                 if f.endswith(".py"):
                     p = os.path.join(top, f)
-                    st = os.stat(p)
-                    rows.append((p, st.st_mtime_ns, st.st_size))
+                    try:
+                        st = os.lstat(p)
+                    except OSError as e:
+                        rows.append((p, e.errno, None))
+                    else:
+                        rows.append((p, st.st_mtime_ns, st.st_size))
     return tuple(rows)
-
-
-def _raise(e: OSError) -> None:
-    raise e
 
 
 def stamp_engine() -> None:
@@ -97,14 +103,11 @@ def stamp_engine() -> None:
 def engine_moved() -> bool:
     """Has the engine checkout changed since stamp_engine()? A watch imports modules lazily, so after an upgrade a
     delivery would run the new tree's code against modules already loaded from the old one (j276: work/ called the old
-    roots.py with a keyword it did not have). Unknown is moved: a tree that cannot be read is not the one the watch
-    started on. A process that never stamped (a drain) has no older engine."""
+    roots.py with a keyword it did not have). A spot that cannot be read is part of the stamp (see _engine_stamp), never
+    taken for unchanged. A process that never stamped (a drain) has no older engine."""
     if "stamp" not in _started:
         return False
-    try:
-        return _engine_stamp() != _started["stamp"]
-    except OSError:
-        return True
+    return _engine_stamp() != _started["stamp"]
 
 
 def requests_to(classified: list[dict], address: Any) -> list[dict]:
@@ -153,11 +156,11 @@ def named_in(title: str, message_id: str) -> bool:
 
 
 def queue_received(classified: list[dict], me: dict, *, jobs: Any = None, err: Any = None,
-                   failed: list[tuple[str, str]] | None = None) -> list[str]:
+                   failed: list[tuple[str | None, str]] | None = None) -> list[str]:
     """The lines to print with a delivery: `queued as jN` for each job this
     call added. `classified` is wait_loop's list ({rec, msg, isMine});
     `me` the inbox's identity (its address). A REQUEST that could not be queued is a stderr line here and, when the
-    caller passes `failed`, a (MESSAGE-ID text, reason) in it: the delivery stands, but the caller can tell it from a queued one."""
+    caller passes `failed`, a (MESSAGE-ID, reason) in it (MESSAGE-ID None when the header is no id: nothing to add by): the delivery stands, but the caller can tell it from a queued one."""
     err = err or sys.stderr
     out: list[str] = []
     failed = failed if failed is not None else []
@@ -169,7 +172,7 @@ def queue_received(classified: list[dict], me: dict, *, jobs: Any = None, err: A
         mid = meta.get("MESSAGE-ID")
         if not isinstance(mid, str) or not MESSAGE_ID.fullmatch(mid):
             err.write(f"gzcoord: a REQUEST to you was not queued on your job list: its MESSAGE-ID is not an id ({str(mid)[:60]!r})\n")
-            failed.append((str(mid)[:60], "its MESSAGE-ID is not an id"))
+            failed.append((None, f"its MESSAGE-ID is not an id: {str(mid)[:60]!r}"))
             continue
         try:
             jobs = jobs or _jobs()
@@ -210,7 +213,7 @@ def queue_received(classified: list[dict], me: dict, *, jobs: Any = None, err: A
             if isinstance(e, KeyboardInterrupt):
                 raise
             err.write(f"gzcoord: REQUEST {mid} was not queued on your job list: {e}\n")
-            failed.append((mid, str(e)[:200]))
+            failed.append((mid, " ".join(str(e).split())[:200]))
             continue
         if job:
             out.append(f"queued as {job['id']}: {job['title']}")
