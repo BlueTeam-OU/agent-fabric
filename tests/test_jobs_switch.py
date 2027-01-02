@@ -1329,6 +1329,45 @@ def main() -> int:
         check("a branch of the generated name that exists (a landed one, a leftover) is not reused or refused: a suffix",
               rc == 0 and w.job(j2)["branch"] == f"{host}/{login}/feat/{j2}-second-2", out + err)
 
+        # j232: a remote with no branch at all is refused naming the first push; one with branches but a dangling HEAD keeps the old message.
+        def unhead(w: World, bare: str) -> None:
+            g = lambda *a: subprocess.run(["git", "-C", w.repo, *a], check=True, env=git_env())
+            g("remote", "set-url", "origin", bare)
+            g("remote", "set-head", "origin", "-d")
+            for ref in ("main",):
+                g("update-ref", "-d", f"refs/remotes/origin/{ref}")
+
+        w = World()
+        j1 = w.add("first on an empty remote")
+        empty = os.path.join(origins, "empty.git")
+        subprocess.run(["git", "init", "-q", "--bare", empty], check=True, env=git_env())
+        unhead(w, empty)
+        before = subprocess.run(["git", "-C", w.repo, "branch", "-a"], capture_output=True, text=True, check=True, env=git_env()).stdout
+        rc, out, err = w.switch()
+        after = subprocess.run(["git", "-C", w.repo, "branch", "-a"], capture_output=True, text=True, check=True, env=git_env()).stdout
+        check("empty origin: refused, naming the remote and the first push",
+              rc == 1 and f"origin ({empty}) has no branches yet" in err and "git push origin HEAD:<branch>" in err and "Traceback" not in err, out + err)
+        check("empty origin: no branch, no worktree, the job stays queued",
+              before == after and w.job(j1)["state"] == "queued" and not w.job(j1).get("branch")
+              and len(subprocess.run(["git", "-C", w.repo, "worktree", "list"], capture_output=True, text=True, env=git_env()).stdout.splitlines()) == 1,
+              after)
+        w = World()
+        j1 = w.add("first on an empty remote with a token in its URL")
+        unhead(w, empty)
+        subprocess.run(["git", "-C", w.repo, "remote", "set-url", "origin", "file://u:sekrit@" + empty], check=True, env=git_env())
+        rc, out, err = w.switch()
+        check("empty origin: the URL is named without its userinfo (no token in the refusal)",
+              rc == 1 and "no branches yet" in err and "sekrit" not in err and f"file://{empty}" in err, out + err)
+        w = World()
+        j1 = w.add("first on a headless remote")
+        dangling = os.path.join(origins, "dangling.git")
+        subprocess.run(["git", "clone", "-q", "--bare", w.repo, dangling], check=True, env=git_env())
+        subprocess.run(["git", "-C", dangling, "symbolic-ref", "HEAD", "refs/heads/nothere"], check=True, env=git_env())
+        unhead(w, dangling)
+        rc, out, err = w.switch()
+        check("origin with branches but no HEAD: today's message, not the first-push one (positive control)",
+              rc == 1 and "origin/HEAD is unset and the remote names none" in err and "no branches yet" not in err, out + err)
+
         leave_sweep.BRANCHES = real_sweep      # the cases below read what the sweep removed and said
         print("leaving a job sweeps what it left (j301): a pushed worktree goes, no branch is deleted, the next job's worktree stays")
 

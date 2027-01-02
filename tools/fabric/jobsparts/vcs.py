@@ -6,6 +6,7 @@ Every call is bounded and an argument list. A call that fails is a VcsError sayi
 from __future__ import annotations
 
 import os
+import re
 from fabric_jobs.base import FABRIC_ROOT, _load
 
 git = _load("fabric_git", os.path.join(FABRIC_ROOT, "tools", "fabric", "git.py"))
@@ -19,6 +20,15 @@ _AIMING = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_
 
 class VcsError(Exception):
     """git or gh did not answer; the message is the whole reason."""
+
+
+class EmptyRemote(VcsError):
+    """origin has no branch at all: nothing to branch from until someone makes the repository's first push."""
+
+    def __init__(self, url: str) -> None:
+        # The URL can carry a token as userinfo (https://user:token@host/...): it is named without it, as gh.py names none.
+        self.url = re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^@/]*@", r"\1", url)
+        super().__init__(f"origin ({self.url}) has no branches yet")
 
 
 def run(repo: str, *args: str, check: bool = True, timeout: float = 60):
@@ -93,6 +103,9 @@ def default_branch(repo: str) -> str:
     for line in text(repo, "ls-remote", "--symref", "origin", "HEAD", timeout=FETCH_TIMEOUT_S).splitlines():
         if line.startswith("ref: refs/heads/"):
             return line.split("\t")[0][len("ref: refs/heads/"):]
+    # Asked of the remote itself, after the HEAD lookup: a remote with branches but a dangling HEAD keeps the message below.
+    if not text(repo, "ls-remote", "--heads", "origin", timeout=FETCH_TIMEOUT_S):
+        raise EmptyRemote(text(repo, "remote", "get-url", "origin"))
     raise VcsError(f"the default branch of origin is unknown for {repo}: origin/HEAD is unset and the remote names none")
 
 
