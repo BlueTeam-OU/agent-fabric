@@ -17,6 +17,9 @@ shaped like an event (rule 7), a `solution` or `workflow` memory without
 anchors (rule 1), a `merge_target` naming no section of the role's own
 slices when no `shared_with` is given (rule 9).
 
+A memory written in a directory the drain never reads (a scratch clone's slug, which ops.memory resolves to no
+working copy) also draws a warning naming the directory it does read (j275).
+
 Silent for anything else: another path, MEMORY.md, a memory without a
 `roles_class` (private by choice), and a memory the drain would take that
 draws none of the advice above. The drain's decision is the harvester's own
@@ -162,11 +165,48 @@ def unresolved_merge_target(hm, parsed: dict, path: str) -> str | None:
             "beside it, not in its place")
 
 
+def stranded_directory(hm, path: str) -> str | None:
+    """The warning for a memory written where the drain never reads: a memory directory whose slug
+    ops.memory resolves to no working copy (a session launched in a scratch clone, e.g. the drain's own
+    ~/drain-wc/<date>/<project>). The resolution is ops.memory's, imported: this hook restates none of it. None when the
+    directory is read, or when the rule cannot be applied (the ops package unreadable): nothing is said then.
+    It names the directory the drain does read, the main checkout's under ~/projects for the session's project if that
+    one is read, else the fabric checkout's; it never moves the memory."""
+    try:
+        sys.path.insert(0, os.path.join(FABRIC_ROOT, "tools", "fabric"))
+        from control import ops as ops_memory  # noqa: E402 — needs the path above; the package exports the drain's rule
+        match = MEMORY_PATH_RE.search(path)
+        home = path[:match.start()]
+        slug = os.path.basename(os.path.dirname(os.path.dirname(path)))
+        if ops_memory.resolves_to_working_copy(slug, home):
+            return None
+        projects = os.path.join(home, "projects")
+        candidates = []
+        try:
+            project = hm.identity.resolve_context(cwd=os.getcwd()).get("project")
+            candidates.append(hm.layout.working_copy_for(project) if project else None)
+        except (Exception, SystemExit):  # noqa: BLE001 — the project is only for naming the right directory
+            pass
+        candidates.append(os.path.join(projects, "agent-fabric"))
+        read = next((c for c in candidates if c and ops_memory.resolves_to_working_copy(ops_memory.memory_slug(c), home)), None)
+    except (Exception, SystemExit):  # noqa: BLE001 — unreadable rule: silence, never a guess
+        return None
+    where = (f"the drain reads {os.path.join(home, '.claude', 'projects', ops_memory.memory_slug(read), 'memory')} "
+             "(the main checkout's, not a clone's)" if read else "the drain reads the memory of each working copy directly under ~/projects")
+    return (f"this memory directory ({slug}) belongs to no working copy the drain resolves, so the drain never reads it "
+            f"and the memory is stranded: {where}; write it there, or copy it there before the clone goes")
+
+
 def problems(path: str) -> list[str]:
     hm = _load("fabric_harvest", "tools/fabric/harvest_memory.py")
     parsed = hm.parse_memory(path)
     if not parsed or not parsed["roles_class"]:
         return []
+    stranded = stranded_directory(hm, path)
+    return ([stranded] if stranded else []) + drain_problems(hm, parsed, path)
+
+
+def drain_problems(hm, parsed: dict, path: str) -> list[str]:
     judged = hm.judge_memory(parsed)
     if judged["verdict"] == "refused":
         # A refusal stops the account's whole harvest, not only this memory.

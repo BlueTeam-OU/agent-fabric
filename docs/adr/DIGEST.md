@@ -276,8 +276,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
 - A 2026-12-09 — `permissions.additionalDirectories` lists the existing `~/projects`, `~/drain-wc` and scratch root as real paths (§2).
 - A 2026-12-09 — read back on 2.1.332: a listed directory is a working directory, and a running session takes the key without a relaunch (§2).
+- A 2027-01-02 — a project's `.mcp.json` servers are settled per role at user scope by the launcher: each is enabled when the project's taxonomy names it for the role, else disabled; a checkout's local approval never reaches a clone (§2, §5 rule 9).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
-  auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
+  auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build,
+  MCP, .mcp.json, enabledMcpjsonServers.
 
 ### ADR-009 — Fleet operations are signed control-plane actions (Accepted)
 
@@ -460,6 +462,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-30 — a project's hygiene list may withhold every other
   registered project's name (`other_projects`, less its `allow`) in its
   own slices only (§2, rule 10).
+- A 2027-01-02 — the write-time check warns when a drainable memory is
+  written in a memory directory the drain never reads, and names the one it
+  reads (rule 14).
 - Keywords: memory, knowledge, slice, drain, harvest, assemble, roles_class,
   domain, solution, rationale, workflow, threads, INDEX, provenance,
   watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own,
@@ -713,6 +718,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   keep do (§5 rule 11).
 - A 2026-12-31 — a doorbell in a plan is blocked at
   `UserPromptSubmit`; the watch delivers on release (r5).
+- A 2027-01-02 — a project `env` key that steers the hooks
+  (`AGENT_FABRIC_ROOT`, `PATH`, ...) is refused by the render (r9).
+- A 2027-01-02 — the start drain ends in one stdout verdict line,
+  so a refused or failed drain is never silence (r2).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, doorbell, channel turn, branch sweep,
@@ -1072,6 +1081,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-10 — §7 step 3 built (#419, #462); first timer run: 33 stores over the 14-day bound, 53 unknown, drain job kept (§7).
 - A 2026-11-12 — the §1 inventory table and rule 1's duty moved to the operator's ADR-069; rule 1 now says the operator keeps its inventory in its own record; criterion, rules 2-5, §7 stay (§1, §5 rule 1).
 - A 2026-12-22 — several coordinators: the operator's `authority.json` `drain_holder` names the one that collects; the others' drain timer does nothing; none named, every holder collects (§7 step 3).
+- A 2027-01-02 — a memory store no working copy owns is reported *stranded* with its drainable count, in the totals and the job title; never filed by the clone's remote (§7 step 3).
 - Keywords: decentralization, resilience, single point of failure,
   degraded mode, relay, host, crash, backup, autonomy, P5,
   scheduled drain, drain timer, undrained memory, state backup,

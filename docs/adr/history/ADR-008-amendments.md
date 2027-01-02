@@ -108,3 +108,25 @@ and "a session at its next launch" understated it: a running session
 takes it at once. What the harness does with a missing entry is still
 not read back, so the writer keeps listing only the directories that
 exist (`docs/live-checks/2026-12-09-additional-directories.md`).
+
+### Amendment 2027-01-02 — A project's `.mcp.json` servers are settled per role at launch
+
+gzapp commits a `.mcp.json` with four servers (job j179). The owner's
+approval of them sat in the main checkout's gitignored
+`.claude/settings.local.json`, so each `~/drain-wc` clone, and each
+account whose checkout lacked that file, asked again. Read back on Claude
+Code 2.1.332 with `claude mcp list` in a scratch configuration directory,
+over a main checkout, a linked worktree and a clone (the live check
+`2027-01-02-mcpjson-approval-scopes.md`). With nothing set, every server
+was Pending approval. The checkout's local file approved nothing while the
+folder was untrusted. Once trusted, it reached the checkout and its
+worktree, never the clone. User-scope `enabledMcpjsonServers` approved, and
+`disabledMcpjsonServers` hid, in all three, trusted or not. A server in
+neither list stayed Pending, with or without
+`enableAllProjectMcpServers: false`. The `--settings` launch flag and the
+interactive dialog were not read back (`mcp list` takes no `--settings`).
+Which servers a role needs is the project's, named in its taxonomy; the
+fabric coordinator needs none of gzapp's. The launcher writes the two keys,
+since the bootstrap runs before any role is bound. A name enabled for a
+role in one project is enabled wherever that name appears, because user
+scope is not per project; the union is what the launcher writes.

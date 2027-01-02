@@ -35,8 +35,11 @@ def memory(dirpath: str, name: str, description: str, meta: str, body: str) -> s
 
 def run(path: str, raw: str | None = None, env: dict | None = None, cwd: str | None = None) -> tuple[int, str]:
     data = raw if raw is not None else json.dumps({"tool_name": "Write", "tool_input": {"file_path": path}})
+    # The hook reads the tree of AGENT_FABRIC_ROOT: a session's own would judge this checkout's hook by another's code.
+    explicit_env = env is not None
+    env = {**(os.environ if env is None else env), "AGENT_FABRIC_ROOT": ROOT}
     p = subprocess.run([sys.executable, HOOK], input=data, capture_output=True, text=True, env=env, cwd=cwd)
-    if env is not None and p.stderr.strip():
+    if explicit_env and p.stderr.strip():
         return 1, "stderr: " + p.stderr.strip()
     if not p.stdout.strip():
         return p.returncode, ""
@@ -50,7 +53,7 @@ def merge_target_cases() -> int:
     bound to that role and project through a state directory of its own, so nothing of the live corpus is read."""
     fails = 0
     with tempfile.TemporaryDirectory() as tmp:
-        wc = os.path.join(tmp, "wc")
+        wc = os.path.join(tmp, "projects", "wc")
         slices = os.path.join(wc, ".agent-fabric", "memory", "fixture-role", "solution")
         os.makedirs(slices)
         with open(os.path.join(slices, "topic.md"), "w", encoding="utf-8") as fh:
@@ -107,13 +110,55 @@ def merge_target_cases() -> int:
     return fails
 
 
+def stranded_cases() -> int:
+    """A memory written under a scratch clone's slug is never read by the drain (ops.memory_dirs resolves slugs against
+    the direct children of ~/projects and the projects root only): warned, and the directory it does read is named."""
+    fails = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        projects = os.path.join(tmp, "projects")
+        for name in ("agent-fabric", "gzapp"):
+            os.makedirs(os.path.join(projects, name))
+        with open(os.path.join(projects, "gzapp", ".agent-fabric-project"), "w", encoding="utf-8") as fh:
+            fh.write("gzapp\n")
+        subprocess.run(["git", "init", "-q", os.path.join(projects, "gzapp")], check=True, env=git_env())
+        env = {**os.environ, "AGENT_FABRIC_STATE_DIR": os.path.join(tmp, "state"),
+               "AGENT_FABRIC_OPERATOR": write_operator_projects(os.path.join(tmp, "operator"), {"gzapp": ["git@example.org:o/gzapp.git"]})}
+        env.pop("AGENT_FABRIC_WORKING_COPY", None)
+
+        def keep(slug_dir: str) -> str:
+            d = os.path.join(tmp, ".claude", "projects", layout.memory_slug(slug_dir), "memory")
+            os.makedirs(d, exist_ok=True)
+            return d
+        scratch = keep(os.path.join(tmp, "drain-wc", "2026-12-07", "gzapp"))
+        fabric_dir = keep(os.path.join(projects, "agent-fabric"))
+        gzapp_dir = keep(os.path.join(projects, "gzapp"))
+        root_dir = keep(projects)
+        cases = [
+            ("a scratch slug: warned, the drain never reads it, the fabric checkout's directory named",
+             memory(scratch, "s1", "a fact", "  roles_class: domain\n", "body"), tmp, ("never reads it", fabric_dir)),
+            ("the session's own project is named when its checkout is read",
+             memory(scratch, "s2", "a fact", "  roles_class: domain\n", "body"), os.path.join(projects, "gzapp"), ("never reads it", gzapp_dir)),
+            ("control: a direct child of ~/projects is silent", memory(gzapp_dir, "r1", "a fact", "  roles_class: domain\n", "body"), tmp, None),
+            ("control: the projects root is silent", memory(root_dir, "r2", "a fact", "  roles_class: domain\n", "body"), tmp, None),
+            ("a memory with no roles_class is private: silent in a scratch slug too", memory(scratch, "p1", "a note", "", "body"), tmp, None),
+        ]
+        for label, path, cwd, expect in cases:
+            rc, out = run(path, env={**env, "AGENT_FABRIC_WORKING_COPY": cwd} if cwd != tmp else env, cwd=cwd)
+            good = rc == 0 and ((not out) if expect is None else all(w in out for w in expect))
+            if expect and good and ("never reads it" in out) and expect[1] == fabric_dir:
+                good = gzapp_dir not in out
+            print(f"  {'ok  ' if good else 'FAIL'} stranded: {label}" + ("" if good else f": {out!r}"))
+            fails += not good
+    return fails
+
+
 def other_project_cases(tmp: str, binding: str, env: dict) -> int:
     """j567: the memory is judged by the project of the working copy that owns its memory directory, as the
     drain does, not by the session's cwd: cwd in A (project gzapp), the memory in B's slug directory (gzapi.ge)."""
     fails = 0
     copies = {}
     for name, project, heading in (("wc-a", "gzapp", "Only in a"), ("wc-b", "gzapi.ge", "Only in b")):
-        top = os.path.join(tmp, name)
+        top = os.path.join(tmp, "projects", name)
         slices = os.path.join(top, ".agent-fabric", "memory", "fixture-role", "solution")
         os.makedirs(slices)
         with open(os.path.join(top, ".agent-fabric-project"), "w", encoding="utf-8") as fh:
@@ -148,8 +193,8 @@ def other_project_cases(tmp: str, binding: str, env: dict) -> int:
     path = memory(home_x, "o9", "a correction",
                   f'  roles_class: solution\n{ANCHORS}  merge_target: "Only in b"\n', "body")
     rc, out = run(path, env=env, cwd=copies["wc-a"])
-    good = rc == 0 and not out
-    print(f"  {'ok  ' if good else 'FAIL'} merge_target: a slug matching no working copy: silent"
+    good = rc == 0 and "names no section" not in out and "never reads it" in out     # the directory itself is now said
+    print(f"  {'ok  ' if good else 'FAIL'} merge_target: a slug matching no working copy: no merge_target verdict"
           + ("" if good else f": {out!r}"))
     return fails + (not good)
 
@@ -162,7 +207,7 @@ def behind_remote_cases(tmp: str, binding: str, env: dict) -> int:
     env = {**env, "AGENT_FABRIC_OPERATOR": write_operator_projects(
         os.path.join(tmp, "operator-behind"), {"fixture-proj": ["git@example.org:o/fixture-proj.git"]})}
     origin = os.path.join(tmp, "origin-src")
-    clone = os.path.join(tmp, "behind-clone")
+    clone = os.path.join(tmp, "projects", "behind-clone")
     slices_rel = os.path.join(".agent-fabric", "memory", "fixture-role", "solution")
 
     def git(top: str, *args: str) -> None:
@@ -204,7 +249,7 @@ def blobless_cases(tmp: str, binding: str, env: dict, origin: str, git) -> int:
     """#562 F1: a partial clone's missing blob is fetched by git unasked, holding the hook on the network. The hook's
     git reads start no fetch, and an object it cannot read is unknown, so it says nothing (never "names no section")."""
     git(origin, "config", "uploadpack.allowFilter", "true")
-    clone = os.path.join(tmp, "blobless-clone")
+    clone = os.path.join(tmp, "projects", "blobless-clone")
     subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", "file://" + origin, clone],
                    check=True, env=git_env(), capture_output=True)
     git(clone, "config", "gc.auto", "0")
@@ -269,9 +314,10 @@ def binding_record_case() -> int:
 
 
 def main() -> int:
-    fails = binding_record_case()
+    fails = binding_record_case() + stranded_cases()
     with tempfile.TemporaryDirectory() as tmp:
-        mem = os.path.join(tmp, ".claude", "projects", "slug", "memory")
+        mem = os.path.join(tmp, ".claude", "projects", layout.memory_slug(os.path.join(tmp, "projects", "wc-main")), "memory")
+        os.makedirs(os.path.join(tmp, "projects", "wc-main"))
         os.makedirs(mem)
         cases = [
             ("private: no roles_class", memory(mem, "p", "a note", "", "body"), None),

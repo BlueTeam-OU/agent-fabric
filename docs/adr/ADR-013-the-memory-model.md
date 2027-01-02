@@ -265,6 +265,15 @@ arrive, and each can be traced to who learnt it, where and when.
     also warns on an event-shaped description (rubric test 6) and asks for
     `anchors` on a `solution` or `workflow` memory (ADR-050 rules 1 and 7)
     (A 2026-10-10).
+    It warns too when the memory is written in a memory directory the
+    drain never reads: one whose slug resolves to no working copy under
+    `~/projects` (a session launched in a standalone scratch clone, such
+    as the drain's own `~/drain-wc/<date>/<project>`), naming the
+    directory the drain does read. The slug rule is the drain's own
+    (`ops.memory`), imported, never restated; nothing is moved. Such a
+    directory is never resolved by the clone's remote or path: the clone
+    is gone by drain time, and what is learnt in it is often the
+    fabric's lesson, not the clone project's (A 2027-01-02).
 15. Truth is judged where the knowledge lives: a stale-hard or
     maybe-stale flag, or a reader's stale or wrong mark, goes in one
     REQUEST to the role's holder, who corrects or confirms the section by
@@ -338,3 +347,4 @@ The body above reads current; each change's full note is in [history/ADR-013-ame
 | 2026-12-20 | A public project's corpus lives in the operator | §3 and §5 rule 1: a project whose registry entry declares `projects/<id>/memory` keeps its corpus in the operator repository, its slices' logical names unchanged (agent-fabric ADR-075) |
 | 2026-12-21 | Every project of the operator's own client keeps its corpus in the operator | §3 and §5 rule 1: the operator form is no longer for public repositories alone but for every project of the operator's own client, the operator repository itself excepted; a customer's project keeps its corpus in its own tree (agent-fabric ADR-075 §5 rule 2) |
 | 2026-12-30 | A project may withhold every other project's name | §2 Hygiene and §5 rule 10: `"other_projects"` in a project's list, derived from the registry, less its `allow`; held in that project's own slices only |
+| 2027-01-02 | A memory the drain never reads is said at write time | §5 rule 14: the write-time check warns when a drainable memory lands in a memory directory that resolves to no working copy, and names the one the drain reads; no resolution by remote (j598) |

@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/bin/gzcoord-inbox\"; [ -x \"$f\" ] && \"$f\"; true",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/bin/gzcoord-inbox\"; if [ -x \"$f\" ]; then if e=\"$(mktemp 2>/dev/null)\"; then o=\"$(\"$f\" 2>\"$e\")\"; rc=$?; n=\"$(cat \"$e\")\"; rm -f \"$e\"; [ -n \"$o\" ] && printf '%s\\n' \"$o\"; if [ \"$rc\" -ne 0 ]; then [ -n \"$n\" ] && printf '%s\\n' \"$n\"; echo \"gzcoord: the inbox drain FAILED (exit $rc); the lines above say why.\"; elif [ -n \"$o\" ]; then [ -n \"$n\" ] && printf 'gzcoord: notes from the drain, not errors:\\n%s\\n' \"$n\"; echo \"gzcoord: the drain above is a snapshot.\"; elif [ -n \"$n\" ]; then printf '%s\\n' \"$n\"; echo \"gzcoord: the inbox drain did not run; the lines above say why.\"; else echo \"gzcoord: the inbox drain found nothing new.\"; fi; else o=\"$(\"$f\" 2>&1)\"; rc=$?; [ -n \"$o\" ] && printf '%s\\n' \"$o\"; echo \"gzcoord: mktemp failed, so the drain's output and its errors are mixed above (exit $rc): read them, they may be a snapshot or a refusal.\"; fi; else echo \"gzcoord: NO inbox drain ran: $f is missing or not executable.\"; fi; true",
             "timeout": 60
           }
         ]
