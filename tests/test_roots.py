@@ -280,7 +280,7 @@ MOVE_LIST = (
     ("identities", "agents", "README.md"), ("identities", "recovery.asc"),
     ("projects", "registry.json"), ("projects", "clients.json"), ("projects", "gzapp", "integration", "x"),
     ("runtime", "hosts", "registry.json"),
-    *(("policies", f"{n}.json") for n in ("arming", "authority", "auto-mode", "host-load", "hygiene", "signing")),
+    *(("policies", f"{n}.json") for n in ("arming", "authority", "auto-mode", "handoff-grants", "host-load", "hygiene", "signing")),
     ("routing", "profiles.json"), ("routing", "policies", "review-grade.json"),
     ("memory", "domains", "x"), ("memory", "shared", "x"), ("memory", "agents", "x"),
     ("docs", "live-checks", "x"), ("docs", "legal", "x"),

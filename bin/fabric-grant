@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Hand another login a credential sealed to its key, through the stores (agent-fabric ADR-076): mint, widen, sweep.
+# A thin exec of tools/fabric/fabric_grant.py on the fleet's pinned Python (runtime/python.json, ADR-040);
+# AGENT_FABRIC_PYTHON points elsewhere for a test or a host without it. Prints no secret value.
+py="${AGENT_FABRIC_PYTHON:-/usr/local/bin/fabric-python}"
+[[ -x "$py" ]] || { echo "fabric-grant: the fleet's pinned Python is not installed at $py; as root: /usr/bin/python3 <agent-fabric>/tools/fabric/python_pin.py install" >&2; exit 127; }
+exec "$py" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../tools/fabric/fabric_grant.py" "$@"
