@@ -23,7 +23,7 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             --via ssh|sudo (also --via=ssh) says how the account is entered
             (ADR-048). ssh: `ssh -i ~/.ssh/fabric_deck -o IdentitiesOnly=yes
             -o UserKnownHostsFile=<generated> -o StrictHostKeyChecking=yes
-            [-p <port>] -t <account>@<address> -- <word>`, the word one of
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=3 [-p <port>] -t <account>@<address> -- <word>`, the word one of
             --wait|--watch|--resume|attach|shell (shell for no mode; `attach` for
             --attach, the one mode whose word is not its flag: the deck
             recognises its harness pane by that argv), which the

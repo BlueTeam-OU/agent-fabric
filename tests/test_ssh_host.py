@@ -32,7 +32,7 @@ REGISTRY = {"hosts": {"h2": {"ssh": "op@192.168.200.79", "operator": "op", "sshd
             "placement": {"probe-h2": "h2", "far": "home"}}
 OP_PLACED = {**REGISTRY, "placement": {"op": "h2", "probe-h2": "h2"}}
 T_OUT = ("passwordauthentication no\nauthorizedkeysfile /etc/ssh/authorized_keys/%u\npermitrootlogin no\npubkeyauthentication yes\n"
-       "kbdinteractiveauthentication no\nauthenticationmethods publickey\ndisableforwarding yes\n")
+       "kbdinteractiveauthentication no\nauthenticationmethods publickey\ndisableforwarding yes\nclientaliveinterval 15\nclientalivecountmax 3\n")
 
 
 def plan(**kw) -> sh.Plan:
@@ -344,6 +344,16 @@ class Apply(Fixture):
             self.apply()
         self.assertEqual(self.read(self.etc, "sshd_config.d", sh.DROPIN), "# the old drop-in\nAllowUsers op\n")
         self.assertFalse(any("restart" in c for c in self.sshd_calls()))
+
+    def test_a_keepalive_overridden_by_an_earlier_file_is_refused(self):
+        for k in ("clientaliveinterval 15", "clientalivecountmax 3"):
+            with self.subTest(k):
+                self.old_state()
+                self.stage_it()
+                self.write(self.tmp, "T_out", self.read(self.tmp, "T_out").replace(k, k.split()[0] + " 0"))
+                with self.assertRaisesRegex(sh.Refused, k.split()[0] + ".*earlier sshd_config file wins"):
+                    self.apply()
+                self.assertFalse(any("restart" in c for c in self.sshd_calls()))
 
     def test_a_wrong_listen_address_or_allowusers_rolls_back(self):
         for label, bad in (("listen", lambda t: t.replace("listenaddress 127.0.0.1:", "listenaddress 0.0.0.0:")),

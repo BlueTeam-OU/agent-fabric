@@ -408,7 +408,9 @@ def effective(tools: Tools, plan_allow: list[str], address: str, port: int) -> N
         got.setdefault(k, []).append(v)
     want = {"passwordauthentication": ["no"], "authorizedkeysfile": ["/etc/ssh/authorized_keys/%u"],
             "permitrootlogin": ["no"], "pubkeyauthentication": ["yes"], "kbdinteractiveauthentication": ["no"],
-            "authenticationmethods": ["publickey"], "disableforwarding": ["yes"]}
+            "authenticationmethods": ["publickey"], "disableforwarding": ["yes"],
+            # Not security, but the drop-in's reason for them (a dead path frees the pane) fails silently if overridden.
+            "clientaliveinterval": ["15"], "clientalivecountmax": ["3"]}
     for k, v in want.items():
         if got.get(k) != v:
             raise Refused(f"sshd would run with {k} {got.get(k)}, not {v[0]}: an earlier sshd_config file wins over the drop-in")
