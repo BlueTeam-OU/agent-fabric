@@ -103,7 +103,12 @@ off `main`; its key and store —
 the coordinator — filled by the coordinator as its parent
 (`fabric-secrets provision identity`, `share`, then `issue-key
 openrouter` and `issue-key openai` **once each**: a key of the account's
-own on each API; presence in its store is the check) — then handed to
+own on each API; presence in its store is the check) — then, first, the
+operator's `origin/main` (fetched by the parent) handed to the account as a git
+bundle that seeds `~/projects/blueteam-fabric` (`operator_checkout.py bundle |
+operator_checkout.py seed`; a clone already there is left alone, a human is not seeded):
+`take-bundle` reads the store's writers from that clone, and step 6c makes it over SSH
+only with the key the store's bundle brings — then the store handed to
 the account as a bundle (`store child-bundle | store take-bundle`: its
 SSH key is in that store, so it cannot pull it yet) and its first sync,
 as the account, without a pull (`sync --no-pull`); every

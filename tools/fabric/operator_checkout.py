@@ -32,14 +32,23 @@ Command line (stdout: nothing; stderr: the report lines; the callers parse the e
   operator_checkout.py ensure  --projects DIR [--dry-run]   clone when absent, fast-forward when present
   operator_checkout.py refresh --engine DIR --projects DIR  sync the operator, then move the engine to the pin
                                                             (or origin/main with no pin); moveto's entry
-  exit  0 done or said-and-carried-on; 1 the engine could not be moved (the line says why); 2 bad argument.
+  operator_checkout.py bundle  --operator DIR               the parent's side of a new account's seed: fetch the
+                                                            operator, then its origin/main as an armoured git bundle
+                                                            on stdout (new_agent step 5)
+  operator_checkout.py seed    --projects DIR               the account's side: the bundle on stdin becomes
+                                                            <projects>/blueteam-fabric, never over a path that exists
+  exit  0 done or said-and-carried-on; 1 the engine could not be moved, or a bundle could not be made or seeded
+        (the line says why); 2 bad argument.
 Standard library only; git through git.py.
 """
 from __future__ import annotations
 
+import base64
 import os
 import re
+import shutil
 import sys
+import tempfile
 from dataclasses import dataclass
 
 import importlib.util
@@ -182,6 +191,86 @@ def clone(projects: str, url: str, *, dry_run: bool = False) -> Sync:
     return Sync("cloned", f"operator checkout {op} cloned from {url}")
 
 
+# ── the seed: a new account's first operator clone, carried by its parent ──
+
+# Why it exists: the account's take-bundle (new_agent step 5) reads the store's writers from this clone's
+# origin/main, and the clone is made over SSH at step 6c with the key that very bundle brings. trust.on_main
+# keeps refusing a missing clone (no clone is never first contact), so the parent carries its own origin/main.
+BUNDLE_BEGIN = "-----BEGIN AGENT-FABRIC OPERATOR BUNDLE-----"
+BUNDLE_END = "-----END AGENT-FABRIC OPERATOR BUNDLE-----"
+BUNDLE_TIMEOUT_S = 300
+
+
+def make_bundle(op: str) -> tuple[str, str]:
+    """(armoured bundle of op's origin/main, "") or ("", why). Fetched first: a stale origin/main would seed an
+    account with a lineage the parent has since moved past, and an unreachable remote is unknown, not current."""
+    s = sync(op)
+    if s.state in ("absent", "not-a-checkout", "offline", "empty"):
+        return "", s.line or absent_line(op)
+    try:
+        if git.run(op, "rev-parse", "-q", "--verify", f"{PIN_REF}^{{commit}}", check=False).returncode != 0:
+            return "", f"operator checkout {op} has no origin/main to carry"
+        with tempfile.TemporaryDirectory(prefix="operator-bundle-") as tmp:
+            path = os.path.join(tmp, "operator.bundle")
+            git.run(op, "bundle", "create", "-q", path, PIN_REF, timeout=BUNDLE_TIMEOUT_S)
+            with open(path, "rb") as fh:
+                body = base64.encodebytes(fh.read()).decode("ascii")
+    except (git.GitError, OSError) as e:
+        return "", f"operator checkout {op}: no bundle made ({getattr(e, 'reason', e)})"
+    return f"{BUNDLE_BEGIN}\n{body}{BUNDLE_END}\n", ""
+
+
+def _unarmour(text: str) -> bytes:
+    lines = [l.strip() for l in text.strip().splitlines()]
+    if len(lines) < 3 or lines[0] != BUNDLE_BEGIN or lines[-1] != BUNDLE_END:
+        raise ValueError("not an operator bundle (no armour)")
+    try:
+        return base64.b64decode("".join(lines[1:-1]), validate=True)
+    except ValueError as e:
+        raise ValueError(f"not an operator bundle ({e})") from None
+
+
+def seed(projects: str, text: str, url: str) -> Sync:
+    """<projects>/blueteam-fabric from a parent's bundle: main checked out at the bundle's origin/main, origin
+    the SSH URL, so step 6c finds a checkout and only fast-forwards it. A path that exists is never touched.
+    Built beside its place and renamed into it, so an interruption leaves no half-made clone to be taken for one."""
+    op = path(projects)
+    if os.path.lexists(op):
+        return Sync("present", f"operator checkout {op} already exists; not seeded")
+    try:
+        data = _unarmour(text)
+    except ValueError as e:
+        return Sync("refused", f"operator checkout {op} not seeded: {e}")
+    env = _noninteractive()
+    try:
+        work = tempfile.mkdtemp(prefix=".operator-seed-", dir=projects)
+    except OSError as e:
+        return Sync("refused", f"operator checkout {op} not seeded: {e.strerror or e}")
+    try:
+        bundle_file, repo = os.path.join(work, "operator.bundle"), os.path.join(work, "repo")
+        with open(bundle_file, "wb") as fh:
+            fh.write(data)
+        heads = git.run(work, "bundle", "list-heads", bundle_file, check=False)
+        refs = [l.split()[-1] for l in heads.stdout.splitlines() if l.strip()]
+        # One ref and no other: the seed makes origin/main and nothing the parent did not mean to carry.
+        if heads.returncode != 0 or refs != [PIN_REF]:
+            return Sync("refused", f"operator checkout {op} not seeded: the bundle must hold {PIN_REF} and nothing else")
+        git.run(work, "init", "-q", "-b", "main", repo, env=env)
+        git.run(repo, "fetch", "-q", "--no-tags", bundle_file, f"+{PIN_REF}:{PIN_REF}", env=env, timeout=BUNDLE_TIMEOUT_S)
+        git.run(repo, "remote", "add", "origin", url, env=env)
+        git.run(repo, "merge", "-q", "--ff-only", "origin/main", env=env)
+        git.run(repo, "branch", "-q", "--set-upstream-to=origin/main", "main", env=env)
+        # Checked again at the last moment: another seed or a clone may have come while this one was built.
+        if os.path.lexists(op):
+            return Sync("present", f"operator checkout {op} already exists; not seeded")
+        os.rename(repo, op)
+    except (git.GitError, OSError) as e:
+        return Sync("refused", f"operator checkout {op} not seeded: {getattr(e, 'reason', None) or getattr(e, 'strerror', None) or e}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return Sync("seeded", f"operator checkout {op} seeded from the parent's origin/main; origin is {url}")
+
+
 # ── the pin ─────────────────────────────────────────────────────────
 
 @dataclass
@@ -303,8 +392,30 @@ def main(argv: list[str]) -> int:
     def usage(msg: str) -> int:
         print(f"operator_checkout: {msg}", file=sys.stderr)
         return 2
-    if not argv or argv[0] not in ("ensure", "refresh"):
-        return usage("usage: ensure --projects DIR [--dry-run] | refresh --engine DIR --projects DIR [--budget SECONDS]")
+    if not argv or argv[0] not in ("ensure", "refresh", "bundle", "seed"):
+        return usage("usage: ensure --projects DIR [--dry-run] | refresh --engine DIR --projects DIR [--budget SECONDS] "
+                     "| bundle --operator DIR | seed --projects DIR")
+    if argv[0] == "bundle":
+        if len(argv) != 3 or argv[1] != "--operator" or not argv[2]:
+            return usage("bundle needs --operator DIR and nothing else")
+        text, why = make_bundle(argv[2])
+        if why:
+            print(why, file=sys.stderr)
+            return 1
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return 0
+    if argv[0] == "seed":
+        if len(argv) != 3 or argv[1] != "--projects" or not os.path.isdir(argv[2]):
+            return usage("seed needs --projects DIR naming a directory and nothing else")
+        # Read to the end first: a writer whose reader stops early dies of SIGPIPE and fails the pipeline.
+        try:
+            text = sys.stdin.buffer.read().decode("ascii")
+        except UnicodeDecodeError:
+            text = ""
+        r = seed(argv[2], text, clone_url())
+        print(r.line, file=sys.stderr)
+        return 1 if r.state == "refused" else 0
     opts: dict[str, str] = {}
     dry = False
     rest = iter(argv[1:])

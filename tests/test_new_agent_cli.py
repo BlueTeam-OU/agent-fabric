@@ -79,7 +79,11 @@ echo "sudo: unknown user: refused by the test's stub" >&2
 exit 1
 ''',
     "useradd": r'''#!/usr/bin/env bash
-login="${@: -1}"; mkdir -p "{HOMES}/$login"; echo "$login" >> "{SEQ}/passwd"; echo "useradd $login" >> "{CALLS}"
+login="${@: -1}"; mkdir -p "{HOMES}/$login"
+# The account reaches the operator's repository as GitHub's SSH URL, which the sandbox must never dial: its git config maps that
+# URL onto the fixture's bare origin, so the seed's origin stays the real URL and 6c's fetch goes local.
+printf '[url "file://{SEQ}/operator-origin.git"]\n\tinsteadOf = git@github.com:BlueTeam-OU/blueteam-fabric.git\n' > "{HOMES}/$login/.gitconfig"
+echo "$login" >> "{SEQ}/passwd"; echo "useradd $login" >> "{CALLS}"
 ''',
     # The subordinate-range allocation records itself and writes the range
     # where the worker reads it back (AGENT_FABRIC_ETC), so the second run
@@ -191,6 +195,9 @@ sys.exit(9)
 # in order; take-bundle must be handed an armored bundle.
 ACCOUNT_SECRETS = r'''#!/usr/bin/env bash
 echo "$*" >> "{SEQ}/account-calls"
+# The real take-bundle reads the store's writers from the account's operator clone (trust.on_main): with none it refuses.
+[[ "$*" == "store take-bundle" ]] && { git -C projects/blueteam-fabric rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1 \
+  || { echo "no origin/main to read the store's writers from" >&2; exit 1; }; }
 [[ "$*" == "store take-bundle" ]] && { grep -q "BEGIN AGENT-FABRIC STORE BUNDLE" || { echo "no bundle on stdin" >&2; exit 1; }; echo "taken"; exit 0; }
 has_line account-sync "{FAULT}" && { echo "fabric-secrets: the store names another login" >&2; exit 3; }
 # sync applies the token the store holds, as secrets.env's export line;
@@ -282,6 +289,9 @@ def main() -> int:
         shutil.copy2(f"{ROOT}/runtime/python.json", f"{fab}/runtime/python.json")
         shutil.copytree(f"{ROOT}/tools/fabric/provisioning", f"{fab}/tools/fabric/provisioning", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(f"{ROOT}/tools/fabric/process.py", f"{fab}/tools/fabric/process.py")   # provisioning/bounded.py re-exports it
+        # Step 5 carries the parent's operator origin/main to the account (operator_checkout.py bundle | seed).
+        for f in ("operator_checkout.py", "git.py"):
+            shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{fab}/tools/fabric/")
         # provisioning/signing.py reads policies/signing.json through the project's one reader (guards/signing_policy.py).
         os.makedirs(f"{fab}/tools/fabric/guards", exist_ok=True)
         for f in ("__init__.py", "signing_policy.py"):
@@ -544,6 +554,8 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
         for f in ("provisioning/launch_record.py", "fabric_writes.py", "launch_provider_record.py"):
             os.makedirs(os.path.dirname(f"{src}/tools/fabric/{f}"), exist_ok=True)
             shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{src}/tools/fabric/{f}")
+        for f in ("operator_checkout.py", "git.py"):   # the account's own copy seeds and later fills its operator clone
+            shutil.copy2(f"{ROOT}/tools/fabric/{f}", f"{src}/tools/fabric/{f}")
         os.makedirs(f"{src}/runtime", exist_ok=True)
         shutil.copy2(f"{ROOT}/runtime/identity.py", f"{src}/runtime/identity.py")  # fabric_writes.py resolves the state dir through it
         # Step 7b runs the carrier's client-unit installer from the account's clone, which reads its source beside it.
@@ -572,6 +584,15 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
         fabric_ssh = f"file://{bare}"
         reg["projects"]["agent-fabric"] = {"remotes": [fabric_ssh], "license": "Apache-2.0"}
         put(roots.projects_registry(root=os.path.join(fab, "operator"), environ={}), json.dumps(reg))
+        # The parent's operator clone: a checkout whose origin/main is what step 5 carries to the account. Its origin is the
+        # URL the account's seed and 6c use: GitHub's SSH one, which each account's git config maps onto this bare repository.
+        operator, operator_origin = f"{fab}/operator", f"{seq}/operator-origin.git"
+        sh("git", "init", "-q", "--bare", "-b", "main", operator_origin)
+        sh("git", "-C", operator, "init", "-q", "-b", "main")
+        sh("git", "-C", operator, "add", "-A")
+        sh("git", "-C", operator, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "operator")
+        sh("git", "-C", operator, "remote", "add", "origin", operator_origin)
+        sh("git", "-C", operator, "push", "-q", "-u", "origin", "main")
         for name, text in FAKES.items():
             put(f"{bin_}/{name}", filled(text), 0o755)
         put(f"{seq}/farbin/hostname", '#!/usr/bin/env bash\n[[ "$1" == -s ]] && { echo far-host; exit 0; }; '
@@ -695,6 +716,13 @@ echo "systemctl $*" >> "{SEQ}/account-calls"
                 ok("…its store handed over as a bundle, then synced without a pull",
                    "secret_store child-bundle seq-login" in lines(calls)
                    and acc[:2] == ["store take-bundle", "sync --quiet --no-pull"], read(calls) + read(f"{seq}/account-calls"))
+                op = f"{h}/projects/blueteam-fabric"
+                ok("5: the operator's origin/main seeded on the account before take-bundle: main checked out, origin the clone URL, and 6c finds it current",
+                   git_out("-C", op, "symbolic-ref", "--short", "HEAD") == "main"
+                   and git_out("-C", op, "rev-parse", "origin/main") == git_out("-C", f"{fab}/operator", "rev-parse", "origin/main")
+                   and git_out("-C", op, "rev-parse", "HEAD") == git_out("-C", op, "rev-parse", "origin/main")
+                   and git_out("-C", op, "config", "--get", "remote.origin.url") == "git@github.com:BlueTeam-OU/blueteam-fabric.git"
+                   and "operator checkout" in out and "left as it is" not in out, out)
                 # No inbox cursor to move: nothing of the relay is asked of a new account (the cutover's W14).
                 ok("…and nothing of the relay: no inbox catch-up after the sync",
                    not any("relay_catchup" in ln for ln in lines(f"{seq}/account-calls")) and "relay_catchup" not in out,

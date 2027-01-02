@@ -8,6 +8,7 @@ import collections
 import json
 import sys
 
+import roots
 from provisioning import config as cfg
 from provisioning.new_agent_args import FINGERPRINT, die, say
 from provisioning.steps import Steps
@@ -52,6 +53,8 @@ def login_kind(reg: dict, login: str, path: str) -> str:
 # The one shared name a human's work needs: its reads of the state stream
 # and its messages (ADR-044 rule 3). provision share's allowlist holds it.
 HUMAN_SHARED = "CLAUDE_BRIDGE_AUTH_TOKEN"
+# Relative to the account's home, where hostexec --as starts it: the module of its own clone (step 4).
+ACCOUNT_OPERATOR_CHECKOUT = "projects/agent-fabric/tools/fabric/operator_checkout.py"
 
 
 def secrets_step(s: Steps, login: str, host: str, slug: str, fp: str, *,
@@ -98,6 +101,8 @@ def secrets_step(s: Steps, login: str, host: str, slug: str, fp: str, *,
     # synced as the account, from its own checkout, without a pull: 2 is
     # "applied, names missing", said by the verification in finish; 1 and
     # 3 are a store the account cannot read or one naming someone else.
+    if not human:
+        seed_operator(s, as_account, login)
     bundled, taken = s.indented([sys.executable, cfg.STORE, "child-bundle", login],
                                 [*as_account, "projects/agent-fabric/bin/fabric-secrets", "store", "take-bundle"])
     if bundled != 0 or taken != 0:
@@ -112,6 +117,22 @@ def secrets_step(s: Steps, login: str, host: str, slug: str, fp: str, *,
         "copy and back up:")
     say(f"     fabric-host {host} run --as {login} -- projects/agent-fabric/bin/fabric-secrets store recovery-copy")
     say("     fabric-secrets store backup")
+
+
+def seed_operator(s: Steps, as_account: list[str], login: str) -> None:
+    """The parent's own operator origin/main to the account as a git bundle, before take-bundle: take-bundle reads
+    the store's writers from the account's operator clone, which step 6c makes over SSH with the key that same
+    bundle brings. Only a bundle of the operator's history, read from a checkout the parent has just fetched; a
+    clone already on the account is left alone by the seed and said. A human account is not seeded (ADR-044:
+    whether it holds an operator tree is the owner's to decide)."""
+    try:
+        operator = roots.operator_root()
+    except ValueError as e:
+        die(f"step failed: cannot name this login's operator checkout to carry it to {login} ({e}); nothing after it ran")
+    bundled, seeded = s.indented([sys.executable, cfg.OPERATOR_CHECKOUT, "bundle", "--operator", operator],
+                                 [*as_account, "python3", "-I", ACCOUNT_OPERATOR_CHECKOUT, "seed", "--projects", "projects"])
+    if bundled != 0 or seeded != 0:
+        die(f"step failed: the operator checkout did not reach {login}; nothing after it ran")
 
 
 def assign(s: Steps, login: str, slug: str, fp: str) -> None:
