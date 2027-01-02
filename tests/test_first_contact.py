@@ -365,6 +365,18 @@ esac
         check("a rerun does nothing to the clone, says so, and reads its whole input so the writer is not cut off",
               again.returncode == 0 and "already exists; not seeded" in again.stderr and g(clone, "rev-parse", "HEAD") == head,
               (again.returncode, again.stderr))
+        # Over a real pipe and past its buffer: a seed that stops reading at an existing path breaks the writer (EPIPE).
+        proc = subprocess.Popen([sys.executable, oc, "seed", "--projects", os.path.join(t, "kid2", "projects")], env=BASE_ENV,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        epipe = False
+        try:
+            proc.stdin.write(b"A" * (4 << 20))
+            proc.stdin.close()
+        except BrokenPipeError:
+            epipe = True
+        out_, err_ = proc.communicate(timeout=120)
+        check("a rerun at an existing path reads a 4 MiB input to its end: the writer is never cut off",
+              not epipe and proc.returncode == 0 and b"already exists; not seeded" in err_, (epipe, proc.returncode, err_))
         for label, where in (("a file", "file"), ("a symlink to nowhere", "link"), ("an empty directory", "dir")):
             d = tempfile.mkdtemp(prefix="seed-path-", dir=t)
             target = os.path.join(d, "blueteam-fabric")

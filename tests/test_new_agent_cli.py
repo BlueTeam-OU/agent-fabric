@@ -196,7 +196,8 @@ sys.exit(9)
 ACCOUNT_SECRETS = r'''#!/usr/bin/env bash
 echo "$*" >> "{SEQ}/account-calls"
 # The real take-bundle reads the store's writers from the account's operator clone (trust.on_main): with none it refuses.
-[[ "$*" == "store take-bundle" ]] && { git -C projects/blueteam-fabric rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1 \
+# A human is not seeded (ADR-044: the owner has yet to decide whether it holds an operator tree), so its fixture account is exempt.
+[[ "$*" == "store take-bundle" && "$PWD" != */human-* ]] && { git -C projects/blueteam-fabric rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1 \
   || { echo "no origin/main to read the store's writers from" >&2; exit 1; }; }
 [[ "$*" == "store take-bundle" ]] && { grep -q "BEGIN AGENT-FABRIC STORE BUNDLE" || { echo "no bundle on stdin" >&2; exit 1; }; echo "taken"; exit 0; }
 has_line account-sync "{FAULT}" && { echo "fabric-secrets: the store names another login" >&2; exit 3; }

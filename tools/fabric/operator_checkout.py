@@ -28,12 +28,12 @@ branch, an unpushed commit or the working tree, so none of those is a pin. Offli
 A missing operator checkout is reported and never replaced by the engine's tree (roots: a missing root is a
 path that does not exist). An unreachable operator remote is said and is never fatal to the engine half.
 
-Command line (stdout: nothing; stderr: the report lines; the callers parse the exit status only):
+Command line (stdout: nothing, except `bundle`'s bundle; stderr: the report lines; the callers parse the exit status only):
   operator_checkout.py ensure  --projects DIR [--dry-run]   clone when absent, fast-forward when present
   operator_checkout.py refresh --engine DIR --projects DIR  sync the operator, then move the engine to the pin
                                                             (or origin/main with no pin); moveto's entry
   operator_checkout.py bundle  --operator DIR               the parent's side of a new account's seed: fetch the
-                                                            operator, then its origin/main as an armoured git bundle
+                                                            operator (its checkout fast-forwarded as `ensure` does, said), then its origin/main as an armoured git bundle
                                                             on stdout (new_agent step 5)
   operator_checkout.py seed    --projects DIR               the account's side: the bundle on stdin becomes
                                                             <projects>/blueteam-fabric, never over a path that exists
@@ -120,6 +120,7 @@ def is_checkout(op: str) -> bool:
 @dataclass
 class Sync:
     # absent | not-a-checkout | cloned | would-clone | current | updated | empty | offline | left
+    # | present | refused | seeded  (seed's: a path already there, a bundle or git refused, made)
     state: str
     line: str
 
@@ -207,6 +208,9 @@ def make_bundle(op: str) -> tuple[str, str]:
     s = sync(op)
     if s.state in ("absent", "not-a-checkout", "offline", "empty"):
         return "", s.line or absent_line(op)
+    # sync may have fast-forwarded the parent's own working tree: said, not silent.
+    if s.line:
+        print(s.line, file=sys.stderr)
     try:
         if git.run(op, "rev-parse", "-q", "--verify", f"{PIN_REF}^{{commit}}", check=False).returncode != 0:
             return "", f"operator checkout {op} has no origin/main to carry"

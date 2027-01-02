@@ -53,6 +53,8 @@ def login_kind(reg: dict, login: str, path: str) -> str:
 # The one shared name a human's work needs: its reads of the state stream
 # and its messages (ADR-044 rule 3). provision share's allowlist holds it.
 HUMAN_SHARED = "CLAUDE_BRIDGE_AUTH_TOKEN"
+# The fleet's pinned interpreter, as the worker's step 6c and fabric-secrets run the same module: the host's python3 is no floor.
+ACCOUNT_PYTHON = "/usr/local/bin/fabric-python"
 # Relative to the account's home, where hostexec --as starts it: the module of its own clone (step 4).
 ACCOUNT_OPERATOR_CHECKOUT = "projects/agent-fabric/tools/fabric/operator_checkout.py"
 
@@ -130,7 +132,7 @@ def seed_operator(s: Steps, as_account: list[str], login: str) -> None:
     except ValueError as e:
         die(f"step failed: cannot name this login's operator checkout to carry it to {login} ({e}); nothing after it ran")
     bundled, seeded = s.indented([sys.executable, cfg.OPERATOR_CHECKOUT, "bundle", "--operator", operator],
-                                 [*as_account, "python3", "-I", ACCOUNT_OPERATOR_CHECKOUT, "seed", "--projects", "projects"])
+                                 [*as_account, ACCOUNT_PYTHON, "-I", ACCOUNT_OPERATOR_CHECKOUT, "seed", "--projects", "projects"])
     if bundled != 0 or seeded != 0:
         die(f"step failed: the operator checkout did not reach {login}; nothing after it ran")
 
