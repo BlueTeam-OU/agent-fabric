@@ -22,7 +22,9 @@ SETTINGS = ["ListenAddress 127.0.0.1", "PasswordAuthentication no", "KbdInteract
             "AllowAgentForwarding no", "X11Forwarding no", "PermitTunnel no", "GatewayPorts no",
             "AuthorizedKeysFile /etc/ssh/authorized_keys/%u",
             # every client is local: no per-source penalty for loopback, the deck's burst admitted
-            "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100"]
+            "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100",
+            # a dead path must free the sshd half in under a minute
+            "ClientAliveInterval 15", "ClientAliveCountMax 3"]
 
 
 def dry(tmp: str, key_text: str, platform: str = "fedora-qubes", enter: str = "") -> subprocess.CompletedProcess[str]:

@@ -388,8 +388,10 @@ def ssh_argv(account: str, mode: str, pin: tuple[str, int], known_hosts: str, ke
     `shell` for none, `attach` for --attach. The word follows `--`: OpenSSH reads options after the destination too, and a bare --wait is
     `unknown option -- -` (ssh 10.0)."""
     address, port = pin
+    # Keepalives: a link whose network path died would otherwise hang the pane until TCP gives up (15-30 minutes);
+    # 15 s x 3 notices it in 45 s. The sshd drop-ins carry the matching ClientAlive* so the far half goes too.
     return ["ssh", "-i", key, "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={known_hosts}",
-            "-o", "StrictHostKeyChecking=yes", *(["-p", str(port)] if port != 22 else []), "-t",
+            "-o", "StrictHostKeyChecking=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", *(["-p", str(port)] if port != 22 else []), "-t",
             f"{account}@{address}", "--", SSH_WORDS.get(mode) or mode or "shell"]
 
 

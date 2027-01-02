@@ -149,7 +149,8 @@ class Render(unittest.TestCase):
         lines = plan().dropin.splitlines()
         for want in ("ListenAddress 192.168.200.79", "Port 22", "AllowUsers op probe-h2", "PasswordAuthentication no",
                      "AuthenticationMethods publickey", "AuthorizedKeysFile /etc/ssh/authorized_keys/%u", "PermitRootLogin no",
-                     "AllowTcpForwarding no", "PerSourcePenaltyExemptList 127.0.0.1,::1"):
+                     "AllowTcpForwarding no", "PerSourcePenaltyExemptList 127.0.0.1,::1",
+                     "ClientAliveInterval 15", "ClientAliveCountMax 3"):
             self.assertIn(want, lines)
         self.assertNotIn("ListenAddress 127.0.0.1", lines)
         self.assertEqual(sum(ln.startswith("AllowUsers ") for ln in lines), 1)

@@ -112,6 +112,11 @@ AuthorizedKeysFile /etc/ssh/authorized_keys/%u
 AllowUsers ${logins[*]}
 PerSourcePenaltyExemptList 127.0.0.1,::1
 MaxStartups 100
+# A deck link whose network path died would leave its sshd half, and the
+# terminal it holds, attached until TCP times out (15-30 minutes); probing
+# every 15 s and dropping after 3 misses frees it in under a minute.
+ClientAliveInterval 15
+ClientAliveCountMax 3
 EOF
 
 # Every login's forced command is the one root-owned enter-ssh (ADR-048 §4).
@@ -166,5 +171,5 @@ Operator side, as `user` — printed, never run here; the key comes BEFORE this 
     ssh-keygen -t ed25519 -f ~/.ssh/fabric_deck      # with a passphrase
     ssh-add ~/.ssh/fabric_deck
     fabric-ssh-hosts known-hosts > ~/.ssh/known_hosts.fabric   # once the pin is merged
-    ssh -o UserKnownHostsFile=~/.ssh/known_hosts.fabric -o StrictHostKeyChecking=yes -i ~/.ssh/fabric_deck -t <login>@127.0.0.1 --watch
+    ssh -o UserKnownHostsFile=~/.ssh/known_hosts.fabric -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i ~/.ssh/fabric_deck -t <login>@127.0.0.1 --watch
 EOF

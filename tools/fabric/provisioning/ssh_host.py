@@ -302,7 +302,10 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
         "AllowTcpForwarding no", "AllowStreamLocalForwarding no", "AllowAgentForwarding no", "X11Forwarding no",
         "PermitTunnel no", "GatewayPorts no", "PermitUserEnvironment no", "PermitUserRC no",
         "AuthorizedKeysFile /etc/ssh/authorized_keys/%u", f"AllowUsers {' '.join(allow)}",
-        "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100", ""])
+        "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100",
+        # A deck link whose path died leaves its sshd half (and the harness terminal it holds) attached until TCP
+        # times out; probing every 15 s, dropping after 3 misses, frees it in under a minute.
+        "ClientAliveInterval 15", "ClientAliveCountMax 3", ""])
     return Plan(user, str(listen), sshd["port"], placed, dropin,
                 {n: f'command="{libexec}/enter-ssh",restrict,pty {deck_key}\n' for n in placed},
                 f'from="{label}",restrict {coordinator_key}\n', label)
