@@ -1137,6 +1137,40 @@ def jobs_sweep(run: Callable[..., Any] = subprocess.run, log: Callable[[str], No
         log(f"agentd: jobs sweep: closed {len(closed)} delivered job(s) whose evidence landed: {', '.join(closed)}")
 
 
+# The parent's relay of sealed handoffs (ADR-076 rule 3): `fabric-secrets store relay` on this account, every five minutes.
+# Run on every account: one with no child says so and exits 0. A handoff waits one cycle for the relay, one push and one
+# sync, so a longer period is latency nobody asked for and a shorter one is a fetch of every granter's mirror for nothing.
+STORE_RELAY_EVERY_S = 300
+# A refresh of each granter's mirror and of each recipient's, each a verified fetch: past four minutes the cycle hung.
+STORE_RELAY_TIMEOUT_S = 240
+_store_relay_said: list[str] = [""]
+
+
+def store_relay(run: Callable[..., Any] = subprocess.run, log: Callable[[str], None] = _stderr,
+                said: list[str] = _store_relay_said) -> None:
+    """One relay cycle as a child, so that a hung fetch is ended by its timeout and never holds the daemon. Exit 0 is said
+    nowhere; exit 1 is a handoff refused or waiting or a grant open past its expiry, and its lines are said once per change,
+    not every five minutes (the report file, `fabric-secrets status` and `fabric-ctl keys` carry them for as long as they
+    hold); any other exit is a failure, said with its last line."""
+    try:
+        p = run([os.path.join(FABRIC_ROOT, "bin", "fabric-secrets"), "store", "relay"], capture_output=True, text=True,
+                timeout=STORE_RELAY_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)
+    except subprocess.TimeoutExpired:
+        log(f"agentd: store relay: ended after {STORE_RELAY_TIMEOUT_S} s; the handoffs stay where they were")
+        return
+    if p.returncode == 0:
+        said[0] = ""
+        return
+    text = (p.stdout or "").strip()
+    if p.returncode == 1 and text:
+        if text != said[0]:
+            said[0] = text
+            log("agentd: store relay: " + "; ".join(text.splitlines()))
+        return
+    tail = (p.stderr or p.stdout or "").strip().splitlines()[-1:] or ["no output"]
+    log(f"agentd: store relay: exit {p.returncode}: {tail[0]}")
+
+
 # The holder reads its claimants' state records for the pool's own end (ADR-037 rule 14, R2c and R2d). A record is posted at
 # least every ten minutes, so a quarter of an hour sees each claimant's newest; the reopening waits a day on top of it.
 POOL_CLAIMS_EVERY_S = 900
@@ -1294,6 +1328,7 @@ def main(argv: list[str] | None = None, *, stop: threading.Event | None = None) 
         # The jobs sweep (ADR-037 rule 12), on the same stagger as the tools report: fifteen accounts asking GitHub at
         # one moment after a fleet restart is what the stagger exists to avoid.
         Ticker("jobs sweep", jobs_sweep, JOBS_SWEEP_EVERY_S, first_s=tools_mod.first_run_delay_s(me["address"])).start()
+        Ticker("store relay", store_relay, STORE_RELAY_EVERY_S, first_s=tools_mod.first_run_delay_s(me["address"])).start()
         # Only the resident daemon samples: a --once run would add a lone
         # sample with no minute behind it.
         pressure_sampler = pressure.sampler()
