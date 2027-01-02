@@ -897,17 +897,19 @@ elif how == "add":
     open(os.path.join(tree, "tools", "fabric", "new_module.py"), "w").write("X = 1\n")
 elif how == "remove":
     os.remove(target)
+elif how == "vanish":
+    os.rename(os.path.join(tree, "tools"), os.path.join(tree, "tools.gone"))
 print("after:", intake.engine_moved())
 """
 
 
-@case("the watch's engine stamp moves with a changed, touched, added or removed module, and not without one")
+@case("the watch's engine stamp moves with a changed, touched, added or removed module or an unreadable tree, and not without one")
 def _():
     import shutil
     scratch = tempfile.mkdtemp(prefix="j276-")
     P.SCRATCH.append(scratch)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": scratch, "TMPDIR": scratch, "PYTHONDONTWRITEBYTECODE": "1"}
-    for how, moved in (("none", False), ("edit", True), ("touch", True), ("add", True), ("remove", True)):
+    for how, moved in (("none", False), ("edit", True), ("touch", True), ("add", True), ("remove", True), ("vanish", True)):
         tree = os.path.join(scratch, how)
         for sub in ("tools", "runtime", os.path.join("communication", "gzcoord")):
             shutil.copytree(os.path.join(HERE, sub), os.path.join(tree, sub), ignore=shutil.ignore_patterns("__pycache__", "tests"))
