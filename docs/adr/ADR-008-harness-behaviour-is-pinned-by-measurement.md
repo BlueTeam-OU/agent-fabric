@@ -80,6 +80,12 @@ directory it starts in. The keys, and why:
   when the writer rewrites the file, without a relaunch; what a missing
   entry does is not read back, so the writer lists only what exists
   (A 2026-12-09).
+- `enabledMcpjsonServers` and `disabledMcpjsonServers`, written by the
+  launcher at each launch, never by the bootstrap: only the launch knows
+  the role. Every server named in a registered project's `.mcp.json` is
+  in one of the two lists, enabled when that project's taxonomy names it
+  for the bound role (`roles[].mcp_servers`) and disabled otherwise, so
+  no session asks the person at the keyboard (A 2027-01-02).
 
 The harness's system prompt is kept verbatim as
 `runtime/claude-code/harness/en.md`, the source a locale translates.
@@ -141,6 +147,18 @@ behaviour a property of the account, not of where a session was started.
    review class's report as the review gate, never the `advisor` tool or
    the harness's own review skill. The tool descriptions are read on
    each new build, as the harness prompt is (rule 5).
+9. A project's `.mcp.json` servers are settled per role at user scope,
+   never in a checkout (A 2027-01-02). On 2.1.332 a checkout's
+   `.claude/settings.local.json` reaches its linked worktrees only when
+   the folder is trusted, and never reaches a clone. User scope reaches
+   all three. A server in neither list still asks, and
+   `enableAllProjectMcpServers: false` does not deny it. So the launcher
+   sorts every server it can see into one of the two lists, and a server
+   added to a `.mcp.json` after a launch asks until the next launch.
+   Enabling by name approves whatever command the project later puts
+   under that name: such a change is the project's reviewed change to
+   `.mcp.json`, and ADR-043's rule that code an MCP server runs passes
+   the fleet's guards still holds.
 
 ## 6. Consequences
 
@@ -184,3 +202,4 @@ The body above reads current; each change's full note is in [history/ADR-008-ame
 | 2026-12-07 | The fabric's text wins over a tool description; two outward tools fenced | §2: `RemoteTrigger` denied, `Artifact` asked; §5 rule 8 |
 | 2026-12-09 | A session's job directories are working directories | §2: `permissions.additionalDirectories` |
 | 2026-12-09 | The job directories' lift is read back | §2: `permissions.additionalDirectories` read back, hot-reloaded |
+| 2027-01-02 | A project's `.mcp.json` servers are settled per role at launch | §2: `enabledMcpjsonServers`/`disabledMcpjsonServers`; §5 rule 9 |

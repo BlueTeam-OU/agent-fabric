@@ -276,8 +276,10 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-07 — the fabric's text wins over a tool description (`git.md`, delegation, GZCoord, the review gate); `RemoteTrigger` denied, `Artifact` asked (§2, §5 rule 8).
 - A 2026-12-09 — `permissions.additionalDirectories` lists the existing `~/projects`, `~/drain-wc` and scratch root as real paths (§2).
 - A 2026-12-09 — read back on 2.1.332: a listed directory is a working directory, and a running session takes the key without a relaunch (§2).
+- A 2027-01-02 — a project's `.mcp.json` servers are settled per role at user scope by the launcher: each is enabled when the project's taxonomy names it for the role, else disabled; a checkout's local approval never reaches a clone (§2, §5 rule 9).
 - Keywords: Claude Code, harness, settings.json, attribution, Co-Authored-By,
-  auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build.
+  auto-update, DISABLE_AUTOUPDATER, verbose, auto mode, system prompt, build,
+  MCP, .mcp.json, enabledMcpjsonServers.
 
 ### ADR-009 — Fleet operations are signed control-plane actions (Accepted)
 
@@ -716,6 +718,10 @@ its record disagree, the record wins. Look it up, never read it whole:
   keep do (§5 rule 11).
 - A 2026-12-31 — a doorbell in a plan is blocked at
   `UserPromptSubmit`; the watch delivers on release (r5).
+- A 2027-01-02 — a project `env` key that steers the hooks
+  (`AGENT_FABRIC_ROOT`, `PATH`, ...) is refused by the render (r9).
+- A 2027-01-02 — the start drain ends in one stdout verdict line,
+  so a refused or failed drain is never silence (r2).
 - Keywords: session, lifecycle, inbox watch, Monitor, gzcoord-inbox,
   --follow, opening prompt, resume, auto mode, defaultMode, plan mode,
   hold, planning, presence, doorbell, channel turn, branch sweep,

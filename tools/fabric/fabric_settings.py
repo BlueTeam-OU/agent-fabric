@@ -13,7 +13,9 @@ $CLAUDE_PROJECT_DIR/../agent-fabric: a worktree not beside agent-fabric
 (~/drain-wc/<date>/<project>-j<N>-...) found no guard there, and the clone
 guard's fallback asked on every Bash call (job j162, 2026-12-09). Every
 launch exports AGENT_FABRIC_ROOT into the claude process, which each hook
-inherits (tools/fabric/launch.py, ADR-022 A 2026-10-30); the default is
+inherits (tools/fabric/launch.py, ADR-022 A 2026-10-30) unless the
+project's own "env" sets it, which wins in the hook process: the render
+refuses such a file (HOOK_STEERING_ENV, j175). The default is
 the control plane's fixed home, for a claude started without the
 launcher. The project's own keys (enabledPlugins, permissions, ...) are
 kept; hooks, statusLine and the template's env keys are the template's.
@@ -42,6 +44,17 @@ ROOT_REF = "$CLAUDE_PROJECT_DIR"
 PROJECT_ROOT_REF = "${AGENT_FABRIC_ROOT:-$HOME/projects/agent-fabric}"
 SIBLING_ROOT_REF = "$CLAUDE_PROJECT_DIR/../agent-fabric"
 TEMPLATE_KEYS = ("statusLine", "hooks")
+# A project settings "env" key is in the environment of every hook process, over the
+# launcher's export (read back live, Claude Code 2.1.332, j175). The rendered hooks find
+# their guard through AGENT_FABRIC_ROOT (HOME for its default), run bash and grep through
+# PATH, and bash, the loader, git and python read the rest before the guard's first line.
+# A named set, not an allowlist: a project's own configuration (one carries
+# AGENT_FABRIC_ACTIONS_INCLUDED_MINUTES) is its business, whoever reads it.
+HOOK_STEERING_ENV = frozenset({
+    "AGENT_FABRIC_ROOT", "HOME", "PATH", "BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH",
+    "IFS", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+})
+HOOK_STEERING_PREFIXES = ("LD_", "BASH_FUNC_", "GIT_")
 
 
 class TemplateError(ValueError):
@@ -86,6 +99,11 @@ def render_project(have: str | None, root: str = FABRIC) -> str:
         env = doc.get("env", {})
         if not isinstance(env, dict):
             raise ValueError("the project's \"env\" is not a JSON object")
+        steering = sorted(k for k in env if k in HOOK_STEERING_ENV or k.startswith(HOOK_STEERING_PREFIXES))
+        if steering:
+            raise ValueError(f"the project's \"env\" sets {', '.join(steering)}, which would steer the fabric's "
+                             "hooks: a project env key reaches every hook process over the launcher's export "
+                             "(j175); remove it from the file")
         doc["env"] = {**env, **tpl["env"]}
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 

@@ -81,6 +81,10 @@
           "types": {
             "description": "Observation types that assign this role regardless of path.",
             "type": "array", "items": { "type": "string" }
+          },
+          "mcp_servers": {
+            "description": "The names of this project's .mcp.json servers a session of this role enables; every other server there is disabled for it at launch (agent-fabric ADR-008 rule 9). Absent or empty: none.",
+            "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true
           }
         }
       }
