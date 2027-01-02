@@ -91,8 +91,12 @@ switches that clone too, under step 6's rules: only if it differs, never in a dr
 
 THE CLAUDE ACCOUNT (ADR-031; the owner, 2026-10-07). Assigned after new-agent
 by fabric-accounts, the token was written but the account's own sync
-refused it until identities/keys/ merged; new-agent's first sync (bundle,
-take-bundle, sync --no-pull) applies what the store holds before that. So
+refused it until identities/keys/ merged; new-agent's first sync (operator seed,
+bundle, take-bundle, sync --no-pull) applies what the store holds before that. The
+seed is this login's operator origin/main, fetched and carried as a git bundle to
+~/projects/blueteam-fabric (operator_checkout.py bundle | seed): take-bundle reads the
+store's writers from that clone, which step 6c would make only after this bundle brings
+the SSH key. A clone already there is never overwritten; a human is not seeded (ADR-044). So
 the slug is checked against this login's templates before any account is
 made — unknown, tokenless or unreadable all refuse, never skip — the token
 is written by the same writer fabric-accounts uses (fabric-secrets store
@@ -325,7 +329,8 @@ def run_steps(o: dict, login: str, role: str, host: str, dry: bool, remote: dict
             f"fabric-secrets sync --no-pull as {login}")
     elif dry:
         say(f"would: store_enroll.py {login} --host {host} --role {role} --born-now; provision identity, share, issue-key openrouter "
-            f"and openai (each once); its store to {login} as a bundle; fabric-secrets sync --no-pull as {login}")
+            f"and openai (each once); this login's operator origin/main to {login} as a git bundle, seeding "
+            f"~/projects/blueteam-fabric unless it is there; its store to {login} as a bundle; fabric-secrets sync --no-pull as {login}")
         say(f"would: fabric-secrets store assign {slug} {login} (token {fp}), before the bundle" if slug else
             "would: assign no Claude account (--no-claude-account: the broker path only)")
     else:

@@ -712,6 +712,7 @@ echo "$*" >> {fk}/hx.calls
 [[ $1 == --resolve ]] && exit "$(cat {fk}/resolve.rc 2>/dev/null || echo 0)"
 case "$*" in
   *host-check*) [[ -e {fk}/check.fails ]] && {{ echo "unreachable" >&2; exit 255; }}; cat {fk}/reports 2>/dev/null || echo "$1"; [[ -e {fk}/present ]] && echo "account: present" || echo "account: absent" ;;
+  *operator_checkout.py*seed*) cat > {fk}/seeded; [[ -e {fk}/seed.fails ]] && exit 1 ;;
   *take-bundle*) cat > {fk}/taken; grep -q BEGIN {fk}/taken ;;
   *sync*) exit "$(cat {fk}/sync.rc 2>/dev/null || echo 0)" ;;
 esac
@@ -725,6 +726,14 @@ if a[:1] == ["child-bundle"]:
     import os
     sys.exit(1 if os.path.exists("{fk}/bundle.fails") else 0)
 sys.exit(0)
+""")
+        # The parent's side of the operator seed: the bundle on stdout, its argv kept.
+        opcheckout = put(f"{fk}/operator_checkout.py", f"""import os, sys
+open("{fk}/opcheckout.calls", "a").write(" ".join(sys.argv[1:]) + "\\n")
+if os.path.exists("{fk}/opbundle.fails"):
+    print("operator checkout: remote unreachable", file=sys.stderr)
+    sys.exit(1)
+print("-----BEGIN AGENT-FABRIC OPERATOR BUNDLE-----")
 """)
         # The parent's store: templates answer from $fk/templates, assign
         # from $fk/assign (its rows, then its exit); provision writes.
@@ -744,8 +753,8 @@ esac
         reg = put(f"{fk}/root/projects/registry.json", json.dumps({"projects": {"demo": {"remotes": ["https://h/o/d.git", "git@h:o/d.git"]}}}))
         hosts = put(f"{fk}/hosts.json", json.dumps({"hosts": {"here": {"ssh": None}, "far": {"ssh": "op@far"}},
                                                     "placement": {"placed": "far"}}))
-        saved = (cfg.HX, cfg.STORE, cfg.SECRETS, cfg.STORE_ENROLL, cfg.ROOT, os.environ.get("AGENT_FABRIC_OPERATOR"))
-        cfg.HX, cfg.STORE, cfg.SECRETS, cfg.STORE_ENROLL = hx, store, secrets, enroll
+        saved = (cfg.HX, cfg.STORE, cfg.SECRETS, cfg.STORE_ENROLL, cfg.ROOT, os.environ.get("AGENT_FABRIC_OPERATOR"), cfg.OPERATOR_CHECKOUT)
+        cfg.HX, cfg.STORE, cfg.SECRETS, cfg.STORE_ENROLL, cfg.OPERATOR_CHECKOUT = hx, store, secrets, enroll, opcheckout
         # The instance data (registry, roles) is the operator root's.
         os.environ["AGENT_FABRIC_OPERATOR"] = f"{fk}/root"
         os.makedirs(f"{fk}/root/identities/roles/r")
@@ -780,7 +789,7 @@ esac
             signed.clear()
             vias.clear()
             na.signing_key = lambda login, host, via="": signed.append((login, host)) or vias.append(via) or signing_rc
-            for f in ("hx.calls", "taken", "secrets.calls"):
+            for f in ("hx.calls", "taken", "seeded", "secrets.calls", "opcheckout.calls"):
                 if os.path.exists(f"{fk}/{f}"):
                     os.remove(f"{fk}/{f}")
             saved_env = os.environ.get("AGENT_FABRIC_HOSTS_REGISTRY")
@@ -836,6 +845,25 @@ esac
             check("the whole run on fakes: the bundle handed over, prepare and finish with the clone",
                   rc == 0 and open(f"{fk}/taken").read().startswith("-----BEGIN") and "finish new r --clone demo=git@h:o/d.git" in calls,
                   f"{msg}\n{err}")
+            hxl = calls.splitlines()
+            at = {k: next((i for i, ln in enumerate(hxl) if k in ln), -1) for k in ("prepare new", "operator_checkout.py seed", "take-bundle", "sync")}
+            check("the operator seeded on the account after prepare, before take-bundle and the sync; the parent's side bundles its operator",
+                  -1 not in at.values() and at["prepare new"] < at["operator_checkout.py seed"] < at["take-bundle"] < at["sync"]
+                  and open(f"{fk}/seeded").read().startswith("-----BEGIN AGENT-FABRIC OPERATOR BUNDLE")
+                  and open(f"{fk}/opcheckout.calls").read() == f"bundle --operator {fk}/root\n", f"{at}\n{calls}")
+            put(f"{fk}/seed.fails", "")
+            rc, msg, err, calls = orchestrate("new", "r")
+            check("a seed the account refused stops step 5 before take-bundle, named",
+                  rc == 1 and "the operator checkout did not reach new" in msg and "take-bundle" not in calls and "finish" not in calls, f"{msg}\n{calls}")
+            os.remove(f"{fk}/seed.fails")
+            put(f"{fk}/opbundle.fails", "")
+            rc, msg, err, calls = orchestrate("new", "r")
+            check("a parent that cannot bundle its operator stops the same way: nothing seeded, nothing taken",
+                  rc == 1 and "the operator checkout did not reach new" in msg and "take-bundle" not in calls, f"{msg}\n{calls}")
+            os.remove(f"{fk}/opbundle.fails")
+            rc, msg, err, calls = orchestrate("new", "r", "--dry-run")
+            check("the dry run's step 5 line names the operator seed",
+                  rc == 0 and "would: store_enroll.py new" in err and "operator origin/main to new as a git bundle, seeding ~/projects/blueteam-fabric" in err, err)
             put(f"{fk}/bundle.fails", "")
             rc, msg, err, calls = orchestrate("new", "r")
             check("a bundle that failed is a failed hand-over, whatever the account took",
@@ -1104,6 +1132,8 @@ esac
             check("…its store: identity and the relay credential only — no template, no other name, no issued key",
                   sc == ["provision identity person --host far", "provision share person --name CLAUDE_BRIDGE_AUTH_TOKEN"],
                   sc)
+            check("…and no operator seed: whether a human holds an operator tree is the owner's decision (ADR-044)",
+                  "operator_checkout" not in calls and not os.path.exists(f"{fk}/seeded"), calls)
             check("…handed over and synced as itself, no inbox catch-up (nothing of the relay)",
                   open(f"{fk}/taken").read().startswith("-----BEGIN")
                   and "relay_catchup" not in calls, calls)
@@ -1134,6 +1164,7 @@ esac
             check("…and a kinds that is not a table is no answer: refused", rc == 1 and "cannot be read" in msg, msg)
         finally:
             cfg.HX, cfg.STORE, cfg.SECRETS, cfg.STORE_ENROLL, cfg.ROOT = saved[:5]
+            cfg.OPERATOR_CHECKOUT = saved[6]
             if saved[5] is None:
                 os.environ.pop("AGENT_FABRIC_OPERATOR", None)
             else:

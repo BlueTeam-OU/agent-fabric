@@ -41,11 +41,10 @@ def main() -> int:
     pin = ("127.0.0.1", 22)
     for mode, word in (("--wait", "--wait"), ("--watch", "--watch"), ("--resume", "--resume"), ("--attach", "attach"), ("", "shell")):
         want = ["ssh", "-i", "/k", "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile=/kh", "-o", "StrictHostKeyChecking=yes",
-                "-t", "acct@127.0.0.1", "--", word]
+                "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-t", "acct@127.0.0.1", "--", word]
         check(f"mode {mode or '(none)'} → ... acct@127.0.0.1 -- {word}", moveto.ssh_argv("acct", mode, pin, "/kh", "/k") == want,
               moveto.ssh_argv("acct", mode, pin, "/kh", "/k"))
-    check("a port other than 22 adds -p before -t", moveto.ssh_argv("acct", "", ("10.0.0.5", 2222), "/kh", "/k")[8:12] == ["StrictHostKeyChecking=yes", "-p", "2222", "-t"]
-          or moveto.ssh_argv("acct", "", ("10.0.0.5", 2222), "/kh", "/k")[9:12] == ["-p", "2222", "-t"])
+    check("a port other than 22 adds -p before -t", moveto.ssh_argv("acct", "", ("10.0.0.5", 2222), "/kh", "/k")[-7:-4] == ["ServerAliveCountMax=3", "-p", "2222"])
 
     print("fabric-host ssh-pin: sshd, never ssh")
     keys = ["ssh-ed25519 AAAA"]
@@ -110,7 +109,7 @@ def main() -> int:
         fabric_host_says("ssh 127.0.0.1 22")
         for word, flag in (("--wait", ["--wait"]), ("--watch", ["--watch"]), ("--resume", ["--resume"]), ("attach", ["--attach"]), ("shell", [])):
             rc, out, calls = mv("acct", "--via", "ssh", *flag)
-            want = ["-i", key, "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={kh}", "-o", "StrictHostKeyChecking=yes", "-t",
+            want = ["-i", key, "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={kh}", "-o", "StrictHostKeyChecking=yes", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-t",
                     "acct@127.0.0.1", "--", word]
             check(f"--via ssh {' '.join(flag) or '(no mode)'}: exactly that argv, once, and no sudo", rc == 0 and ssh_calls(calls) == [want]
                   and not any(c[0] == "sudo" for c in calls), (rc, calls, out))
