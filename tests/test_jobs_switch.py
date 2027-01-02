@@ -1346,11 +1346,18 @@ def main() -> int:
         rc, out, err = w.switch()
         after = subprocess.run(["git", "-C", w.repo, "branch", "-a"], capture_output=True, text=True, check=True, env=git_env()).stdout
         check("empty origin: refused, naming the remote and the first push",
-              rc == 1 and f"origin ({empty}) has no branches yet" in err and "git push origin HEAD:main" in err and "Traceback" not in err, out + err)
+              rc == 1 and f"origin ({empty}) has no branches yet" in err and "git push origin HEAD:<branch>" in err and "Traceback" not in err, out + err)
         check("empty origin: no branch, no worktree, the job stays queued",
               before == after and w.job(j1)["state"] == "queued" and not w.job(j1).get("branch")
               and len(subprocess.run(["git", "-C", w.repo, "worktree", "list"], capture_output=True, text=True, env=git_env()).stdout.splitlines()) == 1,
               after)
+        w = World()
+        j1 = w.add("first on an empty remote with a token in its URL")
+        unhead(w, empty)
+        subprocess.run(["git", "-C", w.repo, "remote", "set-url", "origin", "file://u:sekrit@" + empty], check=True, env=git_env())
+        rc, out, err = w.switch()
+        check("empty origin: the URL is named without its userinfo (no token in the refusal)",
+              rc == 1 and "no branches yet" in err and "sekrit" not in err and f"file://{empty}" in err, out + err)
         w = World()
         j1 = w.add("first on a headless remote")
         dangling = os.path.join(origins, "dangling.git")

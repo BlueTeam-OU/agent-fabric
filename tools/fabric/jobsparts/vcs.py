@@ -6,6 +6,7 @@ Every call is bounded and an argument list. A call that fails is a VcsError sayi
 from __future__ import annotations
 
 import os
+import re
 from fabric_jobs.base import FABRIC_ROOT, _load
 
 git = _load("fabric_git", os.path.join(FABRIC_ROOT, "tools", "fabric", "git.py"))
@@ -25,8 +26,9 @@ class EmptyRemote(VcsError):
     """origin has no branch at all: nothing to branch from until someone makes the repository's first push."""
 
     def __init__(self, url: str) -> None:
-        self.url = url
-        super().__init__(f"origin ({url}) has no branches yet")
+        # The URL can carry a token as userinfo (https://user:token@host/...): it is named without it, as gh.py names none.
+        self.url = re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^@/]*@", r"\1", url)
+        super().__init__(f"origin ({self.url}) has no branches yet")
 
 
 def run(repo: str, *args: str, check: bool = True, timeout: float = 60):

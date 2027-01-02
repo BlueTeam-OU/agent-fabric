@@ -416,7 +416,8 @@ def _choose(wc: str, job: dict, *, kind: str, needs_merged: bool, repoint: bool)
     except vcs.EmptyRemote as e:
         # Not created here: the first push to a new repository is its owner's or its project's, never a side effect of a switch.
         raise Refused(f"origin ({e.url}) has no branches yet: push the repository's first commit to its default branch "
-                      "(git push origin HEAD:main from a clone with one), then switch again") from None
+                      "(git push origin HEAD:<branch> from a clone with one: the branch the remote's HEAD names, main unless it was set up otherwise), "
+                      "then switch again") from None
     except vcs.VcsError as e:
         raise Refused(f"the branch for {job['id']} could not be chosen: {e}") from None
     except vcs.gh.GhError as e:
