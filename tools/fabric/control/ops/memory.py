@@ -4,10 +4,12 @@ extractor here keeps."""
 from __future__ import annotations
 
 import base64
+import errno
 import gzip
 import hashlib
 import os
 import re
+import stat
 import subprocess
 import sys
 from typing import Any, Callable
@@ -51,6 +53,95 @@ def memory_slug(directory: str) -> str:
                    for c in os.path.abspath(directory))
 
 
+def _slug_table(copies: list[str]) -> tuple[dict[str, str], set[str]]:
+    by_slug: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for d in copies:
+        k = memory_slug(d)
+        if k in by_slug:
+            ambiguous.add(k)
+        else:
+            by_slug[k] = d
+    return by_slug, ambiguous
+
+
+def resolves_to_working_copy(slug: str, home: str | None = None, projects_dir: str | None = None,
+                             fabric: str | None = None) -> bool:
+    """Whether the drain would read a memory directory of this slug: the one rule memory_dirs applies, for a caller
+    that holds one slug (the write-time check). A slug that names no direct child of projects_dir, or two, is not read."""
+    home = os.path.expanduser("~") if home is None else home
+    projects_dir = os.path.join(home, "projects") if projects_dir is None else projects_dir
+    # The checkout the drain itself files the projects root under (memory() passes this root to memory_dirs).
+    fabric = roots.checkout_root(home, empty_is_set=True) if fabric is None else fabric
+    if slug == memory_slug(projects_dir):
+        return os.path.isdir(fabric)
+    try:
+        copies = [d for d in (os.path.join(projects_dir, n) for n in sorted(os.listdir(projects_dir))) if os.path.isdir(d)]
+    except OSError:
+        return False
+    by_slug, ambiguous = _slug_table(copies)
+    return slug in by_slug and slug not in ambiguous
+
+
+def _carries_roles_class(head: str) -> bool:
+    """The harvester's reading of one front matter, reduced to the one question: a non-empty `roles_class`, at the top
+    level or directly under `metadata:` (harvest_memory.parse_memory flattens exactly these), its value unquoted.
+    An empty `roles_class: ""` or one nested under another section is a memory the harvester skips."""
+    section = None
+    for line in head.split("\n"):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if re.fullmatch(r"^\S+:\s*$", line):
+            section = line.split(":")[0].strip()
+            continue
+        km = re.fullmatch(r"^\s*([A-Za-z_][A-Za-z0-9_-]*):\s*(.*)$", line)
+        if not km:
+            continue
+        if not line.startswith((" ", "\t")):
+            section = None
+        if km.group(1) == "roles_class" and section in (None, "metadata"):
+            value = km.group(2).strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            if value.strip():
+                return True
+    return False
+
+
+def _drainable(memory: str) -> int | None:
+    """How many memories of a directory opt into the drain (carry a roles_class): the count a store nobody resolves
+    still owes, since the harvester never runs on it. Read off the front matter only, so a file the harvester would
+    refuse or hold is still counted: the number says work waits, not what the drain will make of it. None when the
+    count cannot be made (the directory or a regular memory file unreadable): unknown stays unknown. Only regular files
+    are opened, without blocking: any session of the account may leave a FIFO named *.md there, and an open on it would
+    hold the whole op for ever."""
+    try:
+        names = os.listdir(memory)
+    except OSError:
+        return None
+    n = 0
+    for name in names:
+        if not name.endswith(".md") or name == "MEMORY.md":
+            continue
+        fd = -1
+        try:
+            fd = os.open(os.path.join(memory, name), os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                continue
+            with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
+                text = fh.read(65536)
+        except OSError as e:
+            if e.errno in (errno.ENOENT, errno.ELOOP):
+                continue   # gone since the listing, or a dangling link: not a memory of this directory
+            return None
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        if text.startswith("---\n") and "\n---\n" in text:
+            n += _carries_roles_class(text[4:text.index("\n---\n", 3)])
+    return n
+
+
 def memory_dirs(home: str | None = None, projects_dir: str | None = None, fabric: str | None = None) -> list[dict]:
     """A session started in ~/projects itself keeps its memory under the
     projects root's slug, which names no working copy: that workspace's
@@ -70,14 +161,7 @@ def memory_dirs(home: str | None = None, projects_dir: str | None = None, fabric
         copies = [d for d in (os.path.join(projects_dir, n) for n in sorted(os.listdir(projects_dir))) if os.path.isdir(d)]
     except OSError:
         copies = []   # no projects dir
-    by_slug: dict[str, str] = {}
-    ambiguous: set[str] = set()
-    for d in copies:
-        k = memory_slug(d)
-        if k in by_slug:
-            ambiguous.add(k)
-        else:
-            by_slug[k] = d
+    by_slug, ambiguous = _slug_table(copies)
     root_slug = memory_slug(projects_dir)
     fabric_here = os.path.isdir(fabric)
     out: list[dict] = []
@@ -98,6 +182,10 @@ def memory_dirs(home: str | None = None, projects_dir: str | None = None, fabric
                                "working_copy": None if slug in ambiguous else by_slug.get(slug)}
         if slug in ambiguous:
             row["ambiguous"] = True
+        if row["working_copy"] is None:
+            # Never resolved by remote or by path (the scratch clone is gone by drain time, and what it held was
+            # about the fabric, not the clone's project): counted, so the report shows it as work.
+            row["drainable"] = _drainable(memory)
         out.append(row)
     return out
 
@@ -114,7 +202,7 @@ def memory(home: str | None = None, root: str | None = None, run: Callable[..., 
     bundles: list[dict] = []
     for d in dirs:
         if not d.get("working_copy"):
-            bundles.append({"slug": d["slug"], "files": d["files"],
+            bundles.append({"slug": d["slug"], "files": d["files"], **({"drainable": d["drainable"]} if "drainable" in d else {}),
                             "status": "ambiguous-working-copy" if d.get("ambiguous") else "no-working-copy"})
             continue
         where = {"slug": d["slug"], "files": d["files"], "working_copy": d["working_copy"],
