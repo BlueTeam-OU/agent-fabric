@@ -582,7 +582,14 @@ def shipped_patterns() -> None:
     pr_names = ["access_token.txt", "npm-token", ".npm-token", "service-account-key.json", "keys/prod.json",
                 "auth.json", "AuthKey_X.p8", "android/release.keystore", "config/credentials.json",
                 "content/API-KEY.md", "slack_token", "github-token.json"]
-    for project in ("blueteam.ee", "gzapi.ge", "gzapp.decks", "gzapi.brand"):
+    # The legal projects' direct blocks (legal-expert): the same two list checks, none of the brand-only ones. Names the
+    # block promises direct (a key-person clause, a token payment, a signing authority are opinions, not secrets) and
+    # names that must still come by PR, all from the shipped not_cases / pr_paths, so a regex that drifts fails here.
+    legal_direct = ["opinions/key-person-clause.md", "advice/token-payment-terms.md", "drafts/signing-authority.md",
+                    "signed/2026-12-20-token-payment-agreement.pdf", "README.md"]
+    legal_pr = ["signing-key.asc", "eid/signing.p12", "access_token.txt"]
+    for project, brand in (("blueteam.ee", True), ("gzapi.ge", True), ("gzapp.decks", True), ("gzapi.brand", True),
+                           ("gzapi.legal", False), ("blueteam.legal", False)):
         # The operator's shipped arm.json, read through the live helper: absent, the case fails naming the path, or,
         # where the run has no operator by design, says it was not read; run() below takes its fixtures either way.
         try:
@@ -592,18 +599,25 @@ def shipped_patterns() -> None:
             continue
         rx = re.compile(d["pr_paths"], re.I)
         print(f"{project}: the shipped pr_paths")
-        wrong = [n for n in direct_names if rx.search(n)]
-        check("design-token and key-visual names go direct", not wrong, str(wrong))
-        missed = [n for n in pr_names if not rx.search(n)]
-        check("secret-shaped names still need a PR", not missed, str(missed))
-        check("not_cases lists the direct names", set(direct_names) <= set(d.get("not_cases", [])), str(d.get("not_cases")))
+        if brand:
+            wrong = [n for n in direct_names if rx.search(n)]
+            check("design-token and key-visual names go direct", not wrong, str(wrong))
+            missed = [n for n in pr_names if not rx.search(n)]
+            check("secret-shaped names still need a PR", not missed, str(missed))
+            check("not_cases lists the direct names", set(direct_names) <= set(d.get("not_cases", [])), str(d.get("not_cases")))
+        else:
+            wrong = [n for n in legal_direct if rx.search(n)]
+            check("opinion, draft and signed-instrument names go direct", not wrong, str(wrong))
+            missed = [n for n in legal_pr if not rx.search(n)]
+            check("key, certificate and token files still need a PR", not missed, str(missed))
+            check("not_cases lists the direct names", set(legal_direct) <= set(d.get("not_cases", [])),
+                  str(d.get("not_cases")))
         # lint.py checks the same, but CI runs lint only on fixtures: this is
         # what fails when a shipped regex loses a name its cases promise.
         missed = [c for c in d["cases"] if not rx.search(c)]
         check("every shipped case needs a PR", not missed, str(missed))
         wrong = [c for c in d.get("not_cases", []) if rx.search(c)]
         check("every shipped not_case goes direct", not wrong, str(wrong))
-
 
 try:
     shipped_patterns()
