@@ -413,6 +413,10 @@ def _choose(wc: str, job: dict, *, kind: str, needs_merged: bool, repoint: bool)
         path = _worktree_path(wc, name)
         vcs.run(wc, "worktree", "add", "--no-track", "-b", name, path, f"origin/{default}")
         return Choice("new", name, path, note=f"a new branch off origin/{default}")
+    except vcs.EmptyRemote as e:
+        # Not created here: the first push to a new repository is its owner's or its project's, never a side effect of a switch.
+        raise Refused(f"origin ({e.url}) has no branches yet: push the repository's first commit to its default branch "
+                      "(git push origin HEAD:main from a clone with one), then switch again") from None
     except vcs.VcsError as e:
         raise Refused(f"the branch for {job['id']} could not be chosen: {e}") from None
     except vcs.gh.GhError as e:

@@ -21,6 +21,14 @@ class VcsError(Exception):
     """git or gh did not answer; the message is the whole reason."""
 
 
+class EmptyRemote(VcsError):
+    """origin has no branch at all: nothing to branch from until someone makes the repository's first push."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        super().__init__(f"origin ({url}) has no branches yet")
+
+
 def run(repo: str, *args: str, check: bool = True, timeout: float = 60):
     env = {k: v for k, v in os.environ.items() if k not in _AIMING}
     try:
@@ -93,6 +101,9 @@ def default_branch(repo: str) -> str:
     for line in text(repo, "ls-remote", "--symref", "origin", "HEAD", timeout=FETCH_TIMEOUT_S).splitlines():
         if line.startswith("ref: refs/heads/"):
             return line.split("\t")[0][len("ref: refs/heads/"):]
+    # Asked of the remote itself, after the HEAD lookup: a remote with branches but a dangling HEAD keeps the message below.
+    if not text(repo, "ls-remote", "--heads", "origin", timeout=FETCH_TIMEOUT_S):
+        raise EmptyRemote(text(repo, "remote", "get-url", "origin"))
     raise VcsError(f"the default branch of origin is unknown for {repo}: origin/HEAD is unset and the remote names none")
 
 
