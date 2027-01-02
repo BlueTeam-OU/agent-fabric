@@ -55,6 +55,8 @@ def two_grants(check) -> None:
         w._run(w.granter, "set", "OWN2", stdin="o2")
         w.git(w.granter, w.store, "push", "-q", "origin", "HEAD:main")
         pol = w.policy(entries=(gw.READ,))
+        # The first grant lists the same entry for another role: the entry alone does not say which key minted the token.
+        pol["grants"][0]["recipients"].append({"role": "reviewer", "entries": [second]})
         pol["grants"].append({"granter_role": "architect-cto", "provider": "edge", "project": "second",
                               "minting_key": "client/gzapi/SECOND_MINTER.gpg",
                               "recipients": [{"role": "edge-hosting", "entries": [second]}]})

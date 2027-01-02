@@ -134,7 +134,8 @@ class RelayRow(unittest.TestCase):
 
     def report(self, **doc):
         with open(self.path, "w", encoding="utf-8") as fh:
-            json.dump({"at": "2027-01-02T00:00:00Z", "findings": [], "open_grants": [], "problems": [], **doc}, fh)
+            json.dump({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "findings": [], "open_grants": [],
+                       "problems": [], **doc}, fh)
 
     def test_no_report_no_row(self):
         self.assertNotIn(keys_mod.RELAY_ROW, [r["name"] for r in self.section()])
@@ -147,6 +148,12 @@ class RelayRow(unittest.TestCase):
         row = rows[-2]
         self.assertEqual(row["state"], "attention")
         self.assertEqual(row["attention"], ["architect-cto handoff h1 client/c/N.gpg: refused \u2014 no"])
+
+    def test_a_report_of_a_cycle_that_ended_long_ago_is_attention(self):
+        self.report(at="2020-01-01T00:00:00Z")
+        row = self.section()[-2]
+        self.assertEqual(row["state"], "attention")
+        self.assertTrue(any("relay is not running" in ln for ln in row["attention"]), row)
 
     def test_a_clean_report_is_clear_and_an_unreadable_one_is_not(self):
         self.report()

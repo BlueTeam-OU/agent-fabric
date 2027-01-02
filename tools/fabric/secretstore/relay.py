@@ -361,7 +361,9 @@ def _replaceable(cy: _Cycle, store: str, sender: identities.Identity, recipient:
 
 
 def _drop_unpushed(mirror: str) -> None:
-    """A child's mirror back to where it and its remote last agreed. A relay killed between its commit and its push (the
+    """A child's mirror back to where it and its remote last agreed, as the mirror last knew the remote: a commit of its
+    own beyond the remote-tracking ref, never a commit the remote once had (a rewound remote is the verified fetch's to
+    refuse or keep, not this reset's to adopt). A relay killed between its commit and its push (the
     control agent's timeout is a SIGKILL) leaves this agent's own commit in the mirror that the remote never had: the
     verified fetch's fast-forward would take it as the mirror's own state, the replace check would read the unrelayed
     entry as held, and the next writer's push would be refused for good. The mirror is the parent's view of the child's
@@ -371,9 +373,10 @@ def _drop_unpushed(mirror: str) -> None:
     if not os.path.isdir(os.path.join(mirror, ".git")):
         return
     with write_lock(mirror):
-        if git(mirror, "fetch", "-q", "origin", f"+{_branch(mirror)}:refs/remotes/origin/{_branch(mirror)}", check=False).returncode:
+        known = git(mirror, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{_branch(mirror)}", check=False)
+        if known.returncode != 0:
             return
-        base = git(mirror, "merge-base", "HEAD", f"origin/{_branch(mirror)}", check=False)
+        base = git(mirror, "merge-base", "HEAD", known.stdout.decode().strip(), check=False)
         if base.returncode == 0 and base.stdout.decode().strip() != _head(mirror):
             _undo(mirror, base.stdout.decode().strip())
 
@@ -523,6 +526,19 @@ def _handoffs(store: str) -> tuple[dict[str, grant_record.GrantRecord | str], di
                 many.setdefault(m.group(1), [outbox[m.group(1)]]).append(m.group(2))
             outbox[m.group(1)] = m.group(2)
     return recs, outbox, every, many
+
+
+STALE_AFTER_S = 3600  # twelve periods of the control agent's timer: a cycle killed by its timeout writes nothing
+
+
+def stale_line(at: str, now: datetime) -> str | None:
+    """The line for a report whose cycle ended long ago, or None; a time that cannot be read is said, not passed."""
+    try:
+        then = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return f"problem: the report's time {at!r} cannot be read"
+    age = (now - then).total_seconds()
+    return f"problem: the last relay cycle ended {int(age // 60)} minutes ago; the relay is not running" if age > STALE_AFTER_S else None
 
 
 def attention(doc: Report | dict) -> list[str]:

@@ -599,6 +599,22 @@ def main() -> int:
                   ahead(w.rmirror) == 0 and ahead(w.mirror) == 0)
             check(f"  the recipient reads the value", decrypts(w.recipient, remote_blob(w.rremote, e)) == gw.TOKEN_MARKER)
 
+        # ── a remote rewound behind what the mirror took verified ─────────────────────────────────────────────
+        print("a rewound remote")
+        e = fresh()
+        h = mint(entry=e).handoff_id
+        cycle()
+        held = w.git(w.root, w.rmirror, "rev-parse", "HEAD").stdout.strip()
+        older = w.git(w.fixture, w.rremote, "rev-parse", "main~1").stdout.strip()
+        w.git(w.fixture, w.rremote, "update-ref", "refs/heads/main", older)
+        try:
+            cycle()
+            now_at = w.git(w.root, w.rmirror, "rev-parse", "HEAD").stdout.strip()
+            check("a remote rewound to an older commit: the mirror keeps what it took verified, none of it dropped",
+                  now_at == held and w.git(w.root, w.rmirror, "cat-file", "-e", f"HEAD:{e}").returncode == 0, (held, now_at))
+        finally:
+            w.git(w.fixture, w.rremote, "update-ref", "refs/heads/main", held)
+
         # ── a cycle that cannot run says so in the report ─────────────────────────────────────────────────────
         print("a cycle that raises")
         cycle()
@@ -646,6 +662,16 @@ def main() -> int:
             os.rename(gm + ".away", gm)
         check("a granter whose mirror is not here is a problem in the report, not silence",
               any("architect-cto" in p and "no mirror" in p for p in rep.problems), rep.problems)
+
+        # ── a report that is old is a relay that is not running ─────────────────────────────────────────────
+        print("a stale report")
+        from datetime import datetime as _dt
+        at = "2027-01-02T00:00:00Z"
+        then = _dt.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        check("a report of the last hour is not stale", relay.stale_line(at, then + timedelta(minutes=59)) is None)
+        late = relay.stale_line(at, then + timedelta(minutes=61))
+        check("a report older than an hour is a problem line naming its age", late is not None and "61 minutes" in late, late)
+        check("a report time that cannot be read is said", "cannot be read" in (relay.stale_line("soon", then) or ""))
 
         # ── a relay that never decrypts ─────────────────────────────────────────────────────────────────────
         print("no decrypt")
@@ -734,6 +760,16 @@ def main() -> int:
             rel2, rerr2 = secrets_sync.fetch_relay()
         check("an unreadable report is said by status, never read as clean", rel2 is None and rerr2 is not None, (rel2, rerr2))
         check("  and by keys", keys_ops.relay_report(w.root["HOME"])["state"] == "unreadable")
+        old = json.loads(good)
+        old["at"] = "2020-01-01T00:00:00Z"
+        with open(path, "w") as fh:
+            json.dump(old, fh)
+        with w.acting(w.root):
+            rel3, rerr3 = secrets_sync.fetch_relay()
+        check("a report a long time old is a problem line in status: the relay is not running", rerr3 is None and rel3 is not None
+              and any("relay is not running" in ln for ln in rel3["attention"]), (rel3, rerr3))
+        row = keys_ops.relay_report(w.root["HOME"])
+        check("  and in keys", row is not None and any("relay is not running" in ln for ln in row["attention"]), row)
         with open(path, "w") as fh:
             fh.write(good)
         granter_commit({f"outbox/{h}/{e}": None, f"grants/{h}.json": None}, "agent: the refused handoff withdrawn")

@@ -3,6 +3,7 @@ A part of the ops package, whose __init__.py is the contract every
 extractor here keeps."""
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -15,6 +16,18 @@ from gzcoord import jsvalues as js  # noqa: E402 — util puts tools/fabric on s
 from gzcoord.inbox_parts.tokens import synced_var  # noqa: E402
 import chatgpt_signin  # noqa: E402 — util puts tools/fabric on sys.path
 import gateway_token  # noqa: E402
+
+RELAY_STALE_AFTER_S = 3600  # secretstore/relay.py's STALE_AFTER_S: ops modules import none of the store's modules
+
+
+def stale_relay_line(at: str, now: float) -> list[str]:
+    try:
+        then = calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return [f"problem: the report's time {at!r} cannot be read"]
+    return [f"problem: the last relay cycle ended {int((now - then) // 60)} minutes ago; the relay is not running"] \
+        if now - then > RELAY_STALE_AFTER_S else []
+
 
 def relay_attention(doc: dict) -> list[str]:
     """secretstore/relay.py's attention(), for a report read as JSON: the same lines, written once there and once here
@@ -220,7 +233,7 @@ def relay_report(home: str | None = None) -> dict | None:
     except (OSError, ValueError):
         return {"name": RELAY_ROW, "present": True, "state": "unreadable", "attention": []}
     try:
-        attention = relay_attention(doc)
+        attention = relay_attention(doc) + stale_relay_line(doc["at"], time.time())
         return {"name": RELAY_ROW, "present": True, "state": "attention" if attention else "clear", "at": doc["at"],
                 "attention": attention}
     except (KeyError, TypeError):

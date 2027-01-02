@@ -345,12 +345,17 @@ def sweep(*, store: str | None = None, fabric: str | None = None, clock: Callabl
         left: list[tuple[str, str]] = []
         changes: dict[str, bytes] = {}
         for r in due:
-            # The grant mint chose: the one of this provider that lists the record's entry. Two grants of a role at one
-            # provider differ in project, and so in the minting key that can revoke what the other's key minted.
-            grants = [g for g in (policy.grants_of(me.role) if policy and me.role else ())
-                      if g.provider == r.provider and any(r.entry in rc.entries for rc in g.recipients)]
+            # The grant mint chose: the first of this provider that lists the record's entry for the recipient's role
+            # (Policy.authorize, the same call). Two grants of a role at one provider differ in project, and so in the
+            # minting key that can revoke what the other's key minted.
+            try:
+                to = identities.lookup(r.agent_id, fabric=fabric)
+                grants = [policy.authorize(me.role, to.role, r.entry, provider=r.provider)] if policy and me.role and to.role else []
+            except StoreError as e:
+                left.append((r.id, f"no grant of yours is known to have minted it ({e})"))
+                continue
             if not grants:
-                left.append((r.id, f"the grant policy lists no grant of yours at {r.provider} that lists {r.entry}"))
+                left.append((r.id, f"the grant policy lists no grant of yours at {r.provider} for {r.entry}"))
                 continue
             try:
                 module = providers.load(r.provider)

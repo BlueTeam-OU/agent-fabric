@@ -92,6 +92,7 @@ Nothing here prints a secret value: names, presence, ages and modes only.
 from __future__ import annotations
 
 import contextlib
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -355,7 +356,10 @@ def fetch_relay() -> tuple[dict | None, str | None]:
     try:
         from secretstore import relay
         doc = relay.read_report()
-        return (None if doc is None else {"at": doc["at"], "attention": relay.attention(doc)}), None
+        if doc is None:
+            return None, None
+        late = relay.stale_line(doc["at"], datetime.now(timezone.utc))
+        return {"at": doc["at"], "attention": relay.attention(doc) + ([late] if late else [])}, None
     except Exception as e:  # noqa: BLE001 — the report's error, names and ids only
         return None, f"the relay's report could not be read: {e}"
 
