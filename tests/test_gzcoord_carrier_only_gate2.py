@@ -243,13 +243,15 @@ def jobs_list(w: World) -> list[dict]:
         return []
 
 
-def watch(w: World, push: str | None, deadline: int = 40) -> tuple[subprocess.CompletedProcess | None, str]:
-    """The real watch, started first; `push` is delivered by the peer once it is waiting. (result, why not)"""
-    p = subprocess.Popen([INBOX, "--until-delivery", "--deadline", str(deadline)], env=w.env,
+def watch(w: World, push: str | None, deadline: int = 40, after_start=None, inbox: str = INBOX) -> tuple[subprocess.CompletedProcess | None, str]:
+    """The real watch, started first; `after_start` runs once it is waiting; `push` is delivered by the peer then. (result, why not)"""
+    p = subprocess.Popen([inbox, "--until-delivery", "--deadline", str(deadline)], env=w.env,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL, cwd=w.base)
     try:
         time.sleep(3)      # a watch that is going to wait has started by now; one that gave up has not
         early = p.poll()
+        if after_start is not None:
+            after_start()
         if push is not None:
             w.push(push)
         out, err = p.communicate(timeout=deadline + 60)
@@ -383,6 +385,53 @@ def cases(w: World) -> None:
     check("intake: a REQUEST the watch delivers is queued as a job with that MESSAGE-ID as its source, once",
           r is not None and not why and r.returncode == 0 and len(got) == 1 and got[0].get("state") == "queued",
           relay_report("gzcoord-inbox intake (intake.py queue_received)", r, w.port) + f"\n{why}\njobs: {jobs_list(w)}")
+
+    # (7) j276: a watch older than the engine. The watch runs from a copy of the engine, which is changed after the watch started
+    # (what `fabric-ctl all upgrade fabric` does to a live one); a REQUEST delivered then is never "delivered, not queued".
+    engine = os.path.join(w.base, "engine")
+    for sub in ("tools", "runtime", "bin", "communication"):
+        shutil.copytree(os.path.join(ROOT, sub), os.path.join(engine, sub), symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    copy_inbox = os.path.join(engine, "bin", "gzcoord-inbox")
+    w.run([copy_inbox])      # drains what the cases above left unshown
+    # Control first: the same copy, engine unchanged, queues it (the watch under test is this one, so what differs below is the move alone).
+    cmid, cbody = text("REQUEST", 15, PEER, ME, "REQUEST:\nstill fine\n")
+    r, why = watch(w, cbody, inbox=copy_inbox)
+    check("engine moved, control: a watch whose engine did not move queues the REQUEST and exits 0",
+          r is not None and not why and r.returncode == 0 and "engine checkout changed" not in r.stdout
+          and len([j for j in jobs_list(w) if (j.get("source") or {}).get("message_id") == cmid]) == 1,
+          f"{why} {r and (r.returncode, r.stdout, r.stderr)}")
+    mmid, mbody = text("REQUEST", 16, PEER, ME, "REQUEST:\nafter the upgrade\n")
+
+    def upgrade() -> None:
+        with open(os.path.join(engine, "tools", "fabric", "registry_id.py"), "a", encoding="utf-8") as fh:
+            fh.write("\n# an upgrade replaced this file\n")
+    r, why = watch(w, mbody, inbox=copy_inbox, after_start=upgrade)
+    held = [j for j in jobs_list(w) if (j.get("source") or {}).get("message_id") == mmid]
+    check("engine moved: the watch holds the REQUEST back (no job, not shown, exit 0, the re-arm line on stdout)",
+          r is not None and not why and r.returncode == 0 and "engine checkout changed" in r.stdout and mmid not in r.stdout and not held,
+          f"{why} {r and (r.returncode, r.stdout, r.stderr)} jobs: {jobs_list(w)}")
+    r, why = watch(w, None, inbox=copy_inbox)
+    held = [j for j in jobs_list(w) if (j.get("source") or {}).get("message_id") == mmid]
+    check("  and the watch run again delivers that REQUEST and queues it, with the new code",
+          r is not None and not why and r.returncode == 0 and mmid in r.stdout and len(held) == 1,
+          f"{why} {r and (r.returncode, r.stdout, r.stderr)} jobs: {jobs_list(w)}")
+    # A queueing failure of another cause: the list cannot be read. Shown, and said as not handled: stdout line and exit 8.
+    jpath = os.path.join(w.agent_dir, "jobs.json")
+    with open(jpath, encoding="utf-8") as fh:
+        saved = fh.read()
+    with open(jpath, "w", encoding="utf-8") as fh:
+        fh.write("not json\n")
+    try:
+        fmid, fbody = text("REQUEST", 17, PEER, ME, "REQUEST:\nlist broken\n")
+        r, why = watch(w, fbody, inbox=copy_inbox)
+    finally:
+        with open(jpath, "w", encoding="utf-8") as fh:
+            fh.write(saved)
+    check("not queued for another cause: the delivery is shown, its stdout says the REQUEST is NOT on the job list and names the add, exit 8",
+          r is not None and not why and r.returncode == 8 and fmid in r.stdout and "is NOT on your job list" in r.stdout
+          and f"fabric-jobs add --request {fmid}" in r.stdout,
+          f"{why} {r and (r.returncode, r.stdout, r.stderr)}")
 
 
 def main() -> int:

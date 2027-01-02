@@ -140,6 +140,9 @@ CONTRACT, frozen from the Node:
             at exit: it prints the one delivery (or, on exit 7, the
             reason) and no carrier-down/back lines (a carrier still silent at the
             deadline adds one line, the failure, before the quiet line).
+            A watch whose engine checkout changed since it started (an upgrade), given a
+            REQUEST to queue, shows and acknowledges nothing: it prints ENGINE_MOVED and exits 0
+            (run it again), and the next watch delivers the page and queues it with the new code.
                         a second watch's refusal line (watchlock.py), the --deadline
             quiet line and the session-ended line, which exit 0 without
             being a delivery.
@@ -151,6 +154,8 @@ CONTRACT, frozen from the Node:
             answer on a drain or wait;
             1 a usage line, replay of no such message, an unreadable
             journal, the --held "not held", the retired --keyword; 2 replay not addressed (--json too);
+            8 --until-delivery showed a REQUEST it could not put on the job list (stdout names it and the
+            `fabric-jobs add --request` that queues it; the delivery was acknowledged);
             7
             --until-delivery's last resort. Anything unforeseen is
             `gzcoord inbox: <why>`, exit 0 for every mode but
@@ -273,6 +278,7 @@ def pin_workingcopy() -> None:
     loaded at start. The
     jobs module's identity is the one a delivery resolves through: its
     loader is made to return the file read now."""
+    intake.stamp_engine()
     ident = intake._jobs().identity   # also loads jobs.py, the module a REQUEST queues through
     loaded = ident._workingcopy()
     ident._workingcopy = lambda: loaded
@@ -367,13 +373,24 @@ def show_page(res: dict, write: Callable[[], None]) -> None:
         res["ack_later"]()          # after the lock is released: the carrier's acknowledgement may be a call
 
 
-def with_queued(shown: str, classified: list[dict], me: dict) -> str:
+def with_queued(shown: str, classified: list[dict], me: dict, failed: list[tuple[str, str]] | None = None) -> str:
     """A delivery, and below it a line for each REQUEST to this login it put
     on the job list and for each job an answering REPLY or DECISION concerns (intake.py). After the journal; the carrier's acknowledgement
-    follows the showing (show_page): a job the list could not take is a line on stderr, never an unshown message."""
-    lines = intake.queue_received(classified, me) + intake.answered_lines(classified, me)
+    follows the showing (show_page): a job the list could not take never makes a message unshown. It is a stderr line and, in the
+    delivery itself, a NOT_QUEUED line (and the watch's exit 8, `failed` being how it learns): a stderr line alone reads as handled."""
+    failed = failed if failed is not None else []
+    lines = intake.queue_received(classified, me, failed=failed) + intake.answered_lines(classified, me)
+    lines += [NOT_QUEUED_LINE.format(mid=mid, why=why) for mid, why in failed]
     return shown + "".join(f"\n{x}" for x in lines)
 
+
+# The exit --until-delivery ends with after showing a REQUEST it could not queue: the delivery is on stdout and acknowledged, the job
+# is not on the list. Never 0, which a session reads as "delivered, run it again".
+EXIT_NOT_QUEUED = 8
+NOT_QUEUED_LINE = "gzcoord-inbox: REQUEST {mid} is NOT on your job list ({why}); add it with `fabric-jobs add --request {mid}`, then run the watch again"
+# The watch found the engine checkout changed since it started, with a REQUEST to queue: nothing of the page is shown or acknowledged,
+# so the watch run again delivers it and queues it with the new code. Exit 0, the same "run it again" as the quiet line.
+ENGINE_MOVED = "gzcoord-inbox: the engine checkout changed since this watch started (an upgrade); a REQUEST to you is held, not shown; run the watch again and it is delivered and queued"
 
 SESSION_ENDED = "gzcoord-inbox: the session this watch served (pid {pid}) has ended; the watch ends with it"
 
@@ -566,6 +583,7 @@ def main(argv: list[str]) -> int:
             return code
 
         log_watch(watch_log.append_start, os.getpid())
+        intake.stamp_engine()       # a no-op after pin_version; a watch started through main alone is stamped here
 
         def session_gone() -> bool:
             return watch_session.gone(session)
@@ -622,9 +640,18 @@ def main(argv: list[str]) -> int:
                 down = False
             if r["delivered"]:
                 cause["reason"] = None
+                if r.get("ledger") is not None and intake.requests_to(r["classified"], me.get("address")) and intake.engine_moved():
+                    # Released with its pending lines standing and no acknowledgement sent: the carrier lists the page again, and
+                    # the next watch, which runs the new engine, shows it once more (flagged "may repeat") and queues it.
+                    r["ledger"].release()
+                    print(ENGINE_MOVED, flush=True)
+                    return ended("engine-moved", 0)
+                failed: list[tuple[str, str]] = []
                 show_page(r, lambda: print(with_queued(render(r, me, channel, taxonomy, cap=NOTIFICATION_CAP, t=t,
-                                                                reminder=reminder), r["classified"], me), flush=True))
+                                                                reminder=reminder), r["classified"], me, failed), flush=True))
                 if until_delivery:
+                    if failed:
+                        return ended("not-queued", EXIT_NOT_QUEUED)
                     return ended("delivery", 0)
 
     try:
