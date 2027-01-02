@@ -485,6 +485,44 @@ def main() -> int:
         check("row 8: a relay record naming another commit: refused", f is not None and f.state == relay.REFUSED
               and "reused" in f.reason, f)
 
+        # ── a relay commit that is not the parent's, or writes more than the entry ──────────────────────────────
+        print("a relay commit by another signer, or with another file")
+        e = fresh()
+        cipher = seal(b"forged", w.recipient_id)
+        h = hand_made(cipher, entry=e)
+        with w.acting(w.recipient):
+            with write_lock(recipient_store):
+                _before_write(recipient_store)
+                grant._commit_files(recipient_store, {e: cipher},
+                                    f"agent edge-hosting: by hand\n\nHandoff: {h}\nHandoff-Sender: {w.granter_id}")
+                _after_commit(recipient_store)
+        rep = cycle()
+        f = finding(rep, h)
+        check("a relay commit signed by the recipient's own writer, same bytes: refused", f is not None
+              and f.state == relay.REFUSED and not has_relay_record(h), rep)
+        check("  the outbox ciphertext is where it was", in_outbox(h, e))
+
+        e = fresh()
+        real_commit = relay._commit
+
+        def two_files(store, message):
+            extra = os.path.join(store, "client", "gzapi", "EXTRA_FILE.gpg")
+            os.makedirs(os.path.dirname(extra), exist_ok=True)
+            with open(extra, "wb") as fh:
+                fh.write(b"more")
+            w.git(w.root, store, "add", "--", extra)
+            real_commit(store, message)
+        relay._commit = two_files
+        try:
+            h, stopped = interrupted("_write_relay_record", e)
+        finally:
+            relay._commit = real_commit
+        check("the relay commit that also wrote another file was pushed (the case's setup)", remote_has(w.rremote, e)
+              and remote_has(w.rremote, "client/gzapi/EXTRA_FILE.gpg"), stopped)
+        f = finding(cycle(), h)
+        check("a relay commit writing more than the entry: refused", f is not None and f.state == relay.REFUSED
+              and "does not write exactly" in f.reason and not has_relay_record(h), f)
+
         # ── a write between the relay's fetch and its push ──────────────────────────────────────────────────
         print("a write between fetch and push")
         e = fresh()
@@ -493,7 +531,8 @@ def main() -> int:
 
         def raced(*a, **k):
             real(*a, **k)
-            with w.acting(w.recipient):
+            with w.acting(w.recipient), write_lock(recipient_store):
+                _before_write(recipient_store)
                 grant._commit_files(recipient_store, {"env/RACE.gpg": seal(b"x", w.recipient_id)}, "agent: race")
                 _after_commit(recipient_store)
         relay._replaceable = raced
@@ -503,7 +542,8 @@ def main() -> int:
             relay._replaceable = real
         f = finding(rep, h)
         check("a write by the recipient between the fetch and the push: not relayed, retried later", f is not None
-              and f.state == relay.WAITING and not remote_has(w.rremote, e), rep)
+              and f.state == relay.WAITING and not remote_has(w.rremote, e) and remote_has(w.rremote, "env/RACE.gpg")
+              and "outside its write lock" not in f.reason, rep)
         ahead = w.git(w.root, w.rmirror, "rev-list", "--count", "origin/main..HEAD").stdout.strip()
         check("  the mirror is back at its remote (the refused commit undone)", ahead == "0", ahead)
         check("  the outbox is where it was", in_outbox(h, e))
