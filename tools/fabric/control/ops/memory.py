@@ -124,8 +124,13 @@ def _drainable(memory: str) -> int | None:
         if not name.endswith(".md") or name == "MEMORY.md":
             continue
         fd = -1
+        path = os.path.join(memory, name)
         try:
-            fd = os.open(os.path.join(memory, name), os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+            # Looked at before it is opened: a socket or a device is refused by open() itself (ENXIO, EACCES), which
+            # would read as an unreadable memory. The fstat after the open is the check that holds against a swap.
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                continue
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 continue
             with os.fdopen(fd, encoding="utf-8", errors="replace", closefd=False) as fh:
