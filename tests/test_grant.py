@@ -43,6 +43,37 @@ NOW = datetime.now(timezone.utc)
 SCOPE = ("zone:read",)
 
 
+def two_grants(check) -> None:
+    """Two grants of one role at one provider (projects differ, and so does the minting key): the sweep revokes with the
+    key of the grant that lists the record's entry, as the mint used it, not the first grant's."""
+    w = gw.make_world()
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        w.add_minting_key()
+        second = "client/gzapi/EDGE_SECOND_TOKEN.gpg"
+        w._run(w.root, "put", "architect-cto", "SECOND_MINTER", "--client", "gzapi", stdin="second-minting-key")
+        w._run(w.granter, "set", "OWN2", stdin="o2")
+        w.git(w.granter, w.store, "push", "-q", "origin", "HEAD:main")
+        pol = w.policy(entries=(gw.READ,))
+        pol["grants"].append({"granter_role": "architect-cto", "provider": "edge", "project": "second",
+                              "minting_key": "client/gzapi/SECOND_MINTER.gpg",
+                              "recipients": [{"role": "edge-hosting", "entries": [second]}]})
+        w.write_operator(policy=pol, registry={"projects": {"gzapp": {"client": "gzapi"}, "second": {"client": "gzapi"}}})
+        w.reset_provider()
+        with w.acting(w.granter), redirect_stdout(out), redirect_stderr(err):
+            m2 = grant.mint(entry=second, recipient="edge-hosting", scope=SCOPE, expires=NOW + timedelta(days=30),
+                            reason="second project", request=gw.REQUEST, store=w.store, fabric=w.fabric)
+        check("a handoff of the second grant's entry is minted with that grant's key", w.provider.seen_key == [b"second-minting-key"],
+              w.provider.seen_key)
+        w.reset_provider()
+        with w.acting(w.granter), redirect_stdout(out), redirect_stderr(err):
+            res = grant.sweep(store=w.store, fabric=w.fabric, clock=lambda: NOW + timedelta(days=90))
+        check("its sweep revokes with the same key, not the first grant's", m2.handoff_id in res.closed
+              and w.provider.seen_key == [b"second-minting-key"], (res, w.provider.seen_key))
+    finally:
+        w.close()
+
+
 def main() -> int:
     fails = 0
 
@@ -104,6 +135,10 @@ def main() -> int:
         refused("a name the store reserves, whatever the policy lists", "managed by", entry="client/gzapi/CLAUDE_TOKEN.gpg")
         w.write_operator(policy={**w.policy(), "grants": [{**w.policy()["grants"][0], "minting_key": "client/gzapi/ABSENT.gpg"}]})
         refused("a minting key the store does not hold", "holds no minting key")
+        w.write_operator()
+        with open(os.path.join(w.fabric, "projects", "registry.json"), "w") as fh:
+            fh.write("{not json")
+        refused("a registry of reserved names that cannot be read: a refusal, not a traceback", "reserved names cannot be read")
         w.write_operator()
         w.git(w.granter, w.store, "-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
               "--allow-empty", "-m", "local only")
@@ -284,8 +319,11 @@ def main() -> int:
             check("a widening with every grant closed is refused", False, "widened")
         except StoreError as e:
             check("a widening with every grant closed is refused, the provider not asked", "holds no open grant" in str(e) and not prov.calls, (e, prov.calls))
+
     finally:
         w.close()
+    print("two grants of one role at one provider")
+    two_grants(check)
     return 1 if fails else 0
 
 

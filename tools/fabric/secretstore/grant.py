@@ -40,7 +40,7 @@ from .core import AGENT_ID_RE, CLIENT_RE, NAME_RE, StoreError, git, gpg, mint_ag
 from .entries import _after_commit, _before_write, _branch, _decrypt, _remote, _require_clean
 from .keys import key_of_store
 from .lock import write_lock
-from .reserved import reserved
+from .reserved import RegistryUnreadable, reserved
 from .trust import _commit
 
 _ENTRY_RE = re.compile(r"^client/([^/]+)/([^/]+)\.gpg$")
@@ -128,9 +128,10 @@ def _seal(value: bytes, key: bytes) -> bytes:
         with open(key_file, "wb") as fh:
             fh.write(key)
         sealed = gpg("--trust-model", "always", "--no-encrypt-to", "--encrypt", "--recipient-file", key_file, stdin=value).stdout
-    # list-packets reads the packet headers and then tries to decrypt: with no secret key for them it exits non-zero
-    # after printing every packet, which is what is read here. It never gets the value, only the ciphertext.
-    packets = gpg("--list-packets", stdin=sealed, check=False).stdout.decode(errors="replace")
+    # list-packets reads the packet headers and, without --list-only, then tries to decrypt: with no secret key for
+    # them it exits non-zero after printing every packet, which is what is read here. It never gets the value, only
+    # the ciphertext.
+    packets = gpg("--list-only", "--list-packets", stdin=sealed, check=False).stdout.decode(errors="replace")
     if not one_session_packet_for(packets, wanted):
         raise StoreError("the sealed bytes are not one session packet for the recipient's committed key; nothing written")
     return sealed
@@ -189,7 +190,10 @@ def mint(entry: str, recipient: str, scope: tuple[str, ...], expires: datetime, 
             raise StoreError(f"the role of {to.login} cannot be derived from the operator's lineage; nothing minted")
         policy = handoff_policy.load(fabric)
         grant = policy.authorize(me.role, to.role, entry, provider=provider)
-        why = reserved(name)
+        try:
+            why = reserved(name)
+        except RegistryUnreadable as e:
+            raise StoreError(f"the store's reserved names cannot be read ({e}); nothing minted") from None
         if why:
             raise StoreError(f"{name} is managed by {why}: it is never handed off")
         module = providers.load(grant.provider)
@@ -341,9 +345,12 @@ def sweep(*, store: str | None = None, fabric: str | None = None, clock: Callabl
         left: list[tuple[str, str]] = []
         changes: dict[str, bytes] = {}
         for r in due:
-            grants = [g for g in (policy.grants_of(me.role) if policy and me.role else ()) if g.provider == r.provider]
+            # The grant mint chose: the one of this provider that lists the record's entry. Two grants of a role at one
+            # provider differ in project, and so in the minting key that can revoke what the other's key minted.
+            grants = [g for g in (policy.grants_of(me.role) if policy and me.role else ())
+                      if g.provider == r.provider and any(r.entry in rc.entries for rc in g.recipients)]
             if not grants:
-                left.append((r.id, f"the grant policy lists no grant of yours at {r.provider}"))
+                left.append((r.id, f"the grant policy lists no grant of yours at {r.provider} that lists {r.entry}"))
                 continue
             try:
                 module = providers.load(r.provider)

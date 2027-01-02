@@ -64,5 +64,26 @@ class Table(unittest.TestCase):
         self.assertNotIn("codex", "\n".join(t))
 
 
+class RelayLines(unittest.TestCase):
+    """The parent's relay report under an account's line in `fabric-ctl all keys` (ADR-076): one line per thing that needs
+    attention, a line for a report that cannot be read, none for a clear one, and the row never counted as a key."""
+
+    def table(self, relay):
+        keys = [{"name": "GH_TOKEN", "present": True}, {"name": "signing key secret", "present": True},
+                {"name": "store commits verified", "present": True}, relay]
+        return ctl.table("keys", ctl.rows(placed("a0"), [reply("a0", "keys", {"keys": keys})])).split("\n")
+
+    def test_each_thing_that_needs_attention_is_a_line(self):
+        t = self.table({"name": "store relay", "present": True, "state": "attention", "attention": ["h1 refused", "problem: no mirror"]})
+        self.assertEqual([ln.strip() for ln in t if "relay:" in ln], ["relay: h1 refused", "relay: problem: no mirror"])
+        self.assertRegex(t[1], r"1/1\s+yes", "the row is no key held")
+
+    def test_an_unreadable_report_is_said_and_a_clear_one_is_silent(self):
+        t = self.table({"name": "store relay", "present": True, "state": "unreadable", "attention": []})
+        self.assertEqual([ln.strip() for ln in t if "relay:" in ln], ["relay: relay report unreadable"])
+        t = self.table({"name": "store relay", "present": True, "state": "clear", "attention": []})
+        self.assertFalse([ln for ln in t if "relay" in ln])
+
+
 if __name__ == "__main__":
     unittest.main()

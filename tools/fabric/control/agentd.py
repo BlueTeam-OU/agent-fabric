@@ -1149,9 +1149,10 @@ _store_relay_said: list[str] = [""]
 def store_relay(run: Callable[..., Any] = subprocess.run, log: Callable[[str], None] = _stderr,
                 said: list[str] = _store_relay_said) -> None:
     """One relay cycle as a child, so that a hung fetch is ended by its timeout and never holds the daemon. Exit 0 is said
-    nowhere; exit 1 is a handoff refused or waiting or a grant open past its expiry, and its lines are said once per change,
-    not every five minutes (the report file, `fabric-secrets status` and `fabric-ctl keys` carry them for as long as they
-    hold); any other exit is a failure, said with its last line."""
+    nowhere; exit 1 with lines on stdout is a handoff refused or waiting or a grant open past its expiry, and its lines are
+    said once per change, not every five minutes (the report file, `fabric-secrets status` and `fabric-ctl keys` carry
+    them for as long as they hold); any other exit, and exit 1 with nothing on stdout (a StoreError's reason is on
+    stderr), is a failure, said with its last line every time."""
     try:
         p = run([os.path.join(FABRIC_ROOT, "bin", "fabric-secrets"), "store", "relay"], capture_output=True, text=True,
                 timeout=STORE_RELAY_TIMEOUT_S, stdin=subprocess.DEVNULL, check=False)

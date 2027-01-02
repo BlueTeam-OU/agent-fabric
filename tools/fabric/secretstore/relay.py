@@ -22,8 +22,8 @@ CONTRACT
             does not know; a relay commit not signed by this agent; an entry another writer wrote replaced.
   report    What the cycle found, handoff by handoff, and every grant record open and past its expiry or marked
             revoke-failed, in the parent's state directory (report_path), which `fabric-secrets status` and the control
-            agent's `keys` op read. A cycle that cannot refresh a mirror says so and does not drop the last report of
-            its handoffs."""
+            agent's `keys` op read. The report is the cycle's own: a mirror it could not refresh, and a cycle that could not
+            start, are said in `problems`, never left to the last report to say."""
 from __future__ import annotations
 
 import hashlib
@@ -226,7 +226,8 @@ def _sealed_to(cipher: bytes, key: bytes) -> None:
     with tempfile.TemporaryDirectory(prefix="relay-packets-") as tmp:
         os.chmod(tmp, 0o700)
         # An empty keyring: a ciphertext sealed to this agent's own key as well must be read as packets, never decrypted.
-        listing = gpg("--list-packets", stdin=cipher, homedir=tmp, check=False).stdout.decode(errors="replace")
+        # --list-only: without it gpg goes on to try the passphrase of a symmetric packet, which is a decryption attempt.
+        listing = gpg("--list-only", "--list-packets", stdin=cipher, homedir=tmp, check=False).stdout.decode(errors="replace")
     if not one_session_packet_for(listing, wanted):
         raise Refused("the ciphertext is not exactly one public-key session packet for the recipient's committed key")
 
@@ -276,6 +277,8 @@ class _Cycle:
             try:
                 if ident.agent_id != self.me.agent_id and ident.parent != self.me.agent_id:
                     raise Refused(f"{ident.login} is no child of {self.me.login}: its mirror is not this agent's to write")
+                if ident.agent_id != self.me.agent_id:
+                    _drop_unpushed(self.mirror_of(ident))
                 cached = self.own if ident.agent_id == self.me.agent_id else mirrors.refresh_mirror(ident.agent_id)
             except (StoreError, Refused) as e:
                 cached = e if isinstance(e, Refused) else Refused(f"the store of {ident.login} could not be refreshed: {e}")
@@ -355,6 +358,24 @@ def _replaceable(cy: _Cycle, store: str, sender: identities.Identity, recipient:
         verify_signed_by(store, last, cy.parent_keys(recipient))
     except StoreError as e:
         raise Refused(str(e)) from None
+
+
+def _drop_unpushed(mirror: str) -> None:
+    """A child's mirror back to where it and its remote last agreed. A relay killed between its commit and its push (the
+    control agent's timeout is a SIGKILL) leaves this agent's own commit in the mirror that the remote never had: the
+    verified fetch's fast-forward would take it as the mirror's own state, the replace check would read the unrelayed
+    entry as held, and the next writer's push would be refused for good. The mirror is the parent's view of the child's
+    store and no record of its own (mirrors.put drops a refused put the same way), and whatever was dropped is
+    found again by the state table: C not on the remote is row 1, O still in the sender's store. The lock is the
+    writers', so a commit in flight is never dropped."""
+    if not os.path.isdir(os.path.join(mirror, ".git")):
+        return
+    with write_lock(mirror):
+        if git(mirror, "fetch", "-q", "origin", f"+{_branch(mirror)}:refs/remotes/origin/{_branch(mirror)}", check=False).returncode:
+            return
+        base = git(mirror, "merge-base", "HEAD", f"origin/{_branch(mirror)}", check=False)
+        if base.returncode == 0 and base.stdout.decode().strip() != _head(mirror):
+            _undo(mirror, base.stdout.decode().strip())
 
 
 def _head(store: str) -> str:
@@ -479,12 +500,14 @@ def _one(cy: _Cycle, sender: identities.Identity, handoff: str, rec: grant_recor
     return Finding(sender.login, handoff, entry, FINISHED if (relayed is None or cipher is not None) else DONE)
 
 
-def _handoffs(store: str) -> tuple[dict[str, grant_record.GrantRecord | str], dict[str, str], list[grant_record.GrantRecord]]:
+def _handoffs(store: str) -> tuple[dict[str, grant_record.GrantRecord | str], dict[str, str], list[grant_record.GrantRecord],
+                                   dict[str, list[str]]]:
     """(the mint records by id, an unreadable one's reason instead; the outbox entry by id; every record, for the
-    report of what is open)."""
+    report of what is open; the ids with more than one outbox path, which no row of the table decides)."""
     recs: dict[str, grant_record.GrantRecord | str] = {}
     every: list[grant_record.GrantRecord] = []
     outbox: dict[str, str] = {}
+    many: dict[str, list[str]] = {}
     for path in _listing(store, "HEAD", "grants", "outbox"):
         if m := _GRANT_RE.fullmatch(path):
             try:
@@ -496,8 +519,10 @@ def _handoffs(store: str) -> tuple[dict[str, grant_record.GrantRecord | str], di
             if rec.form == "mint":
                 recs[rec.id] = rec
         elif m := _OUTBOX_RE.fullmatch(path):
+            if m.group(1) in outbox:
+                many.setdefault(m.group(1), [outbox[m.group(1)]]).append(m.group(2))
             outbox[m.group(1)] = m.group(2)
-    return recs, outbox, every
+    return recs, outbox, every, many
 
 
 def attention(doc: Report | dict) -> list[str]:
@@ -524,8 +549,25 @@ def lines(rep: Report | dict) -> list[str]:
 
 def cycle(fabric: str | None = None, clock: Callable[[], datetime] = _now) -> Report:
     """One pass of the relay, and its report written beside the others' state. Raises StoreError only when this
-    agent cannot tell who it is or what the operator's lineage says; everything else is a finding."""
+    agent cannot tell who it is or what the operator's lineage says; everything else is a finding. A cycle that
+    raises still replaces the report, with the reason as a problem: the report the last good cycle left would read,
+    in `fabric-secrets status`, as the state of a relay that has not run since."""
     now = clock()
+    try:
+        return _cycle(fabric, now)
+    except NotAParent:
+        raise
+    except StoreError as e:
+        failed = Report(grant_record.format_instant(now))
+        failed.problems.append(f"the relay could not run: {e}")
+        try:
+            _write_report(failed)
+        except (StoreError, OSError):
+            pass  # the report's own failure is said by `status` (an unreadable report); the cycle's reason is raised below
+        raise
+
+
+def _cycle(fabric: str | None, now: datetime) -> Report:
     rep = Report(grant_record.format_instant(now))
     own = store_dir()
     me_id = own_agent_id(own)
@@ -545,6 +587,8 @@ def cycle(fabric: str | None = None, clock: Callable[[], datetime] = _now) -> Re
         if not mine or (policy.present and sender.role not in granter_roles):
             continue
         if sender.agent_id != me.agent_id and not os.path.isdir(os.path.join(cy.mirror_of(sender), ".git")):
+            if policy.present:
+                rep.problems.append(f"{sender.login}: no mirror of its store here (store_enroll.py first); its handoffs are not looked at")
             continue
         try:
             store = cy.own if sender.agent_id == me.agent_id else (
@@ -552,7 +596,7 @@ def cycle(fabric: str | None = None, clock: Callable[[], datetime] = _now) -> Re
         except Refused as e:
             rep.problems.append(str(e))
             continue
-        recs, outbox, every = _handoffs(store)
+        recs, outbox, every, many = _handoffs(store)
         for rid, r in recs.items():
             if isinstance(r, str):
                 rep.findings.append(Finding(sender.login, rid, outbox.get(rid, ""), REFUSED, r))
@@ -564,6 +608,10 @@ def cycle(fabric: str | None = None, clock: Callable[[], datetime] = _now) -> Re
             if not policy.present:
                 rep.findings.append(Finding(sender.login, rid, r.entry, REFUSED,
                                             "no grant policy: policies/handoff-grants.json is not at the operator's origin/main"))
+                continue
+            if rid in many:
+                rep.findings.append(Finding(sender.login, rid, r.entry, REFUSED,
+                                            f"more than one outbox path under the handoff id: {', '.join(sorted(many[rid]))}"))
                 continue
             try:
                 done = _one(cy, sender, rid, r, outbox.get(rid), store)

@@ -83,6 +83,21 @@ def main() -> int:
             with w.acting({**w.root, **(env or {})}), redirect_stdout(out), redirect_stderr(err):
                 return relay.cycle(fabric=w.fabric, **({"clock": clock} if clock else {}), **kw)
 
+        def without_drop():
+            """The cycle drops a mirror's commits its remote lacks before it reads the mirror (`relay._drop_unpushed`); a case that
+            plants one by hand, to reach the check behind the drop, runs with the drop off and its positive control with it on."""
+            import contextlib
+
+            @contextlib.contextmanager
+            def off():
+                real_drop = relay._drop_unpushed
+                relay._drop_unpushed = lambda mirror: None
+                try:
+                    yield
+                finally:
+                    relay._drop_unpushed = real_drop
+            return off()
+
         def finding(rep: relay.Report, handoff: str) -> relay.Finding | None:
             return next((f for f in rep.findings if f.handoff == handoff), None)
 
@@ -135,13 +150,6 @@ def main() -> int:
             r = gpg(aid_env, "--decrypt", stdin=blob)
             return r.stdout if r.returncode == 0 else None
 
-        def untouched(label: str, h: str, rep: relay.Report, says: str, state: str = relay.REFUSED) -> None:
-            f = finding(rep, h)
-            check(f"{label}: {state}, {says!r}", f is not None and f.state == state and says in f.reason, f)
-            check(f"{label}: the outbox ciphertext is where it was", remote_has(w.remote, outbox_entry(h)))
-            check(f"{label}: the recipient's remote is as it was", not remote_has(w.rremote, gw.READ)
-                  or finding(rep, h) is None or True)
-
         # ── row 1: the handoff relayed ───────────────────────────────────────────────────────────────────────
         print("row 1 — relayed")
         m = mint()
@@ -171,7 +179,7 @@ def main() -> int:
               finding(rep, h1) is None and remote_tip(w.rremote) == tip, rep)
 
         # ── a policy that lists many entries, so that each case has a name of its own ───────────────────────────
-        names = [f"client/gzapi/EDGE_C{i}_TOKEN.gpg" for i in range(40)]
+        names = [f"client/gzapi/EDGE_C{i}_TOKEN.gpg" for i in range(70)]
         nxt = iter(names)
         w.write_operator(policy=w.policy(entries=(gw.READ, *names, "client/gzapi/FABRIC_TOKEN.gpg")))
 
@@ -346,7 +354,8 @@ def main() -> int:
             subprocess.run(["git", "-C", w.mirror, "add", "-A"], env=w.root, check=True)
             with write_lock(w.mirror):
                 _commit(w.mirror, "parent: an env/ path past the verifier")
-        rep = cycle()
+        with without_drop():
+            rep = cycle()
         f = finding(rep, h)
         check("an outbox env/ path in a mirror built past the verifier: refused by the relay", f is not None
               and f.state == relay.REFUSED, (rep, rep.problems))
@@ -363,12 +372,14 @@ def main() -> int:
             subprocess.run(["git", "-C", w.rmirror, "add", ".gpg-id"], env=w.root, check=True)
             with write_lock(w.rmirror):
                 _commit(w.rmirror, "parent: the store re-keyed by hand")
-        rep = cycle()
+        with without_drop():
+            rep = cycle()
         f = finding(rep, h)
         check("a recipient store on another key than the committed one: refused", f is not None and f.state == relay.REFUSED
               and "another key" in f.reason, (rep, rep.problems))
-        w.git(w.root, w.rmirror, "reset", "-q", "--hard", "origin/main")
-        check("  control: the store as committed relays it", finding(cycle(), h).state == relay.RELAYED)
+        rep = cycle()
+        check("  with the drop on, the by-hand commit never reaches the check: the mirror is put back and the handoff relays",
+              finding(rep, h) is not None and finding(rep, h).state == relay.RELAYED, rep)
 
         # ── policy: role derived from lineage, never the bound role ─────────────────────────────────────────
         print("policy")
@@ -549,6 +560,93 @@ def main() -> int:
         check("  the outbox is where it was", in_outbox(h, e))
         check("  the next cycle relays it", finding(cycle(), h).state == relay.RELAYED)
 
+        # ── a relay killed between its commit and its push ──────────────────────────────────────────────────
+        print("killed between a commit and its push")
+        real_after = relay._after_commit
+
+        def killed_at(n: int):
+            calls = []
+
+            def after(store):
+                calls.append(store)
+                if len(calls) == n:
+                    raise KeyboardInterrupt  # what a SIGKILL leaves: the commit made, the push not
+                real_after(store)
+            return after
+
+        def ahead(d: str) -> int:
+            return int(w.git(w.root, d, "rev-list", "--count", "origin/main..HEAD").stdout.strip())
+
+        for n, what in ((1, "the relay commit C"), (3, "the outbox removal")):
+            e = fresh()
+            h = mint(entry=e).handoff_id
+            relay._after_commit = killed_at(n)
+            try:
+                cycle()
+                died = False
+            except KeyboardInterrupt:
+                died = True
+            finally:
+                relay._after_commit = real_after
+            stuck = ahead(w.rmirror if n == 1 else w.mirror)
+            check(f"killed after {what}: the mirror holds a commit the remote never had (the case's setup)", died and stuck == 1, (died, stuck))
+            rep = cycle()
+            f = finding(rep, h)
+            check(f"killed after {what}: the next cycle finishes the handoff", f is not None
+                  and f.state in (relay.RELAYED, relay.FINISHED), rep)
+            check(f"  C is on the recipient's remote, O gone from the granter's", remote_has(w.rremote, e) and not in_outbox(h, e))
+            check(f"  the mirrors hold nothing the remotes lack",
+                  ahead(w.rmirror) == 0 and ahead(w.mirror) == 0)
+            check(f"  the recipient reads the value", decrypts(w.recipient, remote_blob(w.rremote, e)) == gw.TOKEN_MARKER)
+
+        # ── a cycle that cannot run says so in the report ─────────────────────────────────────────────────────
+        print("a cycle that raises")
+        cycle()
+        real_load = relay.handoff_policy.load
+
+        def unreadable(*a, **k):
+            raise StoreError("the policy is not readable (the suite)")
+        relay.handoff_policy.load = unreadable
+        try:
+            try:
+                cycle()
+                raised = False
+            except StoreError:
+                raised = True
+        finally:
+            relay.handoff_policy.load = real_load
+        with w.acting(w.root):
+            doc = relay.read_report()
+        check("a cycle that raises: the command's error is raised", raised)
+        check("  the report is replaced, with the reason as a problem", doc is not None
+              and any("could not run" in p and "not readable" in p for p in doc["problems"]), doc)
+        check("  and status's text carries it", any("could not run" in ln for ln in relay.attention(doc)), doc)
+        cycle()
+        with w.acting(w.root):
+            doc = relay.read_report()
+        check("  a cycle that runs again replaces it", doc is not None and not any("could not run" in ln for ln in relay.attention(doc)), doc)
+
+        # ── an id with two outbox paths; a granter with no mirror ────────────────────────────────────────────
+        print("two outbox paths; no mirror")
+        e = fresh()
+        other = fresh()
+        cipher = seal(b"v", w.recipient_id)
+        h = hand_made(cipher, entry=e)
+        granter_commit({f"outbox/{h}/{other}": cipher})
+        f = finding(cycle(), h)
+        check("an id with more than one outbox path: refused, naming them", f is not None and f.state == relay.REFUSED
+              and "more than one outbox path" in f.reason and other in f.reason and e in f.reason, f)
+        check("  nothing relayed, both left in the outbox", not remote_has(w.rremote, e) and in_outbox(h, e) and in_outbox(h, other))
+
+        gm = w.mirror
+        os.rename(gm, gm + ".away")
+        try:
+            rep = cycle()
+        finally:
+            os.rename(gm + ".away", gm)
+        check("a granter whose mirror is not here is a problem in the report, not silence",
+              any("architect-cto" in p and "no mirror" in p for p in rep.problems), rep.problems)
+
         # ── a relay that never decrypts ─────────────────────────────────────────────────────────────────────
         print("no decrypt")
         bin_dir = os.path.join(w.tmp, "fake-gpg")
@@ -556,10 +654,14 @@ def main() -> int:
         log = os.path.join(w.tmp, "gpg-calls.log")
         real_gpg = subprocess.run(["sh", "-c", "command -v gpg"], capture_output=True, text=True, env=w.fixture).stdout.strip()
         with open(os.path.join(bin_dir, "gpg"), "w") as fh:
-            fh.write(f'#!/bin/sh\necho "$@" >> {log}\nfor a in "$@"; do case "$a" in --decrypt|-d|--decrypt-files) exit 99;; esac; done\nexec {real_gpg} "$@"\n')
+            fh.write(f'#!/bin/sh\necho "$@" >> {log}\nlp=0; lo=0\nfor a in "$@"; do case "$a" in --decrypt|-d|--decrypt-files) exit 99;; '
+                     f'--list-packets) lp=1;; --list-only) lo=1;; esac; done\n[ $lp = 1 ] && [ $lo = 0 ] && exit 98\nexec {real_gpg} "$@"\n')
         os.chmod(os.path.join(bin_dir, "gpg"), 0o755)
         control = subprocess.run([os.path.join(bin_dir, "gpg"), "--decrypt"], capture_output=True).returncode
         check("the fake gpg fails on --decrypt (positive control)", control == 99, control)
+        control = subprocess.run([os.path.join(bin_dir, "gpg"), "--list-packets"], capture_output=True).returncode
+        check("  and on --list-packets without --list-only, which gpg follows with an attempt to decrypt (positive control)",
+              control == 98, control)
         os.unlink(log)
         e = fresh()
         h = mint(entry=e).handoff_id

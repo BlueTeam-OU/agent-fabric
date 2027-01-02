@@ -1493,6 +1493,16 @@ class StoreRelayTick(unittest.TestCase):
         _, lines = self.tick(SimpleNamespace(returncode=2, stdout="", stderr="a\nfabric-secrets: the store is locked\n"))
         self.assertEqual(lines, ["agentd: store relay: exit 2: fabric-secrets: the store is locked"])
 
+    def test_exit_one_with_nothing_on_stdout_is_a_failure_said_every_tick(self):
+        """A StoreError leaves fabric-secrets at exit 1 with its reason on stderr: not a finding, so never held back
+        as the last one said."""
+        said = [""]
+        out = SimpleNamespace(returncode=1, stdout="", stderr="fabric-secrets: the operator's lineage cannot be read\n")
+        _, first = self.tick(out, said=said)
+        _, again = self.tick(out, said=said)
+        want = ["agentd: store relay: exit 1: fabric-secrets: the operator's lineage cannot be read"]
+        self.assertEqual((first, again), (want, want))
+
     def test_a_hung_cycle_is_ended_and_said_never_raised(self):
         _, lines = self.tick(raises=subprocess.TimeoutExpired(["fabric-secrets"], agentd.STORE_RELAY_TIMEOUT_S))
         self.assertEqual(len(lines), 1)
