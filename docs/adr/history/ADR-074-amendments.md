@@ -190,3 +190,22 @@ and §8 deferring fabric-h2's hibernation read to the first keyring load
 while rule 5 asks it before any unlock (F14); both are answered, §8 no
 longer describes the token's interim shape beyond rule 3's earlier
 custody, and develop-qzapp's status names rule 5's three conditions.
+
+### Amendment 2027-01-02 — the gzapp VMs' operating account is `gzops`
+
+§2, §6 and §8; no rule changes. The record named `op` as the operating
+account of `gzapp-staging-h3` and `gzapp-production-h4`, and §8 said
+neither VM had an operating system. The holder, platform-ops-gzapp,
+corrected both in its REPLY 01a27ad3-bf87-7ed3-ba81-e17fd69831fe of
+2026-12-15, from reads on staging that day: `getent passwd` shows
+`gzops` (uid 1001) as the operating account, holding one key line
+`from=` the agents' host with `restrict`, and NOPASSWD sudo by the
+owner's grant; `op` (uid 1000) is the owner's administrative login,
+made at install, with no ssh key on staging. Staging runs AlmaLinux
+10.2. On production the account and the release are the owner's
+statement, and the holder's read waits on that host's key. The
+coordinator did not read either host: the reads are the holder's. §6
+now says that an unlocked production key is a shell on `gzops` with
+whatever its sudo grants. The same REPLY's
+finding on fabric-h2's guest agent went to operator-fabric-h2 and is
+not this record's.

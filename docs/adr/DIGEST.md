@@ -2057,7 +2057,9 @@ its record disagree, the record wins. Look it up, never read it whole:
   under a distinct fence passphrase, typed at the holder's terminal only;
   the opened secret is held in a revocable keyring entry, readable by the
   login while held; rule 5 adds hibernation and a keyring read-back (rules 3, 4, 5).
-- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
+- A 2027-01-02 — the gzapp VMs' operating account is `gzops`; `op` is the
+  owner's administrative login; both VMs run AlmaLinux 10.2 (§2, §6, §8).
+- Keywords: platform-ops, platform host, gzapp-staging-h3, gzapp-production-h4, hypervisor, operating account, gzops, op, ssh key, key agent, kernel keyring, keyctl, volume key, passphrase, production gate, swap, core dump, hibernation.
 
 ### ADR-075 — The operator's projects keep their memory in the operator repository (Proposed)
 
