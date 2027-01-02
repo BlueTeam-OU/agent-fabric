@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 import sys
+import tempfile
 from fabric_launcher.base import git, FETCH_TIMEOUT_S, HERE, say
 
 # By path like the rest of the launcher's imports (base.py says why); the operator's checkout and the pin it
@@ -27,6 +29,24 @@ def git_status_ok(repo: str, *args: str, timeout: float = git.TIMEOUT_S) -> bool
     try:
         return git.run(repo, *args, check=False, timeout=timeout).returncode == 0
     except git.GitError:
+        return False
+
+
+def ff_dry_run_ok(repo: str, target: str) -> bool:
+    """Whether git would take HEAD to `target` over this working tree: the two-tree update `merge --ff-only` makes,
+    run with -n on a throwaway copy of the index. The copy is refreshed first because merge refreshes and read-tree
+    does not: a file that was only touched would otherwise fail here and pull fine. The real index is never written,
+    so this is safe under `launch --print`. Any failure to ask is "no" (the caller refuses), never a guess."""
+    try:
+        real = git.out(repo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+        with tempfile.TemporaryDirectory(prefix="ff-dry-run-") as tmp:
+            copy = os.path.join(tmp, "index")
+            shutil.copyfile(real, copy)
+            env = {**os.environ, "GIT_INDEX_FILE": copy}
+            # update-index exits 1 when a file needs merging or differs; what matters is the dry run's answer.
+            git.run(repo, "update-index", "-q", "--refresh", check=False, env=env)
+            return git.run(repo, "read-tree", "-m", "-u", "--dry-run", "HEAD", target, check=False, env=env).returncode == 0
+    except (git.GitError, OSError):
         return False
 
 

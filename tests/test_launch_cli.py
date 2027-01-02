@@ -544,7 +544,11 @@ def main() -> int:
             rm(held_dir, waiting)
             os.makedirs(held_dir)
             put(f"{fabric}/tools/fabric/launch_prompt.py",
-                f"import os, time\nopen({waiting!r}, 'w').close()\ntime.sleep(120)\n")
+                # Writes its output late, as the real renderer would if it outlived the launcher: the directory a dead
+                # launcher removed must not come back.
+                f"import os, sys, time\nopen({waiting!r}, 'w').close()\ntime.sleep(2)\n"
+                "out = sys.argv[sys.argv.index('--out') + 1]\nos.makedirs(os.path.dirname(out), exist_ok=True)\n"
+                "open(out, 'w').write('late')\n")
             for signame in ("SIGTERM", "SIGHUP", "SIGINT", "SIGQUIT"):
                 rm(waiting)
                 proc = subprocess.Popen(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -562,6 +566,7 @@ def main() -> int:
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
+                time.sleep(3)   # past the stand-in's late write
                 left = [n for n in os.listdir(held_dir) if n.startswith("launch-print-")]
                 check(f"{signame} mid-render: the launcher ended by the signal, its render existed and is removed",
                       bool(made) and not left and proc.returncode == -int(getattr(signal, signame)), f"made={made} left={left} rc={proc.returncode}")
@@ -2051,11 +2056,21 @@ print("a" * 40, "b" * 40)
             git("reset", "-q", "--hard", "origin/main", cwd=fabric)
             # A file staged with exactly what origin brings is "uncommitted
             # changes in the way" to a prediction and pulls fine: git decides.
+            # …and a tracked file that only had its timestamp changed, which merge refreshes and a bare read-tree does not.
+            put(f"{other}/touched", "v1\n")
+            git("add", "touched", cwd=other)
+            git("commit", "-q", "-m", "touched", cwd=other)
+            git("push", "-q", "origin", "main", cwd=other)
+            git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
+            put(f"{other}/touched", "v2\n")
+            git("add", "touched", cwd=other)
             put(f"{other}/same", "x\n")
             git("add", "same", cwd=other)
             origin_ahead("adds same")
             put(f"{fabric}/same", "x\n")
             git("add", "same", cwd=fabric)
+            stamp = os.stat(f"{fabric}/touched").st_mtime + 100
+            os.utime(f"{fabric}/touched", (stamp, stamp))
             held = git("rev-parse", "HEAD", cwd=fabric)
             rc, out = run("--print")
             check("…under --print git's own dry run agrees: it is said as a fast-forward, never refused on the prediction",

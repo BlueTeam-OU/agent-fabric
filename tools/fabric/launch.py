@@ -336,7 +336,7 @@ from fabric_launcher.base import logical_cwd, helper, stripped, env_with  # noqa
 from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, no_session_follows, wants_opening  # noqa: E402, F401
 from fabric_launcher.argv import without_resume, resumes, absolute_path_options  # noqa: E402, F401
 from fabric_launcher.argv import without_options, PROVIDER_BOUND, take_fresh  # noqa: E402, F401
-from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict  # noqa: E402, F401
+from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict, ff_dry_run_ok  # noqa: E402, F401
 from fabric_launcher.currency import keep_working_copy_current, toplevel  # noqa: E402, F401
 from fabric_launcher.settings import settings_scopes, settings_pins, refuse_pins, refuse_cli_settings  # noqa: E402, F401
 from fabric_launcher.routing import ResolveError, load_routing, resolve, resolve_or_die  # noqa: E402, F401
@@ -440,7 +440,7 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str], print_only: bool
         # "blocked" and pulls fine), so a blocked verdict refuses only when the ancestry check or git's dry run does.
         if verdict.kind == "blocked" and not (
                 git_status_ok(fabric_root, "merge-base", "--is-ancestor", "HEAD", verdict.target)
-                and git_status_ok(fabric_root, "read-tree", "-m", "-u", "--dry-run", "HEAD", verdict.target)):
+                and ff_dry_run_ok(fabric_root, verdict.target)):
             die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason))
         say(f"launch: agent-fabric is {behind} commit(s) behind {goal}; a launch would fast-forward it (--print moved nothing).")
     elif (pulled := (pull := pull_ff(fabric_root, verdict.target))[0]) == "timeout":
@@ -820,11 +820,27 @@ def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[st
 PRINT_SCRATCH: list[str] = []
 
 
-def _print_render_dies_by_signal(signum: int, _frame: object) -> None:
+class PrintSignalled(BaseException):
+    """A signal arrived while `--print` held a render. An exception and not an exit from the handler, so that a
+    subprocess.run waiting on the renderer kills and reaps it: a renderer left running rewrites the directory
+    this launcher has just removed."""
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _print_render_raises(signum: int, _frame: object) -> None:
+    raise PrintSignalled(signum)
+
+
+def die_by_signal(signum: int) -> "NoReturn":  # noqa: F821
+    """Remove the --print render, then end by the signal as main() promises (atexit does not run on a default-action
+    death, so the removal is made here)."""
     for scratch in PRINT_SCRATCH:
         shutil.rmtree(scratch, ignore_errors=True)
     signal.signal(signum, signal.SIG_DFL)
     os.kill(os.getpid(), signum)
+    sys.exit(128 + signum)      # unreachable unless the signal is blocked
 
 
 def launch(argv: list[str]) -> int:
@@ -1002,7 +1018,7 @@ def launch(argv: list[str]) -> int:
         # then ends the process by that same signal (main() promises that ending). Installed before the directory
         # exists, so no signal finds one it cannot remove.
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
-            signal.signal(sig, _print_render_dies_by_signal)
+            signal.signal(sig, _print_render_raises)
         scratch = tempfile.mkdtemp(prefix="launch-print-")
         PRINT_SCRATCH.append(scratch)
         atexit.register(shutil.rmtree, scratch, True)
@@ -1241,6 +1257,8 @@ def main(argv: list[str]) -> int:
         status = launch(argv)
         sys.stdout.flush()
         return status
+    except PrintSignalled as sig:
+        die_by_signal(sig.signum)
     except Refused as exc:
         say(f"launch: {exc}")
         stopped = os.environ.get(RESTARTING, "")
