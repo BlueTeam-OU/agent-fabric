@@ -513,7 +513,12 @@ def main() -> int:
             # A data reader's own words are data where no shell or runner stands (DATA_READERS, INERT_EXTRA,
             # _kill_texts).
             ("a data reader naming kill beside a brace", "grep -n kill src/{a,b}.py"),
-            ("the job tool naming kill beside a brace", "fabric-jobs add 'kill guard: a {a,b} title'")):
+            ("the job tool naming kill beside a brace", "fabric-jobs add 'kill guard: a {a,b} title'"),
+            # A pgrep inside a substitution as tail --pid's value lists, it kills nothing, though a later path names
+            # pkill (the command refused 2026-12-16, j1538; passes since #906 judged per simple command).
+            ("a pgrep substitution as tail --pid, a path naming pkill after it",
+             "timeout 540 tail --pid=$(pgrep -f \"tools/fabric/lint.py\" | head -1) -f /dev/null 2>/dev/null; "
+             "tail -5 /home/u/.cache/x-self-kill-guard-a-pkill-whose/tasks/b.output")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"no kill command bash runs, no decision: {label}", d is None, d)
     # The accepted cost of judging by the word kill with a closed list of inert commands (review of #906 round 10):
@@ -536,6 +541,19 @@ def main() -> int:
                        ("beside echo", "echo kill {a,b}")):
         d = g.decision(cmd, CLAUDE, shell=False, tree={})
         check(f"accepted false deny, a payload naming kill beside a brace {label}", d is not None and d[0] == "deny", d)
+    # j1538, the accepted cost of the pattern layer reading raw text: the word kill and an escaped `\$(pgrep -f X)`
+    # in one quoted job title are read as `kill $(pgrep -f X)`, refused when X selects the session; either alone
+    # passes. The title refused 2026-12-16 (its X matched that session's command line), a rephrase.
+    title = ("fabric-jobs add \"self-kill-guard: a pgrep inside \\$(…) as a non-kill command's argument "
+             "(tail --pid=\\$(pgrep -f gzcoord-inbox) -f /dev/null) is refused as a kill; it kills nothing\" 2>&1 "
+             "| tail -2")
+    d = g.decision(title, CLAUDE, shell=False, tree={})
+    check("accepted false deny, a job title naming kill beside an escaped pgrep substitution",
+          d is not None and d[0] == "deny", d)
+    for label, cmd in (("the substitution alone", "fabric-jobs add \"a title with \\$(pgrep -f gzcoord-inbox) and no k-word\""),
+                       ("the word alone", "fabric-jobs add \"a kill title with no substitution\"")):
+        d = g.decision(cmd, CLAUDE, shell=False, tree={})
+        check(f"a job title holding {label} passes", d is None, d)
     # Review of #906 round 10, F25: the gate does no recursion, so many shell words decide fast; past the hook's 5 s
     # timeout a hook counts as no objection.
     t0 = time.process_time()
