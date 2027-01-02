@@ -616,6 +616,27 @@ def main() -> int:
         finally:
             w.git(w.fixture, w.rremote, "update-ref", "refs/heads/main", held)
 
+        # ── a mirror with no reflog of its remote: nothing can be told apart, nothing is dropped ──────────────
+        print("no reflog")
+        from secretstore.lock import write_lock as _wl
+        from secretstore.trust import _commit as _cm
+        os.makedirs(os.path.join(w.rmirror, "client", "gzapi"), exist_ok=True)
+        with open(os.path.join(w.rmirror, "client", "gzapi", "NO_REFLOG_PLANT.gpg"), "wb") as fh:
+            fh.write(seal(b"p", w.recipient_id))
+        with w.acting(w.root):
+            subprocess.run(["git", "-C", w.rmirror, "add", "-A"], env=w.root, check=True)
+            with _wl(w.rmirror):
+                _cm(w.rmirror, "parent: a commit by hand, its remote-tracking reflog gone")
+        planted = w.git(w.root, w.rmirror, "rev-parse", "HEAD").stdout.strip()
+        reflog = os.path.join(w.rmirror, ".git", "logs", "refs", "remotes", "origin", "main")
+        check("the case's setup: the mirror's remote-tracking reflog exists, then is removed", os.path.exists(reflog))
+        os.unlink(reflog)
+        with w.acting(w.root):
+            relay._drop_unpushed(w.rmirror)
+        check("no reflog: nothing is dropped, the commit by hand stays",
+              w.git(w.root, w.rmirror, "rev-parse", "HEAD").stdout.strip() == planted)
+        w.git(w.root, w.rmirror, "reset", "-q", "--hard", "origin/main")
+
         # ── a cycle that cannot run says so in the report ─────────────────────────────────────────────────────
         print("a cycle that raises")
         cycle()

@@ -370,7 +370,8 @@ def _drop_unpushed(mirror: str) -> None:
     A commit the remote ever had is never dropped, however the remote moved since: a commit is "never had" when no value
     the remote-tracking ref has held (its reflog, which keeps every ancestor of each) reaches it, so a remote rewound
     behind what the mirror took verified (the verified fetch keeps that state) loses the mirror nothing. Without a
-    reflog nothing can be told apart and nothing is dropped. The lock is the writers', so a commit in flight is
+    reflog every commit reads as never had, and the oldest of them is the root, which has no parent to go back to:
+    nothing is dropped. The lock is the writers', so a commit in flight is
     never dropped."""
     if not os.path.isdir(os.path.join(mirror, ".git")):
         return
@@ -378,8 +379,6 @@ def _drop_unpushed(mirror: str) -> None:
     with write_lock(mirror):
         held = git(mirror, "reflog", "show", "--format=%H", ref, check=False)
         seen = held.stdout.decode().split() if held.returncode == 0 else []
-        if not seen:
-            return
         mine = git(mirror, "rev-list", "--reverse", "--first-parent", "HEAD", "--not", *seen, check=False)
         oldest = mine.stdout.decode().split()[:1] if mine.returncode == 0 else []
         if oldest:
