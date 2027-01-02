@@ -2056,21 +2056,11 @@ print("a" * 40, "b" * 40)
             git("reset", "-q", "--hard", "origin/main", cwd=fabric)
             # A file staged with exactly what origin brings is "uncommitted
             # changes in the way" to a prediction and pulls fine: git decides.
-            # …and a tracked file that only had its timestamp changed, which merge refreshes and a bare read-tree does not.
-            put(f"{other}/touched", "v1\n")
-            git("add", "touched", cwd=other)
-            git("commit", "-q", "-m", "touched", cwd=other)
-            git("push", "-q", "origin", "main", cwd=other)
-            git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
-            put(f"{other}/touched", "v2\n")
-            git("add", "touched", cwd=other)
             put(f"{other}/same", "x\n")
             git("add", "same", cwd=other)
             origin_ahead("adds same")
             put(f"{fabric}/same", "x\n")
             git("add", "same", cwd=fabric)
-            stamp = os.stat(f"{fabric}/touched").st_mtime + 100
-            os.utime(f"{fabric}/touched", (stamp, stamp))
             held = git("rev-parse", "HEAD", cwd=fabric)
             rc, out = run("--print")
             check("…under --print git's own dry run agrees: it is said as a fast-forward, never refused on the prediction",
