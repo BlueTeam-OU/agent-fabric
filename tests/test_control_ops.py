@@ -655,6 +655,32 @@ class Memory(Base):
         m = ops.memory(h, root="/r", run=lambda *a, **k: self.fail("no harvest"), dirs=[stray, amb])
         self.assertEqual([(b["status"], b["drainable"]) for b in m["bundles"]], [("no-working-copy", 1), ("ambiguous-working-copy", 1)])
 
+    def test_drainable_counts_as_the_harvester_reads_and_never_blocks_or_guesses(self):
+        h = self.scratch("mem-drainable-")
+        d = os.path.join(h, ".claude", "projects", "-scratch-clone", "memory")
+        write(os.path.join(d, "top.md"), "---\nname: a\nroles_class: solution\n---\nx")
+        write(os.path.join(d, "meta.md"), "---\nname: b\nmetadata:\n  roles_class: 'domain'\n---\nx")
+        write(os.path.join(d, "empty.md"), "---\nname: c\nroles_class: \"\"\n---\nx")
+        write(os.path.join(d, "nested.md"), "---\nname: d\nextra:\n  roles_class: solution\n---\nx")
+        write(os.path.join(d, "none.md"), "---\nname: e\n---\nx")
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "top level or under metadata, a non-empty value, as the harvester reads it")
+        os.mkfifo(os.path.join(d, "pipe.md"))
+        import signal
+        signal.alarm(20)   # a regression is an open() that never returns
+        try:
+            self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a FIFO named *.md is skipped, not opened blocking")
+        finally:
+            signal.alarm(0)
+        os.mkdir(os.path.join(d, "folder.md"))
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a directory named *.md is not a memory, and not an unreadable one")
+        os.symlink(os.path.join(d, "top.md"), os.path.join(d, "link.md"))
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 3, "a link to a regular memory is read as the harvester reads it")
+        os.chmod(os.path.join(d, "top.md"), 0)
+        if os.geteuid() != 0:
+            self.assertIsNone(ops.memory_dirs(h)[0]["drainable"], "a memory that cannot be read makes the count unknown, not smaller")
+            m = ops.memory(h, root="/r", run=lambda *a, **k: self.fail("no harvest"))
+            self.assertEqual(m["bundles"][0]["drainable"], None)
+
     def test_resolves_to_working_copy_is_the_rule_memory_dirs_applies(self):
         h = self.scratch("mem-resolves-")
         projects = os.path.join(h, "projects")
@@ -668,7 +694,14 @@ class Memory(Base):
         self.assertFalse(ops.resolves_to_working_copy(s(os.path.join(projects, "gzapp", "sub")), h), "not a direct child")
         import shutil
         shutil.rmtree(os.path.join(projects, "agent-fabric"))
-        self.assertFalse(ops.resolves_to_working_copy(s(projects), h), "the root without a fabric checkout")
+        self.assertFalse(ops.resolves_to_working_copy(s(projects), h, fabric=os.path.join(projects, "agent-fabric")), "the root without a fabric checkout")
+        from unittest import mock
+        elsewhere = os.path.join(h, "checkouts", "fabric")
+        os.makedirs(elsewhere)
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": elsewhere}):
+            self.assertTrue(ops.resolves_to_working_copy(s(projects), h), "the default is the checkout the drain files the root under")
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": os.path.join(h, "absent")}):
+            self.assertFalse(ops.resolves_to_working_copy(s(projects), h))
 
     def test_memory_the_projects_roots_store_is_harvested_as_its_own_the_checkouts_as_before(self):
         calls: list[list[str]] = []
