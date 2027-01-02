@@ -16,6 +16,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -507,6 +508,7 @@ def main() -> int:
             put(prompt_file, "THE LIVE SESSION'S PROMPT\n")
             r = subprocess.run(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                timeout=300, env={**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_STATE_DIR": state,
+                                                 "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_RESUME_PROFILES": f"{fabric}/routing/profiles.json",
                                                  "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc"})
             check("--print with all three checkouts behind exits 0", r.returncode == 0, r.stderr + r.stdout)
             check("…and leaves the engine, the operator checkout and the working copy where they were",
@@ -528,13 +530,44 @@ def main() -> int:
 
             # The positive control: the same fixture, launched plainly, moves the working copy (and the engine, by
             # re-executing onto it); a --print that skipped nothing would be green above for the wrong reason.
-            write_fake_claude = put(f"{bin_}/claude", FAKE_CLAUDE, 0o755)
+            put(f"{bin_}/claude", FAKE_CLAUDE, 0o755)
             rc, out = run("--provider", "anthropic", cwd=repo, PATH=path_export)
             after = heads()
             check("a plain launch moves the engine, the operator checkout and the working copy to origin/main",
                   after["engine"] == git("rev-parse", "HEAD", cwd=eng_seed) and after["working copy"] == git("rev-parse", "HEAD", cwd=wc_seed)
                   and after["operator"] == git("rev-parse", "HEAD", cwd=op_seed),
                   f"rc={rc} {after}\n{out}")
+
+            # A signal ends the launcher by its default action unless it is handled, and atexit does not run then: the
+            # render --print made must still go. The stand-in renderer waits where the launcher is mid-render.
+            held_dir, waiting = f"{sandbox}/print-tmp", f"{sandbox}/render-waiting"
+            rm(held_dir, waiting)
+            os.makedirs(held_dir)
+            put(f"{fabric}/tools/fabric/launch_prompt.py",
+                f"import os, time\nopen({waiting!r}, 'w').close()\ntime.sleep(120)\n")
+            for signame in ("SIGTERM", "SIGHUP", "SIGINT"):
+                rm(waiting)
+                proc = subprocess.Popen(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True,
+                                        env={**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_STATE_DIR": state,
+                                             "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_RESUME_PROFILES": f"{fabric}/routing/profiles.json",
+                                             "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc", "TMPDIR": held_dir})
+                end = time.monotonic() + 120
+                while not os.path.exists(waiting) and proc.poll() is None and time.monotonic() < end:
+                    time.sleep(0.05)
+                made = [n for n in os.listdir(held_dir) if n.startswith("launch-print-")]
+                proc.send_signal(getattr(signal, signame))
+                try:
+                    proc.wait(timeout=60)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+                left = [n for n in os.listdir(held_dir) if n.startswith("launch-print-")]
+                check(f"{signame} mid-render: the launcher ended, its render existed and is removed",
+                      bool(made) and not left and proc.returncode != 0, f"made={made} left={left} rc={proc.returncode}")
+                for n in left:
+                    shutil.rmtree(f"{held_dir}/{n}", ignore_errors=True)
+            git("checkout", "--", "tools/fabric/launch_prompt.py", cwd=fabric)
 
             print("launch: --print keeps every refusal")
             for label, plant, want in (
@@ -548,6 +581,7 @@ def main() -> int:
                 head = git("rev-parse", "HEAD", cwd=fabric)
                 r = subprocess.run(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                    timeout=300, env={**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_STATE_DIR": state,
+                                                     "AGENT_FABRIC_OPERATOR": fabric, "AGENT_FABRIC_RESUME_PROFILES": f"{fabric}/routing/profiles.json",
                                                      "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc"})
                 check(f"{label}: --print exits 1 with the refusal a launch gives", r.returncode == 1 and want in r.stderr, r.stderr)
                 check(f"{label}: …and moved nothing", git("rev-parse", "HEAD", cwd=fabric) == head, "")
@@ -1996,18 +2030,24 @@ print("a" * 40, "b" * 40)
                 git("commit", "-q", "--allow-empty", "-m", msg, cwd=other)
                 git("push", "-q", "origin", "main", cwd=other)
             origin_ahead("newer")
+            held = git("rev-parse", "HEAD", cwd=fabric)
             rc, out = run("--print")
+            check("behind, under --print: said, refused nothing, moved nothing (ADR-017 §5 rule 8)",
+                  rc == 0 and "agent-fabric is 1 commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)" in out
+                  and "pulled to" not in out and git("rev-parse", "HEAD", cwd=fabric) == held, out)
+            # A plain launch is the one that pulls: --version reaches the fake ori.
+            rc, out = run("--version")
             check("behind: pulled, said so, relaunched",
                   rc == 0 and "was 1 commit(s) behind origin/main; pulled to" in out and "relaunching on it" in out, out)
             check("…the checkout is at origin/main", git("rev-parse", "HEAD", cwd=fabric) == git("rev-parse", "HEAD", cwd=other))
-            check("…and the relaunch resolved the profile (one pull, one relaunch)", "resolved profile" in out, out)
+            check("…and the relaunch ran the session (one pull, one relaunch)", "ORI-EXECCED" in out, out)
             # Behind again, with a local commit that cannot fast-forward.
             origin_ahead("newer2")
             git("commit", "-q", "--allow-empty", "-m", "local-divergence", cwd=fabric)
-            rc, out = run("--print")
-            check("diverged: refused with the reason, before resolving anything",
+            rc, out = run("--version")
+            check("diverged: refused with the reason, before starting anything",
                   rc == 1 and "cannot fast-forward" in out and "local commits that origin/main does not contain" in out
-                  and "resolved profile" not in out, out)
+                  and "ORI-EXECCED" not in out, out)
             git("reset", "-q", "--hard", "origin/main", cwd=fabric)
             # A file staged with exactly what origin brings is "uncommitted
             # changes in the way" to a prediction and pulls fine: git decides.
@@ -2016,19 +2056,25 @@ print("a" * 40, "b" * 40)
             origin_ahead("adds same")
             put(f"{fabric}/same", "x\n")
             git("add", "same", cwd=fabric)
+            held = git("rev-parse", "HEAD", cwd=fabric)
             rc, out = run("--print")
+            check("…under --print it is said as a launch that may be refused, never refused on the prediction",
+                  rc == 0 and "a launch may be refused" in out and "uncommitted changes would be overwritten" in out
+                  and git("rev-parse", "HEAD", cwd=fabric) == held, out)
+            rc, out = run("--version")
             check("a file staged with the incoming content: pulled, not refused on a prediction",
                   rc == 0 and "pulled to" in out and git("rev-parse", "HEAD", cwd=fabric) == git("rev-parse", "HEAD", cwd=other), out)
             origin_ahead("newer3")
-            rc, out = run("--print", AGENT_FABRIC_ALLOW_STALE="1")
+            rc, out = run("--version", AGENT_FABRIC_ALLOW_STALE="1")
             check("AGENT_FABRIC_ALLOW_STALE=1: launches without pulling, loudly",
                   rc == 0 and "WARNING — agent-fabric is 1 commit(s) behind" in out
                   and git("rev-parse", "HEAD", cwd=fabric) != git("rev-parse", "HEAD", cwd=other), out)
             # A relaunch that is still behind after the bound of pulls does not loop; one pull made (the bare "1" an older launcher
             # sets) is not the bound, since the target may have moved past it (2026-12-09).
-            rc, out = run("--print", AGENT_FABRIC_PULLED="3:" + git("rev-parse", "HEAD", cwd=fabric))
-            check("a relaunch past the bound of pulls is refused: no loop",
-                  rc == 1 and "still 1 commit(s) behind origin/main after 3 pull(s)" in out and "not relaunching again" in out, out)
+            for flag in ("--version", "--print"):
+                rc, out = run(flag, AGENT_FABRIC_PULLED="3:" + git("rev-parse", "HEAD", cwd=fabric))
+                check(f"a relaunch past the bound of pulls is refused: no loop ({flag})",
+                      rc == 1 and "still 1 commit(s) behind origin/main after 3 pull(s)" in out and "not relaunching again" in out, out)
             git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
             git("remote", "set-url", "origin", "/nonexistent/origin.git", cwd=fabric)
             rc, out = run("--print")
@@ -2050,7 +2096,12 @@ print("a" * 40, "b" * 40)
                 git("commit", "-q", "--allow-empty", "-m", msg, cwd=wc_other)
                 git("push", "-q", "origin", "main", cwd=wc_other)
             wc_ahead("newer")
+            held = git("rev-parse", "HEAD", cwd=repo)
             rc, out = run("--print")
+            check("on a clean main, under --print: the fast-forward is said and not made",
+                  rc == 0 and f"{repo} is 1 commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)" in out
+                  and git("rev-parse", "HEAD", cwd=repo) == held, out)
+            rc, out = run("--version")
             check("on a clean main: fast-forwarded before the session loads its CLAUDE.md",
                   rc == 0 and "was 1 commit(s) behind origin/main; fast-forwarded to" in out
                   and git("rev-parse", "HEAD", cwd=repo) == git("rev-parse", "HEAD", cwd=wc_other), out)

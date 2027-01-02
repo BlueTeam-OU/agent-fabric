@@ -1002,7 +1002,7 @@ class PrintMovesNoCheckout(unittest.TestCase):
 
     def test_fabric_verdict_without_merge_leaves_the_operator_and_reads_the_same_pin(self):
         f = self.behind_everywhere()
-        pin = f.pin(f.first) or None
+        f.pin(f.first)
         before = self.op_head(f)
         with env():
             v = launch.fabric_verdict(f.engine, merge=False)

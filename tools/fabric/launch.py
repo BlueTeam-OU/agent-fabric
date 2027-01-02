@@ -435,9 +435,15 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str], print_only: bool
             f"(the last reached {passes[1][:12] or 'an unrecorded commit'}); not relaunching again.\n"
             f"  Look at the checkout: git -C \"{fabric_root}\" status")
     elif print_only:
-        # A prediction stands in for the pull (pull_blocker), the one a fabric-fresh refusal also rests on.
+        # No pull is made, so git cannot decide. Local commits are a certain refusal; pull_blocker's status-based
+        # prediction is not (a file staged with exactly the incoming content is "blocked" and pulls fine), and a
+        # --print that refused on it would fail a launch that would start.
         if verdict.kind == "blocked":
-            die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason))
+            if not git_status_ok(fabric_root, "merge-base", "--is-ancestor", "HEAD", verdict.target):
+                die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason))
+            say(f"launch: agent-fabric is {behind} commit(s) behind {goal}; a launch may be refused ({verdict.reason}) "
+                "(--print moved nothing).")
+            return
         say(f"launch: agent-fabric is {behind} commit(s) behind {goal}; a launch would fast-forward it (--print moved nothing).")
     elif (pulled := (pull := pull_ff(fabric_root, verdict.target))[0]) == "timeout":
         die(f"agent-fabric at {fabric_root}: the fast-forward did not answer within {git.TIMEOUT_S:g} s; nothing was "
@@ -986,6 +992,9 @@ def launch(argv: list[str]) -> int:
     if print_only:
         scratch = tempfile.mkdtemp(prefix="launch-print-")
         atexit.register(shutil.rmtree, scratch, True)
+        # A signal's default action ends the process without running atexit; exiting from a handler does.
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, lambda n, _frame: sys.exit(128 + n))
         render_file = f"{scratch}/launch-prompt.md"
     # The holder's addenda of the bound role (ADR-060): read and verified
     # before the render, which takes them as a file; none is today's prompt.
