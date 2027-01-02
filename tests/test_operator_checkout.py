@@ -964,5 +964,162 @@ class WorkerStep(unittest.TestCase):
             self.assertEqual(calls[0][-1], "--dry-run")
 
 
+class PrintMovesNoCheckout(unittest.TestCase):
+    """ADR-017 §5 rule 8: `launch --print` and fabric-fresh fetch and judge, and merge nothing; a launch still does."""
+
+    def behind_everywhere(self) -> Fx:
+        f = Fx(self)
+        f.engine_advance("two")
+        f.operator_commit("two", "y")
+        return f
+
+    def op_head(self, f: Fx) -> str:
+        return git(f.op, "rev-parse", "HEAD")
+
+    def test_sync_without_merge_fetches_into_the_pin_ref_and_says_what_a_merge_would_do(self):
+        f = self.behind_everywhere()
+        before = self.op_head(f)
+        with env():
+            s = oc.sync(f.op, merge=False)
+        self.assertEqual((s.state, self.op_head(f)), ("would-update", before))
+        self.assertIn("1 commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)", s.line)
+        self.assertEqual(git(f.op, "rev-parse", oc.PIN_REF), git(f.op_seed, "rev-parse", "HEAD"), "the fetch stays: the pin is read from the ref")
+
+    def test_positive_control_sync_as_upgrade_and_moveto_call_it_still_merges(self):
+        f = self.behind_everywhere()
+        with env():
+            s = oc.sync(f.op)
+        self.assertEqual((s.state, self.op_head(f)), ("updated", git(f.op_seed, "rev-parse", "HEAD")))
+
+    def test_an_unborn_operator_is_not_filled_without_merge(self):
+        f = Fx(self, operator=False, operator_commits=False)
+        git(f.projects, "clone", "-q", f.op_origin, f.op, check=False)
+        f.operator_commit("readme", "x")
+        with env():
+            s = oc.sync(f.op, merge=False)
+        self.assertEqual(s.state, "would-update", s.line)
+        self.assertNotEqual(git(f.op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False), git(f.op_seed, "rev-parse", "HEAD"))
+
+    def test_fabric_verdict_without_merge_leaves_the_operator_and_reads_the_same_pin(self):
+        f = self.behind_everywhere()
+        pin = f.pin(f.first) or None
+        before = self.op_head(f)
+        with env():
+            v = launch.fabric_verdict(f.engine, merge=False)
+        self.assertEqual(self.op_head(f), before)
+        self.assertEqual((v.kind, v.target), ("current", f.first), "the pin is read from origin/main, moved or not")
+        self.assertTrue(any("would fast-forward" in n for n in v.notes), v.notes)
+
+    def test_fabric_fresh_asks_without_moving_the_operator(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fresh_under_test", os.path.join(TOOLS, "fresh.py"))
+        fresh = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fresh)
+        f = self.behind_everywhere()
+        before = self.op_head(f)
+        with env(), mock.patch.object(fresh.roots, "engine_root", return_value=f.engine):
+            fresh.relaunch_refusal()
+        self.assertEqual(self.op_head(f), before)
+
+    def run_print(self, f: Fx, **extra: str) -> tuple[str, BaseException | None]:
+        err, raised = io.StringIO(), None
+        with env(), mock.patch.dict(os.environ, extra), redirect_stderr(err), mock.patch.object(launch, "reexec", side_effect=AssertionError("re-exec")):
+            for k in ("AGENT_FABRIC_PULLED", "AGENT_FABRIC_ALLOW_STALE"):
+                if k not in extra:
+                    os.environ.pop(k, None)
+            try:
+                launch.keep_fabric_current(f.engine, [], True)
+            except launch.Refused as e:
+                raised = e
+        return err.getvalue(), raised
+
+    def test_print_leaves_the_engine_and_the_operator_and_never_re_executes(self):
+        f = self.behind_everywhere()
+        eng, op = f.head(), self.op_head(f)
+        said, raised = self.run_print(f)
+        self.assertIsNone(raised)
+        self.assertEqual((f.head(), self.op_head(f)), (eng, op))
+        self.assertIn("agent-fabric is 1 commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)", said)
+        self.assertIn("operator checkout", said)
+
+    def test_print_against_a_pin_names_the_pin_as_the_goal(self):
+        f = Fx(self)
+        pin = f.engine_advance("two")
+        f.engine_advance("three")
+        f.pin(pin)
+        said, raised = self.run_print(f)
+        self.assertIsNone(raised)
+        self.assertEqual(f.head(), f.first)
+        self.assertIn(f"behind the operator's pin {pin[:12]}; a launch would fast-forward it", said)
+
+    def test_print_keeps_the_refusals(self):
+        f = Fx(self)
+        f.engine_advance("two")
+        f.pin("", raw="oops\n")
+        said, raised = self.run_print(f)
+        self.assertIsInstance(raised, launch.Refused)
+        self.assertIn("not one full 40-hex commit id", str(raised))
+        g = Fx(self)
+        with open(os.path.join(g.engine, "local.txt"), "w") as fh:
+            fh.write("x")
+        git(g.engine, "add", "-A")
+        git(g.engine, "commit", "-q", "-m", "local")
+        g.engine_advance("two")
+        before = g.head()
+        said, raised = self.run_print(g)
+        self.assertIsInstance(raised, launch.Refused)
+        self.assertIn("cannot fast-forward", str(raised))
+        self.assertIn("local commits", str(raised))
+        self.assertEqual(g.head(), before)
+
+    def test_print_keeps_the_pulled_bound(self):
+        f = self.behind_everywhere()
+        said, raised = self.run_print(f, AGENT_FABRIC_PULLED=f"{launch.MAX_PULL_PASSES}:{f.head()}")
+        self.assertIsInstance(raised, launch.Refused)
+        self.assertIn("not relaunching again", str(raised))
+
+    def test_allow_stale_still_warns_under_print(self):
+        f = self.behind_everywhere()
+        said, raised = self.run_print(f, AGENT_FABRIC_ALLOW_STALE="1")
+        self.assertIsNone(raised)
+        self.assertIn("launching anyway (AGENT_FABRIC_ALLOW_STALE=1)", said)
+
+    def working_copy(self, f: Fx) -> str:
+        wc = os.path.join(f.projects, "work")
+        git(f.projects, "clone", "-q", f.engine_origin, wc)
+        f.engine_advance("wc-two")
+        return wc
+
+    def keep_wc(self, f: Fx, wc: str, print_only: bool) -> str:
+        err = io.StringIO()
+        with env(), redirect_stderr(err):
+            launch.keep_working_copy_current(wc, f.engine, print_only=print_only)
+        return err.getvalue()
+
+    def test_print_fetches_the_working_copy_and_does_not_fast_forward_it(self):
+        f = Fx(self)
+        wc = self.working_copy(f)
+        before = git(wc, "rev-parse", "HEAD")
+        said = self.keep_wc(f, wc, True)
+        self.assertEqual(git(wc, "rev-parse", "HEAD"), before)
+        self.assertEqual(git(wc, "rev-parse", "origin/main"), git(f.engine_seed, "rev-parse", "HEAD"))
+        self.assertIn(f"{wc} is 1 commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)", said)
+
+    def test_positive_control_a_launch_fast_forwards_the_working_copy(self):
+        f = Fx(self)
+        wc = self.working_copy(f)
+        said = self.keep_wc(f, wc, False)
+        self.assertEqual(git(wc, "rev-parse", "HEAD"), git(f.engine_seed, "rev-parse", "HEAD"))
+        self.assertIn("fast-forwarded to", said)
+
+    def test_print_says_a_working_copy_it_would_leave_alone_as_a_launch_does(self):
+        f = Fx(self)
+        wc = self.working_copy(f)
+        git(wc, "switch", "-q", "-c", "feature")
+        said = self.keep_wc(f, wc, True)
+        self.assertIn("WARNING", said)
+        self.assertIn("Nothing was changed", said)
+
+
 if __name__ == "__main__":
     unittest.main()

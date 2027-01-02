@@ -461,6 +461,97 @@ def main() -> int:
             check("the coding classes are NOT review-gated: a cheap code-high is allowed",
                   rc == 0 and "ANTHROPIC_DEFAULT_OPUS_MODEL=z-ai/glm-5.3-flash@preset/glm2claude-shim" in out, out)
 
+            print("launch: --print moves no checkout (ADR-017 §5 rule 8)")
+            mkfabric()
+            rm(f"{sandbox}/origins", f"{sandbox}/seeds", f"{sandbox}/blueteam-fabric")
+
+            def make_origin(name: str) -> tuple[str, str]:
+                """A bare origin and a seed clone that pushes to it."""
+                bare, seed = f"{sandbox}/origins/{name}.git", f"{sandbox}/seeds/{name}"
+                os.makedirs(os.path.dirname(bare), exist_ok=True)
+                os.makedirs(os.path.dirname(seed), exist_ok=True)
+                git("init", "-q", "--bare", "-b", "main", bare)
+                git("init", "-q", "-b", "main", seed)
+                git("remote", "add", "origin", bare, cwd=seed)
+                return bare, seed
+
+            def push_commit(seed: str, name: str) -> None:
+                put(f"{seed}/{name}.txt", name)
+                git("add", "-A", cwd=seed)
+                git("commit", "-q", "-m", name, cwd=seed)
+                git("push", "-q", "origin", "main", cwd=seed)
+
+            eng_bare, eng_seed = make_origin("engine")
+            # The engine is the fixture fabric itself: committed as it stands, with the seed holding the same tree.
+            git("init", "-q", "-b", "main", cwd=fabric)
+            git("add", "-A", cwd=fabric)
+            git("commit", "-q", "-m", "fixture", cwd=fabric)
+            git("remote", "add", "origin", eng_bare, cwd=fabric)
+            git("push", "-q", "origin", "main", cwd=fabric)
+            git("pull", "-q", "origin", "main", cwd=eng_seed)
+            op_bare, op_seed = make_origin("operator")
+            push_commit(op_seed, "op-one")
+            git("clone", "-q", op_bare, f"{sandbox}/blueteam-fabric")
+            wc_bare, wc_seed = make_origin("wc")
+            push_commit(wc_seed, "wc-one")
+            rm(repo)
+            git("clone", "-q", wc_bare, repo)
+            for seed, name in ((eng_seed, "eng-two"), (op_seed, "op-two"), (wc_seed, "wc-two")):
+                push_commit(seed, name)
+
+            def heads() -> dict[str, str]:
+                return {n: git("rev-parse", "HEAD", cwd=d) for n, d in
+                        (("engine", fabric), ("operator", f"{sandbox}/blueteam-fabric"), ("working copy", repo))}
+
+            before = heads()
+            put(prompt_file, "THE LIVE SESSION'S PROMPT\n")
+            r = subprocess.run(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               timeout=300, env={**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_STATE_DIR": state,
+                                                 "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc"})
+            check("--print with all three checkouts behind exits 0", r.returncode == 0, r.stderr + r.stdout)
+            check("…and leaves the engine, the operator checkout and the working copy where they were",
+                  heads() == before, f"{before} -> {heads()}")
+            check("…says on stderr what a launch would move, for each of the three",
+                  "agent-fabric is 1 commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)" in r.stderr
+                  and "blueteam-fabric is 1 commit(s) behind origin/main; a launch would fast-forward it" in r.stderr
+                  and f"{repo} is 1 commit(s) behind origin/main; a launch would fast-forward it" in r.stderr, r.stderr)
+            check("…and never says it moved one", "fast-forwarded" not in r.stderr and "pulled to" not in r.stderr, r.stderr)
+            check("…but fetched: the engine's and the working copy's origin/main are where the remote is",
+                  git("rev-parse", "origin/main", cwd=fabric) == git("rev-parse", "HEAD", cwd=eng_seed)
+                  and git("rev-parse", "origin/main", cwd=repo) == git("rev-parse", "HEAD", cwd=wc_seed))
+            check("…the stdout report still names the state directory's prompt",
+                  f"  prompt  : {prompt_file} (" in r.stdout, r.stdout)
+            check("…and the live session's prompt file is the bytes it was",
+                  read(prompt_file) == "THE LIVE SESSION'S PROMPT\n", read(prompt_file))
+            check("…with no render left in the temporary directory",
+                  not any(n.startswith("launch-print-") for n in os.listdir(tempfile.gettempdir())), "")
+
+            # The positive control: the same fixture, launched plainly, moves the working copy (and the engine, by
+            # re-executing onto it); a --print that skipped nothing would be green above for the wrong reason.
+            write_fake_claude = put(f"{bin_}/claude", FAKE_CLAUDE, 0o755)
+            rc, out = run("--provider", "anthropic", cwd=repo, PATH=path_export)
+            after = heads()
+            check("a plain launch moves the engine, the operator checkout and the working copy to origin/main",
+                  after["engine"] == git("rev-parse", "HEAD", cwd=eng_seed) and after["working copy"] == git("rev-parse", "HEAD", cwd=wc_seed)
+                  and after["operator"] == git("rev-parse", "HEAD", cwd=op_seed),
+                  f"rc={rc} {after}\n{out}")
+
+            print("launch: --print keeps every refusal")
+            for label, plant, want in (
+                    ("a diverged engine", lambda: (put(f"{fabric}/local.txt", "local"), git("add", "-A", cwd=fabric),
+                                                   git("commit", "-q", "-m", "local", cwd=fabric), push_commit(eng_seed, "eng-three")),
+                     "cannot fast-forward"),
+                    ("a malformed pin", lambda: (put(f"{op_seed}/engine-ref", "oops\n"), git("add", "-A", cwd=op_seed),
+                                                 git("commit", "-q", "-m", "pin", cwd=op_seed), git("push", "-q", "origin", "main", cwd=op_seed)),
+                     "not one full 40-hex commit id")):
+                plant()
+                head = git("rev-parse", "HEAD", cwd=fabric)
+                r = subprocess.run(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                   timeout=300, env={**base, "HOME": home, "PATH": path_export, "AGENT_FABRIC_STATE_DIR": state,
+                                                     "AGENT_FABRIC_MANAGED_ETC": f"{sandbox}/no-managed-etc"})
+                check(f"{label}: --print exits 1 with the refusal a launch gives", r.returncode == 1 and want in r.stderr, r.stderr)
+                check(f"{label}: …and moved nothing", git("rev-parse", "HEAD", cwd=fabric) == head, "")
+
         if _want(1):
             print("launch: the refusals")
             mkfabric()

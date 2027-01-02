@@ -175,7 +175,7 @@ def relaunch_refusal() -> str | None:
     in its own environment, which this process cannot vouch for, so a
     session that needs the override relaunches with it instead."""
     root = roots.engine_root()
-    verdict = _launcher_currency().fabric_verdict(root)
+    verdict = _launcher_currency().fabric_verdict(root, merge=False)
     if verdict.kind == "pin-refused":
         return f"the launcher would refuse the relaunch: {verdict.reason}; the engine at {root} would not move"
     if verdict.kind != "blocked":
