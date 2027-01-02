@@ -1453,6 +1453,67 @@ class JobsSweep(unittest.TestCase):
 
 
 
+class StoreRelayTick(unittest.TestCase):
+    """The parent's relay cycle (ADR-076 rule 3): what the daemon runs and says, with the child faked."""
+
+    def tick(self, result=None, raises=None, said=None):
+        calls, lines = [], []
+
+        def run(argv, **kw):
+            calls.append((argv, kw))
+            if raises:
+                raise raises
+            return result
+        agentd.store_relay(run=run, log=lines.append, said=said if said is not None else [""])
+        return calls, lines
+
+    def test_runs_this_trees_store_relay_bounded_and_without_stdin(self):
+        calls, _ = self.tick(SimpleNamespace(returncode=0, stdout="no handoff waits\n", stderr=""))
+        argv, kw = calls[0]
+        self.assertEqual(argv, [os.path.join(agentd.FABRIC_ROOT, "bin", "fabric-secrets"), "store", "relay"])
+        self.assertEqual(kw["timeout"], agentd.STORE_RELAY_TIMEOUT_S)
+        self.assertIs(kw["stdin"], subprocess.DEVNULL)
+
+    def test_a_clean_cycle_says_nothing(self):
+        _, lines = self.tick(SimpleNamespace(returncode=0, stdout="no handoff waits\n", stderr=""))
+        self.assertEqual(lines, [])
+
+    def test_a_refusal_is_said_once_per_change_not_every_tick(self):
+        said = [""]
+        out = SimpleNamespace(returncode=1, stdout="a handoff h1 e: refused — no grant record\n", stderr="")
+        _, first = self.tick(out, said=said)
+        _, again = self.tick(out, said=said)
+        self.assertEqual(first, ["agentd: store relay: a handoff h1 e: refused — no grant record"])
+        self.assertEqual(again, [], "the same finding is the report's to carry, not the journal's every five minutes")
+        self.tick(SimpleNamespace(returncode=0, stdout="", stderr=""), said=said)
+        _, after_clear = self.tick(out, said=said)
+        self.assertEqual(len(after_clear), 1, "a finding that came back is said again")
+
+    def test_a_failure_is_one_line_with_the_reason(self):
+        _, lines = self.tick(SimpleNamespace(returncode=2, stdout="", stderr="a\nfabric-secrets: the store is locked\n"))
+        self.assertEqual(lines, ["agentd: store relay: exit 2: fabric-secrets: the store is locked"])
+
+    def test_exit_one_with_nothing_on_stdout_is_a_failure_said_every_tick(self):
+        """A StoreError leaves fabric-secrets at exit 1 with its reason on stderr: not a finding, so never held back
+        as the last one said."""
+        said = [""]
+        out = SimpleNamespace(returncode=1, stdout="", stderr="fabric-secrets: the operator's lineage cannot be read\n")
+        _, first = self.tick(out, said=said)
+        _, again = self.tick(out, said=said)
+        want = ["agentd: store relay: exit 1: fabric-secrets: the operator's lineage cannot be read"]
+        self.assertEqual((first, again), (want, want))
+
+    def test_a_hung_cycle_is_ended_and_said_never_raised(self):
+        _, lines = self.tick(raises=subprocess.TimeoutExpired(["fabric-secrets"], agentd.STORE_RELAY_TIMEOUT_S))
+        self.assertEqual(len(lines), 1)
+        self.assertIn(f"ended after {agentd.STORE_RELAY_TIMEOUT_S} s", lines[0])
+
+    def test_the_resident_daemon_starts_it_on_the_stagger(self):
+        src = open(AGENTD, encoding="utf-8").read()
+        self.assertRegex(src, r'Ticker\("store relay", store_relay, STORE_RELAY_EVERY_S, first_s=tools_mod\.first_run_delay_s\(me\["address"\]\)\)\.start\(\)')
+        self.assertLess(src.index("if not once:"), src.index('Ticker("store relay"'), "only the resident daemon relays, never --once")
+
+
 class PartsBound(unittest.TestCase):
     NOW = 1_800_000_000_000.0
 

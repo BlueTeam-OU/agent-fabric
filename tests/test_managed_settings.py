@@ -972,7 +972,9 @@ def main() -> int:
     print("managed settings: the operator's tree and the shims at the old paths")
     engine_side = {("identities", "personas"), ("identities", "keys"), ("identities", "agents", "README.md"),
                    ("identities", "recovery.asc"), ("memory", "domains"), ("memory", "shared"), ("memory", "agents"),
-                   ("docs", "live-checks"), ("docs", "legal")}
+                   ("docs", "live-checks"), ("docs", "legal"),
+                   # born in the operator repository after step D (ADR-076): never shimmed, read by no guard
+                   ("policies", "handoff-grants.json")}
     check("SHIMMED is roots' move list less what no guard reads (root cannot import roots, so the copy is pinned)",
           set(ms.SHIMMED) == set(roots._MOVING) - engine_side, sorted(set(ms.SHIMMED) ^ (set(roots._MOVING) - engine_side)))
     head = git(ROOT, "rev-parse", "HEAD")

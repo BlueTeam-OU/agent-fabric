@@ -24,6 +24,8 @@ NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # the client is listed is trust._PathFacts's, read at the operator's main. No dot, so no `..` or `.git` part.
 CLIENT_PATTERN = r"[a-z0-9][a-z0-9_-]{0,31}"
 CLIENT_RE = re.compile(rf"^{CLIENT_PATTERN}$")
+# A grant provider's key: the file name of a module under providers/, read as this and never as a path.
+PROVIDER_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 class NotInLineage(StoreError):

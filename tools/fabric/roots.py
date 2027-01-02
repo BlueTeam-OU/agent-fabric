@@ -304,7 +304,9 @@ def live_checks_dir(root: str | None = None, environ: Mapping[str, str] | None =
 # for the path as the repository stores it. Engine paths are refused rather
 # than answered: a reader that asked for one would be told the operator's
 # prefix for a file that never moves.
-_POLICY_FILES = ("arming", "authority", "auto-mode", "host-load", "hygiene", "signing")
+# handoff-grants (ADR-076) was born in the operator repository after step D: it
+# moved nowhere, so no step B shim and no step C filter names it, only this list.
+_POLICY_FILES = ("arming", "authority", "auto-mode", "handoff-grants", "host-load", "hygiene", "signing")
 _MOVING = (
     ("identities", "roles"), ("identities", "personas"), ("identities", "keys"),
     ("identities", "agents", "README.md"), ("identities", "recovery.asc"),

@@ -23,6 +23,7 @@ Counts are tracked files on main at 6fa97620 (2026-11-11).
 | `runtime/hosts/registry.json` | 1 | `hosts_registry` |
 | `policies/` instance files: `arming`, `authority`, `auto-mode`, `host-load`, `hygiene`, `signing` (`.json`) | 6 | `policy` |
 | `policies/forge-keys/`, the keys `signing.json` lists (added 2026-11-22, precondition 5) | 1 | `policy` |
+| `policies/handoff-grants.json`, the sealed-handoff grant policy (added 2027-01-01, ADR-076): born in the operator repository after step D, so no step below moves, shims or filters it | 0 | `policy` |
 | `routing/profiles.json` | 1 | `routing_profiles` |
 | `routing/policies/` (`account-switch`, `availability`, `review-grade`) | 3 | `routing_policy` |
 | `memory/domains/`, `memory/shared/`, `memory/agents/` | 618 | `memory_dir` |

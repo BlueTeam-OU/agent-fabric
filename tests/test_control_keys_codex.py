@@ -118,5 +118,50 @@ class Row(unittest.TestCase):
         self.assertEqual((len(codex), rows[-1]["name"], codex[0]["via"]), (1, keys_mod.CODEX_ROW, "synced"))
 
 
+class RelayRow(unittest.TestCase):
+    """The parent's relay report (ADR-076) as a row of the keys section: present only where a report is, before the
+    codex row, saying what needs attention; an unreadable report is said, never read as clear."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="keys-relay-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.path = os.path.join(self.home, ".local", "state", "agent-fabric", "store-relay.json")
+        os.makedirs(os.path.dirname(self.path))
+
+    def section(self):
+        return ops.SECTIONS["keys"]({"home": self.home, "runtime_root": self.home,
+                                     "run": lambda *a, **k: (_ for _ in ()).throw(OSError("no git here"))})
+
+    def report(self, **doc):
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "findings": [], "open_grants": [],
+                       "problems": [], **doc}, fh)
+
+    def test_no_report_no_row(self):
+        self.assertNotIn(keys_mod.RELAY_ROW, [r["name"] for r in self.section()])
+
+    def test_a_report_with_a_refused_handoff_is_a_row_before_the_codex_row_carrying_its_line(self):
+        self.report(findings=[{"sender": "architect-cto", "handoff": "h1", "entry": "client/c/N.gpg", "state": "refused", "reason": "no"}])
+        rows = self.section()
+        names = [r["name"] for r in rows]
+        self.assertEqual((names[-1], names[-2]), (keys_mod.CODEX_ROW, keys_mod.RELAY_ROW), names)
+        row = rows[-2]
+        self.assertEqual(row["state"], "attention")
+        self.assertEqual(row["attention"], ["architect-cto handoff h1 client/c/N.gpg: refused \u2014 no"])
+
+    def test_a_report_of_a_cycle_that_ended_long_ago_is_attention(self):
+        self.report(at="2020-01-01T00:00:00Z")
+        row = self.section()[-2]
+        self.assertEqual(row["state"], "attention")
+        self.assertTrue(any("relay is not running" in ln for ln in row["attention"]), row)
+
+    def test_a_clean_report_is_clear_and_an_unreadable_one_is_not(self):
+        self.report()
+        self.assertEqual(self.section()[-2]["state"], "clear")
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        self.assertEqual(self.section()[-2]["state"], "unreadable")
+
+
 if __name__ == "__main__":
     unittest.main()
