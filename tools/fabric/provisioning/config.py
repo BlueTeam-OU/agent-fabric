@@ -13,6 +13,7 @@ SECRETS = os.path.join(ROOT, "runtime", "provisioning", "secrets", "fabric-secre
 STORE_ENROLL = os.path.join(ROOT, "tools", "fabric", "store_enroll.py")
 GITHUB_SIGNING_KEY = os.path.join(ROOT, "tools", "fabric", "provisioning", "github_signing_key.py")
 STORE = os.path.join(ROOT, "tools", "fabric", "secret_store.py")
+OPERATOR_CHECKOUT = os.path.join(ROOT, "tools", "fabric", "operator_checkout.py")
 HX = os.path.join(ROOT, "runtime", "hostexec", "hostexec")
 # Relative to the account's home, where hostexec --as starts it: its own clone of the fabric (step 4).
 ACCOUNT_SIGN = "projects/agent-fabric/bin/fabric-sign"

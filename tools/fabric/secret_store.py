@@ -30,6 +30,9 @@
     fabric-secrets store put LOGIN|ID NAME [--client CLIENT] [--store DIR]
                                                  the parent writes into a child's store
                                                  (value on stdin; the child's committed key)
+    fabric-secrets store relay [--json]          the parent relays the sealed handoffs in its granters' outboxes
+                                                 (ADR-076 rule 3; beside, and not, `fabric-secrets relay`); exit 1
+                                                 when a handoff is refused or waits, or a grant is open past its expiry
     fabric-secrets store certify LOGIN KEYFILE | --root
                                                  the parent attests a child's key
     fabric-secrets store verify                  every committed key against its lineage
@@ -340,6 +343,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("key_file", nargs="?")
     c.add_argument("--root", action="store_true")
     sub.add_parser("verify")
+    rl = sub.add_parser("relay", help="the sealed handoffs in the granters' outboxes relayed to their recipients (ADR-076)")
+    rl.add_argument("--json", action="store_true")
     tb = sub.add_parser("trust-base", help="the commit up to which this store's history is trusted unsigned (ADR-042)")
     tb.add_argument("commit", nargs="?")
     tb.add_argument("--store", help="a store other than this agent's own (a child's mirror)")
@@ -427,6 +432,18 @@ def main(argv: list[str] | None = None) -> int:
             r = put(args.login, args.name, stdin_value(args.empty, args.name), store=args.store, client=args.client)
             where = args.name if args.client is None else f"client/{args.client}/{args.name}"
             print(f"{args.login} {where}: {'written' if r['changed'] else 'unchanged'}")
+        elif args.cmd == "relay":
+            from secretstore import relay as relay_mod
+            try:
+                rep = relay_mod.cycle()
+            except relay_mod.NotAParent as e:
+                print(str(e))
+                return 0
+            if args.json:
+                print(json.dumps(rep.as_json(), indent=1, sort_keys=True))
+            else:
+                print("\n".join(relay_mod.lines(rep)))
+            return 1 if (rep.refused() or rep.open_grants or rep.problems) else 0
         elif args.cmd == "certify":
             if args.root == bool(args.login):
                 raise StoreError("certify takes LOGIN KEYFILE, or --root for this login's own key")

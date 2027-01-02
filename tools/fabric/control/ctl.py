@@ -1986,7 +1986,7 @@ def _table_keys(rs: list) -> list[str]:
         if r["status"] != "ok" or not isinstance(keys, list):
             lines.append(f"{pad_end(r['account'], 22)} {r['status'] if r['status'] != 'ok' else 'ok         keys ' + S(nullish(dig(keys, 'status'), '-'))}")
             continue
-        named = [k for k in keys if dig(k, "name") not in ("signing key secret", "store commits verified", "codex review sign-in")]
+        named = [k for k in keys if dig(k, "name") not in ("signing key secret", "store commits verified", "codex review sign-in", "store relay")]
         codex = next((k for k in keys if dig(k, "name") == "codex review sign-in"), None)
         sign = next((k for k in keys if dig(k, "name") == "signing key secret"), None)
         store = next((k for k in keys if dig(k, "name") == "store commits verified"), None)
@@ -2005,6 +2005,9 @@ def _table_keys(rs: list) -> list[str]:
         absent = [esc(dig(k, "name")) for k in named if not T(dig(k, "present"))]
         if absent:
             lines.append(f"{pad_end('', 22)} {pad_end('', 10)} absent: {', '.join(absent)}")
+        relay_row = next((k for k in keys if dig(k, "name") == "store relay"), None)
+        for ln in (["relay report unreadable"] if dig(relay_row, "state") == "unreadable" else dig(relay_row, "attention") or []):
+            lines.append(f"{pad_end('', 22)} {pad_end('', 10)} relay: {esc(ln)}")
         mirrors = dig(store, "mirrors")
         for m in mirrors if isinstance(mirrors, list) else []:
             state = "refusal record unreadable" if T(dig(m, "unreadable")) else esc(m["state"]) if T(dig(m, "state")) else refused_text(m)

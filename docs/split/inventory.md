@@ -25,7 +25,7 @@ top-level path gets its row in the change that adds it.
 | `identities/roles/` (catalogue, charters, briefs, locales) | mixed | a generic role library stays; the roles as we adapted them move |
 | `identities/keys/`, `identities/agents/`, `identities/recovery.asc` | instance | operator: keys, lineage, agents, the recovery key |
 | `policies/*.sh`, `*.py`, `githooks/`, the skill directories | engine | stays (the guards and skills) |
-| `policies/arming.json`, `authority.json`, `auto-mode.json`, `host-load.json`, `hygiene.json`, `signing.json` | instance | operator |
+| `policies/arming.json`, `authority.json`, `auto-mode.json`, `host-load.json`, `hygiene.json`, `signing.json`; `handoff-grants.json` (ADR-076), born there after step D | instance | operator |
 | `tools/fabric/hygiene-generic.json`, `hygiene-hashes.json` | engine | stays: the generic hygiene patterns (addresses, home and scratch paths, share links, GitHub owners), moved out of `policies/hygiene.json`, and the hashes of the operator's literals `fabric-hygiene export-hashes` writes (ADR-050 §5 rule 12, A 2026-12-12) |
 | `policies/bash-allowlist.json`, `command-names.json`, `context-reads.json`, `evidence-caps.json`, `mechanisms.json`, `process-spawns.json`, `state-writers.json`, `transport-calls.json`, `work-writes.json` | engine | stays, beside its checker (`move-plan.md` step A): each lists engine modules a guard admits |
 | `policies/AUTHORITY.md`, `code-as-memory.md` | mixed | the mechanism stays; our holders move |
