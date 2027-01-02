@@ -374,6 +374,8 @@ esac
             proc.stdin.close()
         except BrokenPipeError:
             epipe = True
+        # communicate() would swallow an EPIPE and flush a closed file: the writer's verdict is the one above.
+        proc.stdin = None
         out_, err_ = proc.communicate(timeout=120)
         check("a rerun at an existing path reads a 4 MiB input to its end: the writer is never cut off",
               not epipe and proc.returncode == 0 and b"already exists; not seeded" in err_, (epipe, proc.returncode, err_))
