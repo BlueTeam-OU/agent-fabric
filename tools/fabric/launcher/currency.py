@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 import sys
+import tempfile
 from fabric_launcher.base import git, FETCH_TIMEOUT_S, HERE, say
 
 # By path like the rest of the launcher's imports (base.py says why); the operator's checkout and the pin it
@@ -27,6 +29,24 @@ def git_status_ok(repo: str, *args: str, timeout: float = git.TIMEOUT_S) -> bool
     try:
         return git.run(repo, *args, check=False, timeout=timeout).returncode == 0
     except git.GitError:
+        return False
+
+
+def ff_dry_run_ok(repo: str, target: str) -> bool:
+    """Whether git would take HEAD to `target` over this working tree: the two-tree update `merge --ff-only` makes,
+    run with -n on a throwaway copy of the index. The copy is refreshed first because merge refreshes and read-tree
+    does not: a file that was only touched would otherwise fail here and pull fine. The real index is never written,
+    so this is safe under `launch --print`. Any failure to ask is "no" (the caller refuses), never a guess."""
+    try:
+        real = git.out(repo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+        with tempfile.TemporaryDirectory(prefix="ff-dry-run-") as tmp:
+            copy = os.path.join(tmp, "index")
+            shutil.copyfile(real, copy)
+            env = {**os.environ, "GIT_INDEX_FILE": copy}
+            # update-index exits 1 when a file needs merging or differs; what matters is the dry run's answer.
+            git.run(repo, "update-index", "-q", "--refresh", check=False, env=env)
+            return git.run(repo, "read-tree", "-m", "-u", "--dry-run", "HEAD", target, check=False, env=env).returncode == 0
+    except (git.GitError, OSError):
         return False
 
 
@@ -71,7 +91,8 @@ def pull_ff(repo: str, target: str = "origin/main") -> tuple[str, str]:
 # fabric-fresh is relaunched by this same launcher, and a launcher that
 # dies on a checkout it cannot bring current leaves the agent with no
 # session at all (devex-tooling, 2026-10-11). The question is read-only
-# but for the fetch.
+# but for the fetches, and for the operator checkout's fast-forward unless
+# merge=False (fabric-fresh and `launch --print` pass it: ADR-017 §5 rule 8).
 class Verdict:
     """kind: "skip" (not a git checkout with an origin), "offline",
     "current", "behind" (a fast-forward may mend it), "blocked" (a fast-forward
@@ -118,7 +139,7 @@ def pull_blocker(repo: str, target: str = "origin/main") -> str | None:
     return f"uncommitted changes would be overwritten ({', '.join(hit[:3])})" if hit else None
 
 
-def fabric_verdict(fabric_root: str) -> Verdict:
+def fabric_verdict(fabric_root: str, *, merge: bool = True) -> Verdict:
     if not (git_status_ok(fabric_root, "rev-parse", "--is-inside-work-tree")
             and git_status_ok(fabric_root, "remote", "get-url", "origin")):
         return Verdict("skip")
@@ -128,7 +149,7 @@ def fabric_verdict(fabric_root: str) -> Verdict:
     # An unreachable operator remote is said by the reader and keeps the pin the checkout last held.
     op = operator.path(os.path.dirname(os.path.realpath(fabric_root)))
     notes = []
-    synced = operator.sync(op, fetch_timeout=FETCH_TIMEOUT_S)
+    synced = operator.sync(op, fetch_timeout=FETCH_TIMEOUT_S, merge=merge)
     if synced.line and synced.state not in ("absent", "not-a-checkout"):
         notes.append(synced.line)
     plan = operator.engine_plan(fabric_root, operator.read_pin(op))
@@ -154,7 +175,7 @@ def fabric_verdict(fabric_root: str) -> Verdict:
 # branch with nothing uncommitted it is fast-forwarded; on any other
 # branch, or with changes, it is left alone and the gap is said, here
 # and again to the session by the SessionStart hook.
-def keep_working_copy_current(wc: str, fabric_root: str) -> None:
+def keep_working_copy_current(wc: str, fabric_root: str, *, print_only: bool = False) -> None:
     if not wc or os.path.realpath(wc) == os.path.realpath(fabric_root):
         return
     if not git_status_ok(wc, "remote", "get-url", "origin"):
@@ -168,9 +189,11 @@ def keep_working_copy_current(wc: str, fabric_root: str) -> None:
     if behind <= 0:
         return
     branch = git_text(wc, "symbolic-ref", "-q", "--short", "HEAD") or "(detached)"
-    if (branch == default and git_status_ok(wc, "diff", "--quiet")
-            and git_status_ok(wc, "diff", "--cached", "--quiet")
-            and git_status_ok(wc, "merge", "-q", "--ff-only", f"origin/{default}")):
+    clean = branch == default and git_status_ok(wc, "diff", "--quiet") and git_status_ok(wc, "diff", "--cached", "--quiet")
+    if clean and print_only:
+        # The fetch above stays (it moves no checkout); the merge is what a launch does and --print must not.
+        say(f"launch: {wc} is {behind} commit(s) behind origin/{default}; a launch would fast-forward it (--print moved nothing).")
+    elif clean and git_status_ok(wc, "merge", "-q", "--ff-only", f"origin/{default}"):
         head = git_text(wc, "rev-parse", "--short", "HEAD") or ""
         say(f"launch: {wc} was {behind} commit(s) behind origin/{default}; fast-forwarded to {head}.")
     else:

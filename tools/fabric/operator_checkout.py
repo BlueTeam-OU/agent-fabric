@@ -119,7 +119,7 @@ def is_checkout(op: str) -> bool:
 
 @dataclass
 class Sync:
-    # absent | not-a-checkout | cloned | would-clone | current | updated | empty | offline | left
+    # absent | not-a-checkout | cloned | would-clone | would-update | current | updated | empty | offline | left
     # | present | refused | seeded  (seed's: a path already there, a bundle or git refused, made)
     state: str
     line: str
@@ -129,8 +129,10 @@ def absent_line(op: str) -> str:
     return f"operator checkout {op} is absent; no engine pin is in force, the engine tracks origin/main"
 
 
-def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
-    """Bring a present operator checkout to its origin/main; never forced. Says what it did not do."""
+def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S, *, merge: bool = True) -> Sync:
+    """Bring a present operator checkout to its origin/main; never forced. Says what it did not do.
+    merge=False is the dry run (`launch --print`, fabric-fresh's question): the fetch into PIN_REF stays, since the pin is read
+    from that ref and not from the working tree, and a checkout a merge would have moved is "would-update"."""
     if not os.path.lexists(op):
         return Sync("absent", absent_line(op))
     if not is_checkout(op):
@@ -150,7 +152,7 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
         # A clone made while the remote was empty has an unborn HEAD, and rev-list on it fails: left alone it
         # would stay empty for ever (its working tree; the pin is read from origin/main, which this fetch just set).
         if git.run(op, "rev-parse", "-q", "--verify", "HEAD^{commit}", check=False).returncode != 0:
-            return _fill_unborn(op, branch)
+            return _fill_unborn(op, branch, merge)
         behind = int(git.out(op, "rev-list", "--count", "HEAD..origin/main"))
     except (git.GitError, ValueError) as e:
         return Sync("left", f"operator checkout {op}: cannot tell how far behind it is ({e}); left as it is")
@@ -158,6 +160,8 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
         return Sync("current", "")
     if branch != "main":
         return Sync("left", f"operator checkout {op} is on {branch or 'a detached HEAD'}, not main, and {behind} commit(s) behind; left as it is")
+    if not merge:
+        return Sync("would-update", f"operator checkout {op} is {behind} commit(s) behind origin/main; a launch would fast-forward it (--print moved nothing)")
     try:
         git.run(op, "merge", "-q", "--ff-only", "origin/main", env=_noninteractive())
     except git.GitError as e:
@@ -165,9 +169,11 @@ def sync(op: str, fetch_timeout: float = FETCH_TIMEOUT_S) -> Sync:
     return Sync("updated", f"operator checkout {op} fast-forwarded {behind} commit(s)")
 
 
-def _fill_unborn(op: str, branch: str) -> Sync:
+def _fill_unborn(op: str, branch: str, merge: bool) -> Sync:
     if branch != "main":
         return Sync("left", f"operator checkout {op} has no commits and is on {branch or 'a detached HEAD'}, not main; left as it is")
+    if not merge:
+        return Sync("would-update", f"operator checkout {op} has no commits; a launch would fill it from origin/main (--print moved nothing)")
     try:
         # merge, not checkout: it refuses to overwrite an untracked file, so a person's files are never lost.
         git.run(op, "merge", "-q", "--ff-only", "origin/main", env=_noninteractive())

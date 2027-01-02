@@ -98,7 +98,14 @@ CONTRACT, frozen from the bash (ADR-040 §5 rule 3):
             account's is refused, never entered, and fabric-resume never creates it,
             creates ~/agent-fabric-tmp (TMPDIR) and prunes what in it
             is older than a week. Fast-forwards the fabric
-            checkout and the launch working copy when they are behind.
+            checkout, the operator checkout and the launch working copy when
+            they are behind; --print moves none of them (ADR-017 §5 rule 8): it
+            still fetches all three (the operator's into its pin ref), says on
+            stderr what a launch would fast-forward, keeps every refusal, skips
+            the pull and its re-exec, and renders the prompt into a temporary
+            directory it removes, so $STATE_DIR/launch-prompt.md and its digest
+            stay as they were. --print still writes launch-locale.json and
+            makes ~/agent-fabric-tmp and prunes it.
   stdout    --print's report, byte for byte the bash's (compared for every
             role and both providers on the Wave 4 branch); otherwise
             nothing of the launcher's own.
@@ -288,6 +295,7 @@ cleared in the bash's order, so a helper sees exactly what it saw there.
 """
 from __future__ import annotations
 
+import atexit
 import datetime
 import importlib.util
 import json
@@ -297,6 +305,7 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 import time
 import traceback
 
@@ -327,7 +336,7 @@ from fabric_launcher.base import logical_cwd, helper, stripped, env_with  # noqa
 from fabric_launcher.argv import parse_argv, refuse_passthrough, asks_help, no_session_follows, wants_opening  # noqa: E402, F401
 from fabric_launcher.argv import without_resume, resumes, absolute_path_options  # noqa: E402, F401
 from fabric_launcher.argv import without_options, PROVIDER_BOUND, take_fresh  # noqa: E402, F401
-from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict  # noqa: E402, F401
+from fabric_launcher.currency import git_status_ok, git_text, behind_count, pull_ff, fabric_verdict, ff_dry_run_ok  # noqa: E402, F401
 from fabric_launcher.currency import keep_working_copy_current, toplevel  # noqa: E402, F401
 from fabric_launcher.settings import settings_scopes, settings_pins, refuse_pins, refuse_cli_settings  # noqa: E402, F401
 from fabric_launcher.routing import ResolveError, load_routing, resolve, resolve_or_die  # noqa: E402, F401
@@ -390,8 +399,10 @@ def pulled_passes() -> tuple[int, str]:
     return (int(m.group(1)), m.group(2) or "") if m else (MAX_PULL_PASSES, "")
 
 
-def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
-    verdict = fabric_verdict(fabric_root)
+def keep_fabric_current(fabric_root: str, orig_args: list[str], print_only: bool = False) -> None:
+    """print_only (`--print`, ADR-017 §5 rule 8) judges as a launch does, refusals included, and moves nothing:
+    no merge, no re-exec; what a launch would have moved is said."""
+    verdict = fabric_verdict(fabric_root, merge=not print_only)
     if verdict.kind == "skip":
         return
     if verdict.kind == "offline":
@@ -423,6 +434,15 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
         die(f"agent-fabric at {fabric_root} is still {behind} commit(s) behind {goal} after {passes[0]} pull(s) "
             f"(the last reached {passes[1][:12] or 'an unrecorded commit'}); not relaunching again.\n"
             f"  Look at the checkout: git -C \"{fabric_root}\" status")
+    elif print_only:
+        # No pull is made, so git cannot decide the merge; its dry-run of the same two-tree update can. pull_blocker's
+        # status-based prediction alone is wrong both ways (a file staged with exactly the incoming content is
+        # "blocked" and pulls fine), so a blocked verdict refuses only when the ancestry check or git's dry run does.
+        if verdict.kind == "blocked" and not (
+                git_status_ok(fabric_root, "merge-base", "--is-ancestor", "HEAD", verdict.target)
+                and ff_dry_run_ok(fabric_root, verdict.target)):
+            die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason))
+        say(f"launch: agent-fabric is {behind} commit(s) behind {goal}; a launch would fast-forward it (--print moved nothing).")
     elif (pulled := (pull := pull_ff(fabric_root, verdict.target))[0]) == "timeout":
         die(f"agent-fabric at {fabric_root}: the fast-forward did not answer within {git.TIMEOUT_S:g} s; nothing was "
             "relaunched.\n"
@@ -439,8 +459,12 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str]) -> None:
             + (f" (pull {passes[0] + 1} of at most {MAX_PULL_PASSES})." if passes[0] else "."))
         reexec(env_with(AGENT_FABRIC_PULLED=f"{passes[0] + 1}:{full}"), orig_args)
     else:
-        die(f"agent-fabric at {fabric_root} is {behind} commit(s) behind {goal} and cannot fast-forward\n"
-            f"  ({verdict.reason or pull[1] or 'local commits or changes on this checkout'}). A session runs on the launcher,\n"
+        die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason or pull[1]))
+
+
+def cannot_fast_forward(fabric_root: str, behind: int, goal: str, reason: str) -> str:
+    return (f"agent-fabric at {fabric_root} is {behind} commit(s) behind {goal} and cannot fast-forward\n"
+            f"  ({reason or 'local commits or changes on this checkout'}). A session runs on the launcher,\n"
             "  hooks, prompt and routing of this checkout, so it must be current. Look:\n"
             f"    git -C \"{fabric_root}\" status\n"
             f"  and bring it to {goal}, then relaunch.")
@@ -793,6 +817,32 @@ def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[st
     return folder
 
 
+PRINT_SCRATCH: list[str] = []
+
+
+class PrintSignalled(BaseException):
+    """A signal arrived while `--print` held a render. An exception and not an exit from the handler, so that a
+    subprocess.run waiting on the renderer kills and reaps it: a renderer left running rewrites the directory
+    this launcher has just removed."""
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _print_render_raises(signum: int, _frame: object) -> None:
+    raise PrintSignalled(signum)
+
+
+def die_by_signal(signum: int) -> "NoReturn":  # noqa: F821
+    """Remove the --print render, then end by the signal as main() promises (atexit does not run on a default-action
+    death, so the removal is made here)."""
+    for scratch in PRINT_SCRATCH:
+        shutil.rmtree(scratch, ignore_errors=True)
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+    sys.exit(128 + signum)      # unreachable unless the signal is blocked
+
+
 def launch(argv: list[str]) -> int:
     orig_args = list(argv)   # for the re-exec after a pull, below
     started = int(time.time())   # a restart marker older than this is not this session's
@@ -836,8 +886,8 @@ def launch(argv: list[str]) -> int:
     cwd = settle_start_folder(cwd, home, args, orig_args, identity, env.get("CLAUDE_CONFIG_DIR", ""))
     wc = toplevel(cwd)
 
-    keep_fabric_current(fabric_root, orig_args)
-    keep_working_copy_current(wc, fabric_root)
+    keep_fabric_current(fabric_root, orig_args, print_only)
+    keep_working_copy_current(wc, fabric_root, print_only=print_only)
 
     # ── who is launching ────────────────────────────────────────────────
     if not os.path.isfile(identity):
@@ -960,11 +1010,24 @@ def launch(argv: list[str]) -> int:
     # digest is stamped so a session can say what it was launched with and
     # fabric-status can see the file change under it.
     prompt_file = f"{state_dir}/launch-prompt.md"
+    # --print renders elsewhere: the file above is what a live session was launched with, and fabric-status compares its
+    # digest (status.prompt_drift_line). The report still names the real path: its stdout is frozen.
+    render_file = prompt_file
+    if print_only:
+        # A signal's default action ends the process without running atexit, so the handler removes the render and
+        # then ends the process by that same signal (main() promises that ending). Installed before the directory
+        # exists, so no signal finds one it cannot remove.
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            signal.signal(sig, _print_render_raises)
+        scratch = tempfile.mkdtemp(prefix="launch-print-")
+        PRINT_SCRATCH.append(scratch)
+        atexit.register(shutil.rmtree, scratch, True)
+        render_file = f"{scratch}/launch-prompt.md"
     # The holder's addenda of the bound role (ADR-060): read and verified
     # before the render, which takes them as a file; none is today's prompt.
     # A refusal stops the launch: tamper is never read as absence.
     held = holder.read(agent, role, state_dir)
-    r = helper([sys.executable, f"{fabric_root}/tools/fabric/launch_prompt.py", "--out", prompt_file,
+    r = helper([sys.executable, f"{fabric_root}/tools/fabric/launch_prompt.py", "--out", render_file,
                 *(["--holder-file", f"{state_dir}/{holder.HOLDER_FILE}"] if held else [])], quiet=True)
     if r is None or r.returncode != 0:
         die("could not render the role's system prompt (tools/fabric/launch_prompt.py).")
@@ -1053,7 +1116,7 @@ def launch(argv: list[str]) -> int:
         print_report(resolved, routing, label=label, agent=agent, role=role, provider=routing_provider, session=session,
                      effective_session=effective_session, session_effort=session_effort,
                      caller_effort=caller_effort, prompt_file=prompt_file, prompt_flag=prompt_flag,
-                     fabric_root=fabric_root)
+                     fabric_root=fabric_root, prompt_source=render_file)
         if provider == "gateway":
             print("  (launched through the gateway: the harness gets its loopback listener and a local key, "
                   "and no upstream credential)")
@@ -1194,6 +1257,8 @@ def main(argv: list[str]) -> int:
         status = launch(argv)
         sys.stdout.flush()
         return status
+    except PrintSignalled as sig:
+        die_by_signal(sig.signum)
     except Refused as exc:
         say(f"launch: {exc}")
         stopped = os.environ.get(RESTARTING, "")

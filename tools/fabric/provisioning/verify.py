@@ -1,7 +1,9 @@
 """tools/fabric/provisioning/verify.py — step 10, the read-back, and the list
 of what only a person can do (ADR-040 Wave 5; carried from tools/fabric/
 new_agent_worker.py). What the account can do now, read back as the account;
-nothing here changes it. Each read-back is a question to the account, bounded
+nothing here changes it, and the two `launch --print` reads move no checkout
+(ADR-017 §5 rule 8: they fetch, and the launcher still writes launch-locale.json and
+prunes ~/agent-fabric-tmp). Each read-back is a question to the account, bounded
 (bounded.py): one that gets no answer is a failure or an unknown, never a pass."""
 from __future__ import annotations
 

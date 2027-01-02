@@ -221,7 +221,7 @@ def _effort_text(effort: dict | None, routing) -> str:
 
 def print_report(d: dict, routing, *, label: str, agent: str, role: str, provider: str, session: str,
                  effective_session: str, session_effort: str, caller_effort: bool, prompt_file: str,
-                 prompt_flag: str, fabric_root: str = "") -> None:
+                 prompt_flag: str, fabric_root: str = "", prompt_source: str = "") -> None:
     s = d["session"]
     cap = s.get("capability")
     print(f"# resolved profile for {label} (agent {agent}, role {role}, provider {provider})")
@@ -319,7 +319,7 @@ def print_report(d: dict, routing, *, label: str, agent: str, role: str, provide
     for var in ("AGENT_FABRIC_LAUNCH_SESSION_MODEL", "AGENT_FABRIC_LAUNCH_PROFILE", "AGENT_FABRIC_LAUNCH_PROVIDER",
                 "AGENT_FABRIC_LAUNCH_ROLE", "AGENT_FABRIC_LAUNCH_PROMPT_DIGEST"):
         print(f"  export {var}={env.get(var, '')}")
-    with open(prompt_file, "rb") as fh:
+    with open(prompt_source or prompt_file, "rb") as fh:
         prompt = fh.read()
     print(f"  prompt  : {prompt_file} ({len(prompt)} bytes; {prompt_flag})")
     if env.get("AGENT_FABRIC_LAUNCH_CLAUDE_VERSION"):
