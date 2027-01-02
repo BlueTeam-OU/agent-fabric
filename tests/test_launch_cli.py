@@ -545,7 +545,7 @@ def main() -> int:
             os.makedirs(held_dir)
             put(f"{fabric}/tools/fabric/launch_prompt.py",
                 f"import os, time\nopen({waiting!r}, 'w').close()\ntime.sleep(120)\n")
-            for signame in ("SIGTERM", "SIGHUP", "SIGINT"):
+            for signame in ("SIGTERM", "SIGHUP", "SIGINT", "SIGQUIT"):
                 rm(waiting)
                 proc = subprocess.Popen(["bash", LAUNCHER, "--print"], cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL, start_new_session=True,
@@ -563,8 +563,8 @@ def main() -> int:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
                 left = [n for n in os.listdir(held_dir) if n.startswith("launch-print-")]
-                check(f"{signame} mid-render: the launcher ended, its render existed and is removed",
-                      bool(made) and not left and proc.returncode != 0, f"made={made} left={left} rc={proc.returncode}")
+                check(f"{signame} mid-render: the launcher ended by the signal, its render existed and is removed",
+                      bool(made) and not left and proc.returncode == -int(getattr(signal, signame)), f"made={made} left={left} rc={proc.returncode}")
                 for n in left:
                     shutil.rmtree(f"{held_dir}/{n}", ignore_errors=True)
             git("checkout", "--", "tools/fabric/launch_prompt.py", cwd=fabric)
@@ -2058,12 +2058,31 @@ print("a" * 40, "b" * 40)
             git("add", "same", cwd=fabric)
             held = git("rev-parse", "HEAD", cwd=fabric)
             rc, out = run("--print")
-            check("…under --print it is said as a launch that may be refused, never refused on the prediction",
-                  rc == 0 and "a launch may be refused" in out and "uncommitted changes would be overwritten" in out
+            check("…under --print git's own dry run agrees: it is said as a fast-forward, never refused on the prediction",
+                  rc == 0 and "a launch would fast-forward it" in out and "cannot fast-forward" not in out
                   and git("rev-parse", "HEAD", cwd=fabric) == held, out)
             rc, out = run("--version")
             check("a file staged with the incoming content: pulled, not refused on a prediction",
                   rc == 0 and "pulled to" in out and git("rev-parse", "HEAD", cwd=fabric) == git("rev-parse", "HEAD", cwd=other), out)
+            # The control: an edit that DIFFERS from what origin brings is refused by a launch, so --print refuses it too.
+            put(f"{other}/tracked", "from origin\n")
+            git("add", "tracked", cwd=other)
+            git("commit", "-q", "-m", "tracked", cwd=other)
+            git("push", "-q", "origin", "main", cwd=other)
+            git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
+            put(f"{other}/tracked", "from origin, again\n")
+            git("commit", "-q", "-am", "tracked again", cwd=other)
+            git("push", "-q", "origin", "main", cwd=other)
+            put(f"{fabric}/tracked", "a local edit\n")
+            held = git("rev-parse", "HEAD", cwd=fabric)
+            rc, out = run("--print")
+            check("a local edit that differs from the incoming file: --print refuses as a launch does, moving nothing",
+                  rc == 1 and "cannot fast-forward" in out and "uncommitted changes would be overwritten (tracked)" in out
+                  and git("rev-parse", "HEAD", cwd=fabric) == held, out)
+            rc, out = run("--version")
+            check("…and the launch refuses it the same way", rc == 1 and "cannot fast-forward" in out, out)
+            git("checkout", "--", "tracked", cwd=fabric)
+            git("pull", "-q", "--ff-only", "origin", "main", cwd=fabric)
             origin_ahead("newer3")
             rc, out = run("--version", AGENT_FABRIC_ALLOW_STALE="1")
             check("AGENT_FABRIC_ALLOW_STALE=1: launches without pulling, loudly",

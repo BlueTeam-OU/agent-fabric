@@ -435,15 +435,13 @@ def keep_fabric_current(fabric_root: str, orig_args: list[str], print_only: bool
             f"(the last reached {passes[1][:12] or 'an unrecorded commit'}); not relaunching again.\n"
             f"  Look at the checkout: git -C \"{fabric_root}\" status")
     elif print_only:
-        # No pull is made, so git cannot decide. Local commits are a certain refusal; pull_blocker's status-based
-        # prediction is not (a file staged with exactly the incoming content is "blocked" and pulls fine), and a
-        # --print that refused on it would fail a launch that would start.
-        if verdict.kind == "blocked":
-            if not git_status_ok(fabric_root, "merge-base", "--is-ancestor", "HEAD", verdict.target):
-                die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason))
-            say(f"launch: agent-fabric is {behind} commit(s) behind {goal}; a launch may be refused ({verdict.reason}) "
-                "(--print moved nothing).")
-            return
+        # No pull is made, so git cannot decide the merge; its dry-run of the same two-tree update can. pull_blocker's
+        # status-based prediction alone is wrong both ways (a file staged with exactly the incoming content is
+        # "blocked" and pulls fine), so a blocked verdict refuses only when the ancestry check or git's dry run does.
+        if verdict.kind == "blocked" and not (
+                git_status_ok(fabric_root, "merge-base", "--is-ancestor", "HEAD", verdict.target)
+                and git_status_ok(fabric_root, "read-tree", "-m", "-u", "--dry-run", "HEAD", verdict.target)):
+            die(cannot_fast_forward(fabric_root, behind, goal, verdict.reason))
         say(f"launch: agent-fabric is {behind} commit(s) behind {goal}; a launch would fast-forward it (--print moved nothing).")
     elif (pulled := (pull := pull_ff(fabric_root, verdict.target))[0]) == "timeout":
         die(f"agent-fabric at {fabric_root}: the fast-forward did not answer within {git.TIMEOUT_S:g} s; nothing was "
@@ -819,6 +817,16 @@ def settle_start_folder(cwd: str, home: str, args: list[str], orig_args: list[st
     return folder
 
 
+PRINT_SCRATCH: list[str] = []
+
+
+def _print_render_dies_by_signal(signum: int, _frame: object) -> None:
+    for scratch in PRINT_SCRATCH:
+        shutil.rmtree(scratch, ignore_errors=True)
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
 def launch(argv: list[str]) -> int:
     orig_args = list(argv)   # for the re-exec after a pull, below
     started = int(time.time())   # a restart marker older than this is not this session's
@@ -990,11 +998,14 @@ def launch(argv: list[str]) -> int:
     # digest (status.prompt_drift_line). The report still names the real path: its stdout is frozen.
     render_file = prompt_file
     if print_only:
+        # A signal's default action ends the process without running atexit, so the handler removes the render and
+        # then ends the process by that same signal (main() promises that ending). Installed before the directory
+        # exists, so no signal finds one it cannot remove.
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            signal.signal(sig, _print_render_dies_by_signal)
         scratch = tempfile.mkdtemp(prefix="launch-print-")
+        PRINT_SCRATCH.append(scratch)
         atexit.register(shutil.rmtree, scratch, True)
-        # A signal's default action ends the process without running atexit; exiting from a handler does.
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, lambda n, _frame: sys.exit(128 + n))
         render_file = f"{scratch}/launch-prompt.md"
     # The holder's addenda of the bound role (ADR-060): read and verified
     # before the render, which takes them as a file; none is today's prompt.
