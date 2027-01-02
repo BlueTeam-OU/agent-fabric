@@ -302,7 +302,10 @@ def plan(registry: dict, host: str, *, deck_key: str, coordinator_key: str, coor
         "AllowTcpForwarding no", "AllowStreamLocalForwarding no", "AllowAgentForwarding no", "X11Forwarding no",
         "PermitTunnel no", "GatewayPorts no", "PermitUserEnvironment no", "PermitUserRC no",
         "AuthorizedKeysFile /etc/ssh/authorized_keys/%u", f"AllowUsers {' '.join(allow)}",
-        "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100", ""])
+        "PerSourcePenaltyExemptList 127.0.0.1,::1", "MaxStartups 100",
+        # A deck link whose path died leaves its sshd half (and the harness terminal it holds) attached until TCP
+        # times out; probing every 15 s, dropping after 3 misses, frees it in under a minute.
+        "ClientAliveInterval 15", "ClientAliveCountMax 3", ""])
     return Plan(user, str(listen), sshd["port"], placed, dropin,
                 {n: f'command="{libexec}/enter-ssh",restrict,pty {deck_key}\n' for n in placed},
                 f'from="{label}",restrict {coordinator_key}\n', label)
@@ -405,7 +408,9 @@ def effective(tools: Tools, plan_allow: list[str], address: str, port: int) -> N
         got.setdefault(k, []).append(v)
     want = {"passwordauthentication": ["no"], "authorizedkeysfile": ["/etc/ssh/authorized_keys/%u"],
             "permitrootlogin": ["no"], "pubkeyauthentication": ["yes"], "kbdinteractiveauthentication": ["no"],
-            "authenticationmethods": ["publickey"], "disableforwarding": ["yes"]}
+            "authenticationmethods": ["publickey"], "disableforwarding": ["yes"],
+            # Not security, but the drop-in's reason for them (a dead path frees the pane) fails silently if overridden.
+            "clientaliveinterval": ["15"], "clientalivecountmax": ["3"]}
     for k, v in want.items():
         if got.get(k) != v:
             raise Refused(f"sshd would run with {k} {got.get(k)}, not {v[0]}: an earlier sshd_config file wins over the drop-in")

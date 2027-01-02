@@ -31,6 +31,7 @@ import roots  # noqa: E402
 ENROLL = os.path.join(HERE, "tools", "fabric", "store_enroll.py")
 STORE = os.path.join(HERE, "tools", "fabric", "secret_store.py")
 ACCOUNT_SECRETS = "projects/agent-fabric/bin/fabric-secrets"
+OC_ACCOUNT = "projects/agent-fabric/tools/fabric/operator_checkout.py"
 
 # Nothing of the session's or the runner's decides a case.
 BASE_ENV = {k: v for k, v in os.environ.items()
@@ -67,11 +68,12 @@ def main() -> int:
     check("…and a tool with no such line still gives its last one", said == "gpg --decrypt: plain last line", said)
 
     t = tempfile.mkdtemp(prefix="first-contact-")
-    gnupg = {r: os.path.join(t, f"{r}-gnupg") for r in ("parent", "kid")}
+    gnupg = {r: os.path.join(t, f"{r}-gnupg") for r in ("parent", "kid", "kid2")}
     try:
         fab, remotes, binp = os.path.join(t, "fabric"), os.path.join(t, "remotes"), os.path.join(t, "bin")
         for d in (roots.keys_dir(root=os.path.join(fab, "operator")), remotes, binp,
-                  os.path.join(t, "parent", "projects"), os.path.join(t, "kid", "projects")):
+                  os.path.join(t, "parent", "projects"), os.path.join(t, "kid", "projects"),
+                  os.path.join(t, "kid2", "projects")):
             os.makedirs(d)
         for g in gnupg.values():
             os.makedirs(g, mode=0o700)
@@ -86,21 +88,26 @@ def main() -> int:
                       ["update-ref", "refs/remotes/origin/main", "HEAD"]):
                 subprocess.run(fab_git + a, check=True, env=git_env(BASE_ENV), capture_output=True)
         os.symlink(HERE, os.path.join(t, "kid", "projects", "agent-fabric"))
+        os.symlink(HERE, os.path.join(t, "kid2", "projects", "agent-fabric"))
         with open(os.path.join(t, "hosts.json"), "w") as f:
             json.dump({"version": 1, "hosts": {"far-host": {"ssh": "op@far", "operator": "op", "fabric": fab}},
-                       "placement": {"kid": "far-host"}}, f)
+                       "placement": {"kid": "far-host", "kid2": "far-host"}}, f)
         # The account has no key: its git sends every remote to nowhere. It
         # has an identity, as a synced account does, so a merge commit is
         # possible and only --ff-only stands in its way (re-review of #76).
-        with open(os.path.join(t, "kid", ".gc"), "w") as f:
-            f.write(f'[url "file:///nonexistent-no-key/"]\n\tinsteadOf = {remotes}/\n'
-                    '[user]\n\tname = kid\n\temail = kid@example.invalid\n[commit]\n\tgpgsign = false\n')
+        for who in ("kid", "kid2"):
+            with open(os.path.join(t, who, ".gc"), "w") as f:
+                f.write(f'[url "file:///nonexistent-no-key/"]\n\tinsteadOf = {remotes}/\n'
+                        f'[user]\n\tname = {who}\n\temail = {who}@example.invalid\n[commit]\n\tgpgsign = false\n')
         hx = os.path.join(binp, "hostexec")
         with open(hx, "w") as f:
             f.write(f"""#!/usr/bin/env bash
-[[ "$1" == far-host && "$2" == --as && "$3" == kid && "$4" == -- ]] || {{ echo "unexpected: $*" >&2; exit 9; }}
-shift 4
-cd "{t}/kid" && env HOME="{t}/kid" GNUPGHOME="{gnupg['kid']}" AGENT_FABRIC_ROOT="{fab}" AGENT_FABRIC_OPERATOR="{fab}/operator" GIT_CONFIG_GLOBAL="{t}/kid/.gc" "$@"
+[[ "$1" == far-host && "$2" == --as && ( "$3" == kid || "$3" == kid2 ) && "$4" == -- ]] || {{ echo "unexpected: $*" >&2; exit 9; }}
+who="$3"; shift 4
+# kid reads the fabric's operator subtree; kid2 is a new account as step 5 meets it: its operator is where its own
+# home would hold the clone, and nothing is there until the seed makes it.
+op="{fab}/operator"; [[ "$who" == kid2 ]] && op="{t}/kid2/projects/blueteam-fabric"
+cd "{t}/$who" && env HOME="{t}/$who" GNUPGHOME="{t}/$who-gnupg" AGENT_FABRIC_ROOT="{fab}" AGENT_FABRIC_OPERATOR="$op" GIT_CONFIG_GLOBAL="{t}/$who/.gc" "$@"
 """)
         gh = os.path.join(binp, "gh")
         with open(gh, "w") as f:
@@ -125,6 +132,10 @@ esac
 
         def kid(*cmd: str, stdin: str | None = None) -> subprocess.CompletedProcess:
             return subprocess.run([hx, "far-host", "--as", "kid", "--", *cmd], env=BASE_ENV, input=stdin,
+                                  capture_output=True, text=True, timeout=300)
+
+        def kid2(*cmd: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+            return subprocess.run([hx, "far-host", "--as", "kid2", "--", *cmd], env=BASE_ENV, input=stdin,
                                   capture_output=True, text=True, timeout=300)
 
         def lineage_id(login: str) -> str:
@@ -312,6 +323,96 @@ esac
         check("a re-run rebuilds the mirror at the remote's head, the parent's puts kept, and converges",
               r.returncode == 0 and r2.returncode == 0 and heads == (remote_head, remote_head) and remote_head.strip(),
               (r.stderr, r2.stderr, remote_head, heads))
+
+        print("first contact: the parent's operator origin/main seeds the account before take-bundle (new_agent step 5)")
+        oc = os.path.join(HERE, "tools", "fabric", "operator_checkout.py")
+        # The parent's operator clone as the merged fabric has it: what enrolment of kid2 writes is not on its main yet.
+        parent_op, operator_origin = os.path.join(t, "parent-operator"), os.path.join(t, "operator-origin.git")
+        shutil.copytree(os.path.join(fab, "operator"), parent_op)
+        for a in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "operator"],
+                  ["remote", "add", "origin", operator_origin]):
+            subprocess.run(["git", "-C", parent_op, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
+                           check=True, env=git_env(BASE_ENV), capture_output=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", operator_origin], check=True, env=git_env(BASE_ENV))
+        subprocess.run(["git", "-C", parent_op, "push", "-q", "-u", "origin", "main"], check=True, env=git_env(BASE_ENV), capture_output=True)
+        r = parent(sys.executable, ENROLL, "kid2", "--born-now")
+        check("a second new account is enrolled, and is not on the operator's main", r.returncode == 0, r.stderr)
+        for name, value in (("GH_TOKEN", "fixture-not-a-token\n"), ("AGENT_LOGIN", f"{me}\n")):
+            r = parent("python3", STORE, "put", "kid2", name, stdin=value)
+            check(f"the parent writes {name} into its store", r.returncode == 0, r.stderr)
+        bundle2 = parent("python3", STORE, "child-bundle", "kid2")
+        r = kid2(ACCOUNT_SECRETS, "store", "take-bundle", stdin=bundle2.stdout)
+        check("control, as main stands today: no operator clone on the account, and take-bundle refuses",
+              bundle2.returncode == 0 and r.returncode != 0 and "no origin/main to read the store's writers from" in r.stderr,
+              (bundle2.stderr, r.returncode, r.stderr))
+        carried = parent("python3", "-I", oc, "bundle", "--operator", parent_op)
+        seeded = kid2("python3", "-I", OC_ACCOUNT, "seed", "--projects", "projects", stdin=carried.stdout)
+        clone = os.path.join(t, "kid2", "projects", "blueteam-fabric")
+        check("the parent's bundle seeds the account's operator clone, and says so",
+              carried.returncode == 0 and seeded.returncode == 0 and "seeded" in seeded.stderr, (carried.stderr, seeded.stderr))
+        check("…on main, origin/main the parent's, origin the operator's SSH URL, the tree filled",
+              g(clone, "symbolic-ref", "--short", "HEAD").strip() == "main"
+              and g(clone, "rev-parse", "origin/main") == g(parent_op, "rev-parse", "origin/main")
+              and g(clone, "rev-parse", "HEAD") == g(clone, "rev-parse", "origin/main")
+              and g(clone, "config", "--get", "remote.origin.url").strip() == "git@github.com:BlueTeam-OU/blueteam-fabric.git"
+              and os.path.isfile(os.path.join(clone, "identities", "keys", "lineage.json")),
+              g(clone, "status", "-sb"))
+        r = kid2(ACCOUNT_SECRETS, "store", "take-bundle", stdin=bundle2.stdout)
+        check("with the seed in place the real take-bundle succeeds with no operator clone but the seeded one",
+              r.returncode == 0 and "GH_TOKEN" in kid2(ACCOUNT_SECRETS, "store", "names").stdout.split(), (r.returncode, r.stderr))
+        head = g(clone, "rev-parse", "HEAD")
+        again = kid2("python3", "-I", OC_ACCOUNT, "seed", "--projects", "projects", stdin=carried.stdout)
+        check("a rerun does nothing to the clone, says so, and reads its whole input so the writer is not cut off",
+              again.returncode == 0 and "already exists; not seeded" in again.stderr and g(clone, "rev-parse", "HEAD") == head,
+              (again.returncode, again.stderr))
+        # Over a real pipe and past its buffer: a seed that stops reading at an existing path breaks the writer (EPIPE).
+        proc = subprocess.Popen([sys.executable, oc, "seed", "--projects", os.path.join(t, "kid2", "projects")], env=BASE_ENV,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        epipe = False
+        try:
+            proc.stdin.write(b"A" * (4 << 20))
+            proc.stdin.close()
+        except BrokenPipeError:
+            epipe = True
+        # communicate() would swallow an EPIPE and flush a closed file: the writer's verdict is the one above.
+        proc.stdin = None
+        out_, err_ = proc.communicate(timeout=120)
+        check("a rerun at an existing path reads a 4 MiB input to its end: the writer is never cut off",
+              not epipe and proc.returncode == 0 and b"already exists; not seeded" in err_, (epipe, proc.returncode, err_))
+        for label, where in (("a file", "file"), ("a symlink to nowhere", "link"), ("an empty directory", "dir")):
+            d = tempfile.mkdtemp(prefix="seed-path-", dir=t)
+            target = os.path.join(d, "blueteam-fabric")
+            {"file": lambda: open(target, "w").close(), "link": lambda: os.symlink("/nonexistent", target),
+             "dir": lambda: os.mkdir(target)}[where]()
+            r = subprocess.run([sys.executable, oc, "seed", "--projects", d], input=carried.stdout, env=BASE_ENV,
+                               capture_output=True, text=True, timeout=300)
+            check(f"{label} at the path is never replaced", r.returncode == 0 and "already exists; not seeded" in r.stderr
+                  and (os.path.islink(target) if where == "link" else os.path.isfile(target) if where == "file"
+                       else os.listdir(target) == []) and os.listdir(d) == ["blueteam-fabric"], (r.stderr, os.listdir(d)))
+        lines = carried.stdout.splitlines()
+        two_refs = os.path.join(t, "two-refs.bundle")
+        g(parent_op, "tag", "extra")
+        g(parent_op, "bundle", "create", two_refs, "refs/remotes/origin/main", "refs/tags/extra")
+        import base64
+        with open(two_refs, "rb") as f:
+            armoured_two = ("-----BEGIN AGENT-FABRIC OPERATOR BUNDLE-----\n" + base64.encodebytes(f.read()).decode()
+                            + "-----END AGENT-FABRIC OPERATOR BUNDLE-----\n")
+        for label, text in (("text with no armour", "not a bundle\n"), ("armour round bytes that are no bundle",
+                            lines[0] + "\nAAAA\n" + lines[-1] + "\n"), ("a bundle holding another ref beside origin/main", armoured_two),
+                            ("input that is not ASCII", "\u00e9\n")):
+            d = tempfile.mkdtemp(prefix="seed-refuse-", dir=t)
+            r = subprocess.run([sys.executable, oc, "seed", "--projects", d], input=text, env=BASE_ENV,
+                               capture_output=True, text=True, timeout=300)
+            check(f"{label} is refused, exit 1, and leaves nothing behind", r.returncode == 1 and "not seeded" in r.stderr
+                  and os.listdir(d) == [] and "Traceback" not in r.stderr, (r.returncode, r.stderr, os.listdir(d)))
+        d = tempfile.mkdtemp(prefix="seed-stale-", dir=t)
+        git_dir_gone = subprocess.run([sys.executable, oc, "bundle", "--operator", d], env=BASE_ENV, capture_output=True, text=True, timeout=300)
+        check("the parent bundles only a checkout it can fetch: a directory that is none is refused, nothing on stdout",
+              git_dir_gone.returncode == 1 and git_dir_gone.stdout == "" and "operator checkout" in git_dir_gone.stderr, git_dir_gone.stderr)
+        shutil.rmtree(operator_origin)
+        unreachable = subprocess.run([sys.executable, oc, "bundle", "--operator", parent_op], env=BASE_ENV, capture_output=True, text=True, timeout=300)
+        check("…and so is one whose remote cannot be reached: a stale origin/main is never carried",
+              unreachable.returncode == 1 and unreachable.stdout == "" and "not refreshed" in unreachable.stderr, unreachable.stderr)
     finally:
         for g in gnupg.values():
             subprocess.run(["gpgconf", "--homedir", g, "--kill", "all"], capture_output=True)

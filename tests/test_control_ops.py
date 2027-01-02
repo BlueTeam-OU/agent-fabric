@@ -671,6 +671,11 @@ class Memory(Base):
             self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a FIFO named *.md is skipped, not opened blocking")
         finally:
             signal.alarm(0)
+        import socket
+        sock = socket.socket(socket.AF_UNIX)
+        self.addCleanup(sock.close)
+        sock.bind(os.path.join(d, "sock.md"))
+        self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a socket named *.md is no memory, not an unreadable one")
         os.mkdir(os.path.join(d, "folder.md"))
         self.assertEqual(ops.memory_dirs(h)[0]["drainable"], 2, "a directory named *.md is not a memory, and not an unreadable one")
         os.symlink(os.path.join(d, "top.md"), os.path.join(d, "link.md"))
@@ -683,6 +688,12 @@ class Memory(Base):
 
     def test_resolves_to_working_copy_is_the_rule_memory_dirs_applies(self):
         h = self.scratch("mem-resolves-")
+        # The default fabric checkout is AGENT_FABRIC_ROOT's: the runner's own must not decide the cases below.
+        from unittest import mock
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("AGENT_FABRIC_ROOT", None)
         projects = os.path.join(h, "projects")
         for n in ("gzapp", "a.b", "a-b", "agent-fabric"):
             os.makedirs(os.path.join(projects, n))
@@ -695,7 +706,6 @@ class Memory(Base):
         import shutil
         shutil.rmtree(os.path.join(projects, "agent-fabric"))
         self.assertFalse(ops.resolves_to_working_copy(s(projects), h, fabric=os.path.join(projects, "agent-fabric")), "the root without a fabric checkout")
-        from unittest import mock
         elsewhere = os.path.join(h, "checkouts", "fabric")
         os.makedirs(elsewhere)
         with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": elsewhere}):
