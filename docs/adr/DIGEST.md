@@ -460,6 +460,9 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-12-30 — a project's hygiene list may withhold every other
   registered project's name (`other_projects`, less its `allow`) in its
   own slices only (§2, rule 10).
+- A 2027-01-02 — the write-time check warns when a drainable memory is
+  written in a memory directory the drain never reads, and names the one it
+  reads (rule 14).
 - Keywords: memory, knowledge, slice, drain, harvest, assemble, roles_class,
   domain, solution, rationale, workflow, threads, INDEX, provenance,
   watermark, bundle, hygiene, redacted, tier, hygiene scope, scope own,
@@ -1072,6 +1075,7 @@ its record disagree, the record wins. Look it up, never read it whole:
 - A 2026-11-10 — §7 step 3 built (#419, #462); first timer run: 33 stores over the 14-day bound, 53 unknown, drain job kept (§7).
 - A 2026-11-12 — the §1 inventory table and rule 1's duty moved to the operator's ADR-069; rule 1 now says the operator keeps its inventory in its own record; criterion, rules 2-5, §7 stay (§1, §5 rule 1).
 - A 2026-12-22 — several coordinators: the operator's `authority.json` `drain_holder` names the one that collects; the others' drain timer does nothing; none named, every holder collects (§7 step 3).
+- A 2027-01-02 — a memory store no working copy owns is reported *stranded* with its drainable count, in the totals and the job title; never filed by the clone's remote (§7 step 3).
 - Keywords: decentralization, resilience, single point of failure,
   degraded mode, relay, host, crash, backup, autonomy, P5,
   scheduled drain, drain timer, undrained memory, state backup,

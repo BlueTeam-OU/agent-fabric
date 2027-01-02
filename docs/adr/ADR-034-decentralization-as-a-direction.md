@@ -181,6 +181,19 @@ drainable memory held 833 claims, the oldest 54.5 days against the
 bound of 14 and 33 stores over it; 53 stores were *unknown* (34 with no usable harvest report, 19 whose
 bundle had no working copy). The bound is reported, not yet held.
 
+**A stranded store is counted, not unknown (A 2027-01-02).** A memory
+directory whose slug resolves to no working copy (a session launched in
+a standalone scratch clone) is never harvested, and the report showed
+it *unknown*, drainable null, however much it held. Such a row now
+carries the count of its drainable
+memories, read as the harvester reads them; a store with any is
+*stranded* with that count, in the report's totals and in the drain
+job's title, so it reads as work. With none, or a count that could not
+be made, it stays *unknown*. The drain does not file a stranded memory
+by the clone's remote or path; its writer moves it into the store
+the drain reads for the project it is about. The
+write-time warning (ADR-013 rule 14) is the other half.
+
 Not decided here: issuing the weekly reflection passes (a signed
 action, ADR-058) stays by hand; a dry assembly that names collisions
 before the job is taken is a later step.
@@ -216,3 +229,4 @@ The body above reads current; each change's full note is in [history/ADR-034-ame
 | 2026-11-10 | Step 3 of §7 built; its first scheduled run read back | §7 step 3 |
 | 2026-11-12 | The inventory moves to the operator's record | §1: the inventory table leaves; §2, §3, §5 rules 1 and 5, §6, §7 cite ADR-069; the criterion, rules 2-4 and §7 stay |
 | 2026-12-22 | One drain collector where the role has several holders | §7 step 3 |
+| 2027-01-02 | A store no working copy owns is counted as stranded | §7 step 3 (j598) |
