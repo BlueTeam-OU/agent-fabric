@@ -126,7 +126,11 @@ class Declaration(Entry):
     def test_02_to_06_an_undeclared_change_is_refused_and_the_refusal_says_what_to_do(self):
         self.new_repo()
         self.commit_change(".agent-fabric/memory/backend-dev/workflow.md")
-        r = self.guard()
+        # An operator tree of its own, without authority.json: the default owner is then taken silently, so stdout is
+        # empty wherever this runs; with none, the login's home is looked in and its absence said on stdout (j1489).
+        operator = os.path.join(self.tmp, "operator")
+        os.makedirs(operator, exist_ok=True)
+        r = self.guard(AGENT_FABRIC_OPERATOR=operator)
         self.assertEqual(r.returncode, 1)                                                          # 02
         self.assertEqual(r.stdout, "", "the refusal is on stderr alone")
         out = r.stderr

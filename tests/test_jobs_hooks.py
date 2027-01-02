@@ -125,8 +125,10 @@ def main() -> int:
                 with open(os.path.join(path, "work.txt"), "w") as fh:
                     fh.write("x\n")
                 git(path, "add", "-A")
+                # The suite's operator, named: the commit-msg hook refuses a work commit where no operator tree stands
+                # (#890 F1), and without the variable it looks in the login's own home, which a CI runner keeps empty.
                 r = subprocess.run(["git", "-C", path, "commit", "-q", "-m", "work\n\nKind: work"], capture_output=True, text=True,
-                                   env=fab.env(), timeout=120)
+                                   env=fab.env(AGENT_FABRIC_OPERATOR=operator), timeout=120)
                 assert r.returncode == 0, r.stderr
                 return git(path, "log", "-1", "--format=%B").stdout
 
