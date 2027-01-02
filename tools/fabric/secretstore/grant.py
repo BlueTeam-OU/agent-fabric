@@ -350,7 +350,9 @@ def sweep(*, store: str | None = None, fabric: str | None = None, clock: Callabl
             # minting key that can revoke what the other's key minted.
             try:
                 to = identities.lookup(r.agent_id, fabric=fabric)
-                grants = [policy.authorize(me.role, to.role, r.entry, provider=r.provider)] if policy and me.role and to.role else []
+                if not me.role or not to.role:
+                    raise StoreError(f"the role of {me.login if not me.role else to.login} cannot be derived from the operator's lineage")
+                grants = [policy.authorize(me.role, to.role, r.entry, provider=r.provider)] if policy else []
             except StoreError as e:
                 left.append((r.id, f"no grant of yours is known to have minted it ({e})"))
                 continue

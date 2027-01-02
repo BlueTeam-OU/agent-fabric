@@ -361,24 +361,31 @@ def _replaceable(cy: _Cycle, store: str, sender: identities.Identity, recipient:
 
 
 def _drop_unpushed(mirror: str) -> None:
-    """A child's mirror back to where it and its remote last agreed, as the mirror last knew the remote: a commit of its
-    own beyond the remote-tracking ref, never a commit the remote once had (a rewound remote is the verified fetch's to
-    refuse or keep, not this reset's to adopt). A relay killed between its commit and its push (the
-    control agent's timeout is a SIGKILL) leaves this agent's own commit in the mirror that the remote never had: the
-    verified fetch's fast-forward would take it as the mirror's own state, the replace check would read the unrelayed
-    entry as held, and the next writer's push would be refused for good. The mirror is the parent's view of the child's
-    store and no record of its own (mirrors.put drops a refused put the same way), and whatever was dropped is
-    found again by the state table: C not on the remote is row 1, O still in the sender's store. The lock is the
-    writers', so a commit in flight is never dropped."""
+    """A child's mirror without the commits of its own that its remote never had. A relay killed between its commit and
+    its push (the control agent's timeout is a SIGKILL) leaves such a commit in the mirror: the verified fetch's
+    fast-forward would take it as the mirror's own state, the replace check would read the unrelayed entry as held, and
+    the next writer's push would be refused for good. The mirror is the parent's view of the child's store and no
+    record of its own (mirrors.put drops a refused put the same way), and whatever was dropped is found again by the
+    state table: C not on the remote is row 1, O still in the sender's store.
+    A commit the remote ever had is never dropped, however the remote moved since: a commit is "never had" when no value
+    the remote-tracking ref has held (its reflog, which keeps every ancestor of each) reaches it, so a remote rewound
+    behind what the mirror took verified (the verified fetch keeps that state) loses the mirror nothing. Without a
+    reflog nothing can be told apart and nothing is dropped. The lock is the writers', so a commit in flight is
+    never dropped."""
     if not os.path.isdir(os.path.join(mirror, ".git")):
         return
+    ref = f"refs/remotes/origin/{_branch(mirror)}"
     with write_lock(mirror):
-        known = git(mirror, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{_branch(mirror)}", check=False)
-        if known.returncode != 0:
+        held = git(mirror, "reflog", "show", "--format=%H", ref, check=False)
+        seen = held.stdout.decode().split() if held.returncode == 0 else []
+        if not seen:
             return
-        base = git(mirror, "merge-base", "HEAD", known.stdout.decode().strip(), check=False)
-        if base.returncode == 0 and base.stdout.decode().strip() != _head(mirror):
-            _undo(mirror, base.stdout.decode().strip())
+        mine = git(mirror, "rev-list", "--reverse", "--first-parent", "HEAD", "--not", *seen, check=False)
+        oldest = mine.stdout.decode().split()[:1] if mine.returncode == 0 else []
+        if oldest:
+            parent = git(mirror, "rev-parse", "--verify", "-q", f"{oldest[0]}^", check=False)
+            if parent.returncode == 0:
+                _undo(mirror, parent.stdout.decode().strip())
 
 
 def _head(store: str) -> str:

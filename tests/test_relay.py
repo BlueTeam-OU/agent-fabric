@@ -608,10 +608,11 @@ def main() -> int:
         older = w.git(w.fixture, w.rremote, "rev-parse", "main~1").stdout.strip()
         w.git(w.fixture, w.rremote, "update-ref", "refs/heads/main", older)
         try:
-            cycle()
-            now_at = w.git(w.root, w.rmirror, "rev-parse", "HEAD").stdout.strip()
-            check("a remote rewound to an older commit: the mirror keeps what it took verified, none of it dropped",
-                  now_at == held and w.git(w.root, w.rmirror, "cat-file", "-e", f"HEAD:{e}").returncode == 0, (held, now_at))
+            for n in (1, 2, 3):  # the second cycle is the one that reads the tracking ref the first one force-fetched
+                cycle()
+                now_at = w.git(w.root, w.rmirror, "rev-parse", "HEAD").stdout.strip()
+                check(f"a remote rewound to an older commit, cycle {n}: the mirror keeps what it took verified, none of it dropped",
+                      now_at == held and w.git(w.root, w.rmirror, "cat-file", "-e", f"HEAD:{e}").returncode == 0, (held, now_at))
         finally:
             w.git(w.fixture, w.rremote, "update-ref", "refs/heads/main", held)
 
@@ -672,6 +673,15 @@ def main() -> int:
         late = relay.stale_line(at, then + timedelta(minutes=61))
         check("a report older than an hour is a problem line naming its age", late is not None and "61 minutes" in late, late)
         check("a report time that cannot be read is said", "cannot be read" in (relay.stale_line("soon", then) or ""))
+        import importlib
+        kmod = importlib.import_module("control.ops.keys")
+        check("the keys op's copy of the threshold is the relay's", kmod.RELAY_STALE_AFTER_S == relay.STALE_AFTER_S,
+              (kmod.RELAY_STALE_AFTER_S, relay.STALE_AFTER_S))
+        for minutes in (59, 61):
+            rel_line = relay.stale_line(at, then + timedelta(minutes=minutes))
+            key_line = kmod.stale_relay_line(at, (then + timedelta(minutes=minutes)).timestamp())
+            want = [rel_line] if rel_line else []
+            check(f"status and keys agree on a report {minutes} minutes old, in the same words", want == key_line, (rel_line, key_line))
 
         # ── a relay that never decrypts ─────────────────────────────────────────────────────────────────────
         print("no decrypt")

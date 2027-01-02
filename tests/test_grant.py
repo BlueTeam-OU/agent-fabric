@@ -72,6 +72,25 @@ def two_grants(check) -> None:
             res = grant.sweep(store=w.store, fabric=w.fabric, clock=lambda: NOW + timedelta(days=90))
         check("its sweep revokes with the same key, not the first grant's", m2.handoff_id in res.closed
               and w.provider.seen_key == [b"second-minting-key"], (res, w.provider.seen_key))
+
+        import dataclasses
+        with w.acting(w.granter), redirect_stdout(out), redirect_stderr(err):
+            m3 = grant.mint(entry=gw.READ, recipient="edge-hosting", scope=SCOPE, expires=NOW + timedelta(days=30),
+                            reason="a role lineage later cannot derive", request=gw.REQUEST, store=w.store, fabric=w.fabric)
+        real_lookup = grant.identities.lookup
+
+        def roleless(*a, **k):
+            return dataclasses.replace(real_lookup(*a, **k), role=None)
+        grant.identities.lookup = roleless
+        w.reset_provider()
+        try:
+            with w.acting(w.granter), redirect_stdout(out), redirect_stderr(err):
+                res = grant.sweep(store=w.store, fabric=w.fabric, clock=lambda: NOW + timedelta(days=90))
+        finally:
+            grant.identities.lookup = real_lookup
+        why = dict(res.open).get(m3.handoff_id, "")
+        check("a sweep whose roles lineage cannot derive: left open, and it names the role, not the policy",
+              "cannot be derived" in why and "grant policy" not in why and not w.provider.calls, (res, why))
     finally:
         w.close()
 
