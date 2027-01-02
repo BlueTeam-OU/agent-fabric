@@ -33,6 +33,9 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from instance_fixtures import own_instance_tree  # noqa: E402 — tests/, the script's own directory
+own_instance_tree()
 # Each file names the fabric through its own variable: the template's is
 # substituted at render, this repository's is the harness's project dir.
 FILES = (("runtime/claude-code/workspace/settings.json", "AGENT_FABRIC_ROOT"),
